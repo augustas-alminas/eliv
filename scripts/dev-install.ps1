@@ -66,7 +66,7 @@ try {
 }
 
 # Register per-user Windows AppUserModelId so native toast notifications display under "ELIV".
-$AumidKey = 'HKCU:\Software\Classes\AppUserModelId\dev.eliv.desktop'
+$AumidKey = 'HKCU:\Software\Classes\AppUserModelId\io.github.augustas-alminas.eliv'
 New-Item -Path $AumidKey -Force | Out-Null
 Set-ItemProperty -Path $AumidKey -Name 'DisplayName' -Value 'ELIV'
 Set-ItemProperty -Path $AumidKey -Name 'IconBackgroundColor' -Value '0'

@@ -100,7 +100,7 @@ default_profile = "claude"
 ### Packaged Installer (Windows x64)
 
 Release tags (`v*.*.*`) build a per-user Windows NSIS installer (`ELIV_x.y.z_x64-setup.exe`) via `.github/workflows/release.yml`:
-- Installs per-user into `%LOCALAPPDATA%\ELIV\` (no UAC prompt) with `eliv.exe` bundled as a sibling sidecar and adds `%LOCALAPPDATA%\ELIV` to your user `PATH` (removed cleanly on uninstall).
+- Installs per-user into `%LOCALAPPDATA%\Programs\ELIV\` (no UAC prompt) with `eliv.exe` bundled as a sibling sidecar and adds `%LOCALAPPDATA%\Programs\ELIV` to your user `PATH` (removed cleanly on uninstall), keeping binaries cleanly separate from runtime data in `%LOCALAPPDATA%\eliv\`.
 - **Signed auto-updates:** `eliv-desktop` checks GitHub Releases (`latest.json`) on startup, every 6 hours, from **Settings → General**, and from the tray menu (**Check for Updates…**). Installing an update verifies the Ed25519 signature first, asks before stopping live sessions, and shuts down the managed `eliv.exe` daemon cleanly before launching NSIS.
 - To enable Ed25519 release signing on a fork or new release pipeline, run `cargo tauri signer generate -w ~/.tauri/eliv.key`, commit the generated public key to `plugins.updater.pubkey` in `desktop/tauri.conf.json`, and store the private key and password in GitHub Actions Secrets (`TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`).
 
