@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ELIV</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #100f12;
+        color: #f4f2fa;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .bar {
+        height: 36px;
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-left: 12px;
+        border-bottom: 1px solid #242228;
+        user-select: none;
+      }
+      .brand {
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        color: #b7b3c4;
+      }
+      .close {
+        width: 46px;
+        height: 36px;
+        border: 0;
+        background: transparent;
+        color: #b7b3c4;
+        font-size: 16px;
+        cursor: pointer;
+      }
+      .close:hover {
+        background: #c42b1c;
+        color: #ffffff;
+      }
+      .stage {
+        flex: 1;
+        display: grid;
+        place-items: center;
+        padding: 20px;
+      }
+      .shell {
+        max-width: 520px;
+        padding: 24px 28px;
+        border: 1px solid #2b2930;
+        border-radius: 10px;
+        background: #18171c;
+        display: grid;
+        gap: 10px;
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 14px;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+      }
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 2px;
+        background: #a991f7;
+      }
+      .dot.err {
+        background: #f07178;
+      }
+      .msg {
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.5;
+        color: #b7b3c4;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .log {
+        margin: 4px 0 0;
+        padding: 10px 12px;
+        border-radius: 6px;
+        background: #100f12;
+        border: 1px solid #26242b;
+        color: #c9c4d6;
+        font-family: Consolas, 'Cascadia Mono', monospace;
+        font-size: 11.5px;
+        line-height: 1.45;
+        max-height: 220px;
+        overflow: auto;
+        white-space: pre-wrap;
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="bar" data-tauri-drag-region>
+      <span class="brand" data-tauri-drag-region>ELIV</span>
+      <button class="close" type="button" aria-label="Close" onclick="window.__TAURI__?.window?.getCurrentWindow?.()?.close?.()">×</button>
+    </header>
+    <div class="stage">
+      <main class="shell">
+        <div class="head">
+          <span id="dot" class="dot"></span>
+          <span id="title">Starting ELIV…</span>
+        </div>
+        <p id="msg" class="msg">Connecting to local daemon…</p>
+        <pre id="log" class="log"></pre>
+      </main>
+    </div>
+    <script>
+      window.__elivSetBootState = function (title, msg, isErr, logTail) {
+        const dot = document.getElementById('dot');
+        const titleEl = document.getElementById('title');
+        const msgEl = document.getElementById('msg');
+        const logEl = document.getElementById('log');
+        if (titleEl) titleEl.textContent = title;
+        if (msgEl) msgEl.textContent = msg;
+        if (dot) dot.className = isErr ? 'dot err' : 'dot';
+        if (logEl) {
+          if (logTail) {
+            logEl.textContent = logTail;
+            logEl.style.display = 'block';
+          } else {
+            logEl.style.display = 'none';
+          }
+        }
+      };
+    </script>
+  </body>
+</html>

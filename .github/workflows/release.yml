@@ -1,0 +1,119 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Version tag to verify (optional, e.g. v0.1.0)'
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    name: Build & Draft Release (Windows x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify version matches tag
+        shell: pwsh
+        run: |
+          $rawTag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "${{ inputs.tag }}" }
+          if (-not $rawTag) {
+            Write-Host "Manual dispatch without tag — skipping tag match check"
+            exit 0
+          }
+          $ver = $rawTag.TrimStart('v')
+          $rootCargo = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          $deskCargo = (Select-String -Path desktop/Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          $tauriConf = (Get-Content desktop/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ($rootCargo -ne $ver -or $deskCargo -ne $ver -or $tauriConf -ne $ver) {
+            throw "Version mismatch for tag ${rawTag}: Cargo.toml=${rootCargo}, desktop/Cargo.toml=${deskCargo}, desktop/tauri.conf.json=${tauriConf}"
+          }
+          Write-Host "Verified version $ver across all manifests"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install web dependencies
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+
+      - name: Web gate and production build
+        working-directory: web
+        run: pnpm run gate
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            desktop -> desktop/target
+
+      - name: Test, lint, and build release eliv CLI & daemon
+        run: |
+          cargo test --workspace
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo build --release --bin eliv
+          cargo test --manifest-path desktop/Cargo.toml
+          cargo clippy --manifest-path desktop/Cargo.toml --all-targets -- -D warnings
+
+      - name: Stage eliv.exe sidecar for Tauri bundle
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path desktop/binaries | Out-Null
+          Copy-Item -Force target/release/eliv.exe desktop/binaries/eliv-x86_64-pc-windows-msvc.exe
+
+      - name: Build NSIS installer and Draft GitHub Release
+        if: github.ref_type == 'tag'
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: desktop
+          args: --config tauri.release.conf.json
+          tagName: ${{ github.ref_name }}
+          releaseName: 'ELIV ${{ github.ref_name }}'
+          releaseBody: 'Review release notes and smoke-test the Windows installer before publishing this draft.'
+          releaseDraft: true
+          prerelease: false
+
+      - name: Package standalone CLI zip and SHA256SUMS.txt
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $outDir = "dist-release"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          $zipPath = Join-Path $outDir "eliv-${tag}-x86_64-pc-windows-msvc.zip"
+          Compress-Archive -Path target/release/eliv.exe, LICENSE, README.md -DestinationPath $zipPath -Force
+          $installers = Get-ChildItem -Path desktop/target/release/bundle/nsis -Filter "*.exe"
+          $artifacts = @($installers.FullName) + @((Resolve-Path $zipPath).Path)
+          $lines = foreach ($file in $artifacts) {
+            $hash = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLowerInvariant()
+            "$hash  $(Split-Path -Leaf $file)"
+          }
+          $sumsPath = Join-Path $outDir "SHA256SUMS.txt"
+          Set-Content -Path $sumsPath -Value $lines -Encoding ascii
+          for ($i = 0; $i -lt 10; $i++) {
+            gh release view $tag *> $null
+            if ($LASTEXITCODE -eq 0) { break }
+            Start-Sleep -Seconds 2
+          }
+          gh release upload $tag $zipPath $sumsPath --clobber
