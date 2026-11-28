@@ -1,0 +1,48 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/eliv-core",
+  "crates/eliv-providers",
+  "crates/eliv-pty",
+  "crates/eliv-delegate",
+  "crates/eliv-server",
+  "crates/eliv-cli",
+]
+exclude = ["desktop"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/augustas-alminas/eliv"
+
+[workspace.dependencies]
+anyhow = "1"
+axum = { version = "0.8", features = ["ws"] }
+bytes = "1"
+clap = { version = "4", features = ["derive", "env"] }
+dirs = "6"
+futures-util = "0.3"
+mime_guess = "2"
+notify = "8"
+portable-pty = "0.9"
+rfd = "0.15"
+rusqlite = { version = "0.32", features = ["bundled"] }
+rust-embed = { version = "8", features = ["debug-embed"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+toml = "0.8"
+tower-http = { version = "0.6", features = ["fs", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+ulid = "1"
+uuid = { version = "1", features = ["v4"] }
+which = "7"
+
+eliv-core = { path = "crates/eliv-core" }
+eliv-providers = { path = "crates/eliv-providers" }
+eliv-pty = { path = "crates/eliv-pty" }
+eliv-delegate = { path = "crates/eliv-delegate" }
+eliv-server = { path = "crates/eliv-server" }

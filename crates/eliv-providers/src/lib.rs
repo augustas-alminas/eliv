@@ -1,0 +1,374 @@
+pub mod agy;
+pub mod claude;
+pub mod git_exclude;
+pub mod import_util;
+pub mod pi;
+pub mod shell;
+pub mod util;
+
+use eliv_core::config::{ProfileConfig, expand_tilde, normalize_path};
+use eliv_core::error::Result;
+use eliv_core::transcript::TranscriptDocument;
+use eliv_core::types::{
+    HarnessKind, HookMode, ImportableSession, ProjectProviderStatus, ProviderCapabilities,
+    ProviderUsageSnapshot, SessionRecord, SessionStatus, SpawnSpec, now_ms,
+};
+use serde_json::Value;
+use std::fs::File;
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+
+/// Runtime launch context passed to a provider when constructing interactive, resume, or delegate specs.
+pub struct SessionContext<'a> {
+    pub session_id: &'a str,
+    pub project_id: &'a str,
+    pub profile_name: &'a str,
+    pub cwd: &'a Path,
+    pub eliv_url: &'a str,
+    pub data_dir: &'a Path,
+    pub eliv_exe: Option<&'a Path>,
+}
+
+/// How an interactive session's first prompt reaches the harness (`docs/providers.md` §1.1). ELIV never types it
+/// into the terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaunchPromptDelivery {
+    /// As one of the harness's own launch arguments.
+    Argument,
+    /// The provider's own extension asks the daemon for it once the harness has started
+    /// (`POST /api/sessions/{id}/launch-prompt`).
+    Pull,
+    /// The program takes no prompt.
+    Unsupported,
+}
+
+/// Whether a program is a Windows batch shim (`pi.cmd`, `claude.cmd`). Windows runs one through `cmd.exe`, which
+/// re-reads the whole command line with its own rules: a line break ends it and a quote in an argument can turn
+/// the rest into commands. Free text must never be an argument to one.
+pub fn is_batch_shim(program: &Path) -> bool {
+    program
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"))
+}
+
+/// Query parameters for discovering existing native sessions that can be imported into ELIV.
+#[derive(Debug, Clone)]
+pub struct ImportDiscoveryQuery<'a> {
+    pub profile_name: &'a str,
+    pub project_root: &'a Path,
+    pub include_other_dirs: bool,
+    pub limit: usize,
+}
+
+/// Turn boundary signals used by delegation tracking (bare SessionStart/idle flips never qualify).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TurnHookEvent {
+    TurnStart,
+    TurnEnd {
+        last_assistant_message: Option<String>,
+        stop_hook_active: bool,
+        /// Set when the harness gave up on the turn with a terminal error (e.g. Pi
+        /// `stopReason: "error"` after its automatic retries were exhausted).
+        error: Option<String>,
+    },
+}
+
+/// Subagent lifecycle signals emitted by a harness (e.g. Claude `SubagentStart` / `SubagentStop`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SubagentHookEvent {
+    Started(String),
+    Stopped(String),
+    ClearAll,
+}
+
+/// Unified lifecycle signal normalized from a provider's raw hook payload.
+#[derive(Debug, Default, Clone)]
+pub struct NormalizedHookEvent {
+    pub native_session_id: Option<String>,
+    pub transcript_path: Option<String>,
+    pub prompt_text: Option<String>,
+    pub touched_file: Option<(String, Option<String>)>,
+    pub next_status: Option<(SessionStatus, Option<String>)>,
+    pub record_activity: bool,
+    pub refresh_git: bool,
+    pub turn_event: Option<TurnHookEvent>,
+    pub is_post_tool_checkpoint: bool,
+    pub subagent_event: Option<SubagentHookEvent>,
+    /// The harness says it has just finished compacting the conversation. A provider with no such hook leaves this
+    /// `false`; ELIV then learns of the compaction from the transcript (`TranscriptBlock::Compaction`).
+    pub compacted: bool,
+}
+
+/// Self-contained provider contract for a coding CLI harness.
+/// Future per-provider features (usage/quota probes, model catalogs, session importers) extend this trait.
+pub trait HarnessProvider: Send + Sync {
+    fn kind(&self) -> HarnessKind;
+    fn capabilities(&self) -> ProviderCapabilities;
+
+    fn hook_mode(&self) -> HookMode {
+        self.capabilities().hook_mode
+    }
+
+    /// Writes any ephemeral hook asset inside ELIV's own `data_dir` (never touches global or project files).
+    fn prepare_ephemeral(&self, _data_dir: &Path, _eliv_exe: &Path) -> Result<Option<PathBuf>> {
+        Ok(None)
+    }
+
+    /// Inspects hook readiness for a specific project root.
+    fn inspect_project_hooks(
+        &self,
+        project_root: &Path,
+        data_dir: &Path,
+        eliv_exe: Option<&Path>,
+    ) -> ProjectProviderStatus;
+
+    /// Installs or syncs a project-local hook file (no-op for ephemeral/none providers).
+    fn install_project_hooks(
+        &self,
+        project_root: &Path,
+        data_dir: &Path,
+        eliv_exe: &Path,
+    ) -> Result<ProjectProviderStatus> {
+        let _ = self.prepare_ephemeral(data_dir, eliv_exe)?;
+        Ok(self.inspect_project_hooks(project_root, data_dir, Some(eliv_exe)))
+    }
+
+    /// Cleanly removes ELIV's project-local hook entry without disturbing user/other-tool hooks.
+    fn uninstall_project_hooks(
+        &self,
+        project_root: &Path,
+        data_dir: &Path,
+        eliv_exe: Option<&Path>,
+    ) -> Result<ProjectProviderStatus> {
+        Ok(self.inspect_project_hooks(project_root, data_dir, eliv_exe))
+    }
+
+    /// How `build_interactive_spec` hands over a first prompt.
+    fn launch_prompt_delivery(&self) -> LaunchPromptDelivery {
+        LaunchPromptDelivery::Unsupported
+    }
+
+    /// The spec for a new interactive session. `prompt` is the first message, when the session starts with one;
+    /// a provider delivers it as `launch_prompt_delivery` says, or ignores it when it takes none.
+    fn build_interactive_spec(
+        &self,
+        profile: &ProfileConfig,
+        ctx: &SessionContext<'_>,
+        prompt: Option<&str>,
+    ) -> SpawnSpec;
+
+    fn build_resume_spec(
+        &self,
+        profile: &ProfileConfig,
+        session: &SessionRecord,
+        ctx: &SessionContext<'_>,
+    ) -> SpawnSpec;
+
+    /// Whether a delegated child pulls its initial prompt (`seq 0`) from the daemon inbox
+    /// instead of receiving it via launch CLI arguments (`true` for Pi, `false` for Claude).
+    fn initial_prompt_via_inbox(&self) -> bool {
+        false
+    }
+
+    fn build_delegate_spec(
+        &self,
+        profile: &ProfileConfig,
+        ctx: &SessionContext<'_>,
+        prompt: &str,
+        model_override: Option<&str>,
+        effort_override: Option<&str>,
+        depth: u32,
+    ) -> SpawnSpec;
+
+    fn build_delegate_resume_spec(
+        &self,
+        profile: &ProfileConfig,
+        session: &SessionRecord,
+        ctx: &SessionContext<'_>,
+        _followup_prompt: Option<&str>,
+        depth: u32,
+    ) -> SpawnSpec {
+        let mut spec = self.build_resume_spec(profile, session, ctx);
+        spec.env.insert("ELIV_DELEGATED".to_string(), "1".to_string());
+        spec.env
+            .insert("ELIV_DELEGATION_DEPTH".to_string(), depth.to_string());
+        spec
+    }
+
+    fn normalize_hook(&self, event_name: &str, payload: &Value) -> NormalizedHookEvent;
+
+    fn resolve_transcript_path(
+        &self,
+        session: &SessionRecord,
+        profile: Option<&ProfileConfig>,
+    ) -> Option<PathBuf>;
+
+    fn parse_transcript_lines(
+        &self,
+        session_id: &str,
+        native_session_id: Option<String>,
+        lines: &[String],
+    ) -> TranscriptDocument;
+
+    /// Discovers existing native sessions on disk (read-only) for import into ELIV.
+    fn discover_importable_sessions(
+        &self,
+        _profile: &ProfileConfig,
+        _query: &ImportDiscoveryQuery<'_>,
+    ) -> Vec<ImportableSession> {
+        Vec::new()
+    }
+
+    /// Extension point for per-provider usage/quota probes.
+    fn probe_usage(&self, _profile: &ProfileConfig) -> ProviderUsageSnapshot {
+        ProviderUsageSnapshot {
+            harness: self.kind(),
+            available: false,
+            summary: None,
+            checked_at: now_ms(),
+        }
+    }
+}
+
+static CLAUDE: claude::ClaudeProvider = claude::ClaudeProvider;
+static AGY: agy::AgyProvider = agy::AgyProvider;
+static PI: pi::PiProvider = pi::PiProvider;
+static SHELL: shell::ShellProvider = shell::ShellProvider;
+
+pub fn provider_for(kind: HarnessKind) -> &'static dyn HarnessProvider {
+    match kind {
+        HarnessKind::Claude => &CLAUDE,
+        HarnessKind::Agy => &AGY,
+        HarnessKind::Pi => &PI,
+        HarnessKind::Shell => &SHELL,
+    }
+}
+
+pub fn all_providers() -> [&'static dyn HarnessProvider; 4] {
+    [&CLAUDE, &AGY, &PI, &SHELL]
+}
+
+/// Refreshes all ephemeral CLI hook assets inside ELIV's own `data_dir` on daemon startup.
+pub fn prepare_all_ephemeral(data_dir: &Path, eliv_exe: &Path) {
+    for provider in all_providers() {
+        let _ = provider.prepare_ephemeral(data_dir, eliv_exe);
+    }
+}
+
+/// Inspects provider hook readiness for one registered project.
+pub fn inspect_project_all(
+    project_root: &Path,
+    data_dir: &Path,
+    eliv_exe: Option<&Path>,
+) -> Vec<ProjectProviderStatus> {
+    all_providers()
+        .into_iter()
+        .map(|p| p.inspect_project_hooks(project_root, data_dir, eliv_exe))
+        .collect()
+}
+
+pub fn resolve_transcript_path(
+    session: &SessionRecord,
+    profile: Option<&ProfileConfig>,
+) -> Option<PathBuf> {
+    if let Some(explicit) = &session.transcript_path {
+        let p = PathBuf::from(expand_tilde(explicit));
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    provider_for(session.harness).resolve_transcript_path(session, profile)
+}
+
+pub fn parse_transcript_file(
+    harness: HarnessKind,
+    session_id: &str,
+    native_session_id: Option<String>,
+    path: &Path,
+) -> Result<TranscriptDocument> {
+    let file = File::open(path)?;
+    let reader = BufReader::new(file);
+    let lines: Vec<String> = reader.lines().map_while(std::result::Result::ok).collect();
+    let mut doc = provider_for(harness).parse_transcript_lines(session_id, native_session_id, &lines);
+    doc.source_path = Some(normalize_path(path));
+    Ok(doc)
+}
+
+/// Extracts the latest non-empty assistant text reply from a session's native transcript file.
+pub fn extract_last_assistant_reply(
+    session: &SessionRecord,
+    profile: Option<&ProfileConfig>,
+) -> Option<String> {
+    let path = resolve_transcript_path(session, profile)?;
+    let doc = parse_transcript_file(
+        session.harness,
+        &session.id,
+        session.native_session_id.clone(),
+        &path,
+    )
+    .ok()?;
+    for item in doc.items.iter().rev() {
+        if item.role != eliv_core::TranscriptRole::Assistant {
+            continue;
+        }
+        let texts: Vec<&str> = item
+            .blocks
+            .iter()
+            .filter_map(|b| match b {
+                eliv_core::TranscriptBlock::Text { text } => {
+                    let trimmed = text.trim();
+                    if trimmed.is_empty() {
+                        None
+                    } else {
+                        Some(trimmed)
+                    }
+                }
+                _ => None,
+            })
+            .collect();
+        if !texts.is_empty() {
+            return Some(texts.join("\n\n"));
+        }
+    }
+    None
+}
+
+/// Formats a harness-native PostToolUse hook JSON output delivering a queued parent message.
+pub fn format_post_tool_context_output(harness: HarnessKind, message: &str) -> Option<Value> {
+    match harness {
+        HarnessKind::Claude => Some(serde_json::json!({
+            "hookSpecificOutput": {
+                "hookEventName": "PostToolUse",
+                "additionalContext": message,
+            }
+        })),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn hook_activity_excludes_session_start_and_includes_agent_turns() {
+        let empty = json!({});
+        assert!(!provider_for(HarnessKind::Claude).normalize_hook("SessionStart", &empty).record_activity);
+        assert!(provider_for(HarnessKind::Claude).normalize_hook("UserPromptSubmit", &empty).record_activity);
+        assert!(provider_for(HarnessKind::Claude).normalize_hook("PostToolUse", &empty).record_activity);
+        assert!(provider_for(HarnessKind::Claude).normalize_hook("Stop", &empty).record_activity);
+
+        assert!(!provider_for(HarnessKind::Pi).normalize_hook("session_start", &empty).record_activity);
+        assert!(provider_for(HarnessKind::Pi).normalize_hook("agent_start", &empty).record_activity);
+        assert!(provider_for(HarnessKind::Pi).normalize_hook("tool_result", &empty).record_activity);
+        assert!(provider_for(HarnessKind::Pi).normalize_hook("agent_settled", &empty).record_activity);
+        assert!(!provider_for(HarnessKind::Pi).normalize_hook("agent_end", &empty).record_activity);
+
+        assert!(!provider_for(HarnessKind::Agy).normalize_hook("SessionStart", &empty).record_activity);
+        assert!(provider_for(HarnessKind::Agy).normalize_hook("PreInvocation", &empty).record_activity);
+        assert!(provider_for(HarnessKind::Agy).normalize_hook("PostToolUse", &empty).record_activity);
+        assert!(provider_for(HarnessKind::Agy).normalize_hook("Stop", &empty).record_activity);
+    }
+}

@@ -1,0 +1,720 @@
+use crate::delegation::DelegationCoordinator;
+use crate::watcher::FileWatcher;
+use eliv_core::config::{ElivConfig, ProfileConfig};
+use eliv_core::db::{Db, SessionCompaction};
+use eliv_core::transcript::TranscriptDocument;
+use eliv_core::types::{
+    CompanionTerminalView, DelegationSummary, ProfilePublic, ProfileSource, ProjectAction,
+    ProjectRecord, ProjectSettingsView, ServerEvent, SessionRecord, SessionView, SessionWork,
+    now_ms,
+};
+use eliv_core::workspace::{self, WorkspaceLayout};
+use eliv_pty::PtyManager;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+use tokio::sync::{Notify, broadcast};
+
+const TRANSCRIPT_CACHE_CAPACITY: usize = 24;
+
+#[derive(Clone)]
+struct CachedTranscript {
+    path: String,
+    file_len: u64,
+    modified_ms: u128,
+    doc: TranscriptDocument,
+}
+
+#[derive(Default)]
+pub struct TranscriptCache {
+    entries: Mutex<Vec<CachedTranscript>>,
+}
+
+impl TranscriptCache {
+    pub fn get(&self, path: &str, file_len: u64, modified_ms: u128) -> Option<TranscriptDocument> {
+        let mut guard = self.entries.lock().expect("transcript cache mutex poisoned");
+        let pos = guard.iter().position(|e| {
+            e.path == path && e.file_len == file_len && e.modified_ms == modified_ms
+        })?;
+        let item = guard.remove(pos);
+        let doc = item.doc.clone();
+        guard.push(item);
+        Some(doc)
+    }
+
+    pub fn put(&self, path: String, file_len: u64, modified_ms: u128, doc: TranscriptDocument) {
+        let mut guard = self.entries.lock().expect("transcript cache mutex poisoned");
+        guard.retain(|e| e.path != path);
+        if guard.len() >= TRANSCRIPT_CACHE_CAPACITY {
+            guard.remove(0);
+        }
+        guard.push(CachedTranscript {
+            path,
+            file_len,
+            modified_ms,
+            doc,
+        });
+    }
+}
+
+/// A project's layout as detected, and the one in effect (`config.toml`, else the UI's choice, else detected).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ProjectLayout {
+    pub detected: WorkspaceLayout,
+    pub effective: WorkspaceLayout,
+}
+
+/// Runtime subagent and main-turn tracking for one live session so background subagents keep it `Working`.
+#[derive(Debug, Default)]
+pub struct SessionSubagentState {
+    pub main_turn_active: bool,
+    pub active_subagents: HashSet<String>,
+}
+
+/// Pure transition helper for `SessionSubagentState`: returns `(effective_next_status, count_changed)`.
+pub fn apply_subagent_transition(
+    entry: &mut SessionSubagentState,
+    current_status: eliv_core::SessionStatus,
+    norm: &eliv_providers::NormalizedHookEvent,
+) -> (Option<(eliv_core::SessionStatus, Option<String>)>, bool) {
+    use eliv_core::SessionStatus;
+    use eliv_providers::SubagentHookEvent;
+
+    let prev_count = entry.active_subagents.len();
+    let mut next_status = norm.next_status.clone();
+
+    match &norm.subagent_event {
+        Some(SubagentHookEvent::ClearAll) => {
+            entry.main_turn_active = false;
+            entry.active_subagents.clear();
+        }
+        Some(SubagentHookEvent::Started(agent_id)) => {
+            entry.active_subagents.insert(agent_id.clone());
+            if current_status != SessionStatus::Waiting {
+                next_status = Some((SessionStatus::Working, None));
+            }
+        }
+        Some(SubagentHookEvent::Stopped(agent_id)) => {
+            entry.active_subagents.remove(agent_id);
+            if entry.active_subagents.is_empty()
+                && !entry.main_turn_active
+                && current_status == SessionStatus::Working
+                && next_status.is_none()
+            {
+                next_status = Some((SessionStatus::Idle, None));
+            }
+        }
+        None => match &next_status {
+            Some((SessionStatus::Working, _)) => {
+                entry.main_turn_active = true;
+            }
+            Some((SessionStatus::Idle, _)) => {
+                entry.main_turn_active = false;
+                if !entry.active_subagents.is_empty() {
+                    next_status = Some((SessionStatus::Working, None));
+                }
+            }
+            Some((SessionStatus::Error, _)) => {
+                entry.main_turn_active = false;
+                entry.active_subagents.clear();
+            }
+            _ => {}
+        },
+    }
+
+    (next_status, entry.active_subagents.len() != prev_count)
+}
+
+pub struct AppState {
+    pub config: ElivConfig,
+    pub config_path: PathBuf,
+    pub data_dir: PathBuf,
+    pub eliv_exe: Option<PathBuf>,
+    pub db: Db,
+    pub pty: PtyManager,
+    pub delegations: DelegationCoordinator,
+    pub transcripts: TranscriptCache,
+    pub watcher: FileWatcher,
+    pub approved_preview_paths: Mutex<HashSet<String>>,
+    /// Sessions whose git state is refreshing, each with the start of a request that queued behind it (one more run).
+    pub git_refresh_queue: Mutex<HashMap<String, Option<Instant>>>,
+    /// Per-repo git probes shared by sessions, the rail card and the Session sidebar (`git_probes.rs`).
+    pub git_probes: crate::git_probes::RepoProbes,
+    /// The pull-request base each wrapper session's repos were compared against at its last work refresh.
+    pub work_pr_bases: Mutex<HashMap<String, Vec<Option<String>>>>,
+    pub transcript_activity_scanned: Mutex<HashSet<String>>,
+    /// Active harness-managed subagents per live session (`SubagentStart` / `SubagentStop`).
+    pub session_subagents: Mutex<HashMap<String, SessionSubagentState>>,
+    /// Lightweight companion side-terminal PTYs scoped to parent sessions (keyed by `pty_id`).
+    pub companions: Mutex<HashMap<String, CompanionTerminalView>>,
+    /// Each project's workspace layout (`docs/workspaces.md`), detected and in effect.
+    pub project_layouts: Mutex<HashMap<String, ProjectLayout>>,
+    /// Wrapper-workspace sessions' own work summaries, mirrored from SQLite.
+    pub session_work: Mutex<HashMap<String, SessionWork>>,
+    /// Each session's compaction state and the transcript cursor it was read at, mirrored from SQLite
+    /// (`compaction.rs`).
+    pub compactions: Mutex<HashMap<String, SessionCompaction>>,
+    /// The transcript search index and its worker's queue (`search.rs`).
+    pub search: crate::search::SearchService,
+    /// Sessions' pull requests, fetched through `gh` (`pulls.rs`).
+    pub prs: crate::pulls::PullRequestCache,
+    /// First prompts waiting for a harness's extension to collect them (`drafts.rs`).
+    pub launch_prompts: Arc<crate::drafts::LaunchPrompts>,
+    pub events_tx: broadcast::Sender<ServerEvent>,
+    pub started_at: Instant,
+    pub eliv_url: String,
+    pub shutdown_token: Option<String>,
+    pub shutdown_notify: Arc<Notify>,
+}
+
+impl AppState {
+    pub fn new(
+        config: ElivConfig,
+        config_path: PathBuf,
+        data_dir: PathBuf,
+        eliv_exe: Option<PathBuf>,
+        db: Db,
+        pty: PtyManager,
+        eliv_url: String,
+    ) -> Self {
+        let (events_tx, _) = broadcast::channel(512);
+        let watcher = FileWatcher::new(events_tx.clone());
+        let shutdown_token = std::env::var("ELIV_SHUTDOWN_TOKEN")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let session_work = db.list_session_work().unwrap_or_default();
+        let compactions = db.list_session_compactions().unwrap_or_default();
+        let search = crate::search::SearchService::new(&data_dir);
+        Self {
+            config,
+            config_path,
+            data_dir,
+            eliv_exe,
+            db,
+            pty,
+            delegations: DelegationCoordinator::default(),
+            transcripts: TranscriptCache::default(),
+            watcher,
+            approved_preview_paths: Mutex::new(HashSet::new()),
+            git_refresh_queue: Mutex::new(HashMap::new()),
+            git_probes: crate::git_probes::RepoProbes::default(),
+            work_pr_bases: Mutex::new(HashMap::new()),
+            transcript_activity_scanned: Mutex::new(HashSet::new()),
+            session_subagents: Mutex::new(HashMap::new()),
+            companions: Mutex::new(HashMap::new()),
+            project_layouts: Mutex::new(HashMap::new()),
+            session_work: Mutex::new(session_work),
+            compactions: Mutex::new(compactions),
+            search,
+            prs: crate::pulls::PullRequestCache::default(),
+            launch_prompts: Arc::new(crate::drafts::LaunchPrompts::default()),
+            events_tx,
+            started_at: Instant::now(),
+            eliv_url,
+            shutdown_token,
+            shutdown_notify: Arc::new(Notify::new()),
+        }
+    }
+
+    /// Returns every active profile merged from SQLite and `config.toml` (`config.toml` wins on ID collision).
+    pub fn merged_profiles(&self) -> BTreeMap<String, (ProfileConfig, ProfileSource)> {
+        let db_profiles = self.db.list_profiles().unwrap_or_default();
+        eliv_core::profiles::merge_profiles(&self.config, &db_profiles)
+    }
+
+    /// Looks up one profile (`config.toml` wins over SQLite).
+    pub fn profile_entry(&self, name: &str) -> Option<(ProfileConfig, ProfileSource)> {
+        if let Some(cfg) = self.config.profiles.get(name) {
+            return Some((cfg.clone(), ProfileSource::Config));
+        }
+        self.db
+            .get_profile(name)
+            .ok()
+            .flatten()
+            .map(|rec| (rec.config, ProfileSource::Db))
+    }
+
+    pub fn profile_config(&self, name: &str) -> Option<ProfileConfig> {
+        self.profile_entry(name).map(|(p, _)| p)
+    }
+
+    pub fn has_profile(&self, name: &str) -> bool {
+        self.profile_entry(name).is_some()
+    }
+
+    pub fn public_profiles(&self) -> Vec<ProfilePublic> {
+        let merged = self.merged_profiles();
+        eliv_core::profiles::public_profiles_from(&self.config, &merged)
+    }
+
+    /// Settles every project's layout before the server answers, so no client sees a layout change mid-session.
+    pub async fn detect_project_layouts(self: &Arc<Self>) {
+        for project in self.db.list_projects(true).unwrap_or_default() {
+            self.refresh_project_layout(&project).await;
+        }
+    }
+
+    /// Detects a project's layout with a bounded stat-only walk off the async runtime (always, so the Projects screen
+    /// can say what detection found), then applies `config.toml`, else the layout chosen in the UI.
+    pub async fn refresh_project_layout(&self, project: &ProjectRecord) {
+        let root = project.root_path.clone();
+        let detected = tokio::task::spawn_blocking(move || workspace::detect_layout(Path::new(&root)))
+            .await
+            .unwrap_or_default();
+        let effective = self
+            .config
+            .layout_for_project(&project.id, &project.root_path)
+            .or_else(|| project.layout.as_deref().and_then(WorkspaceLayout::parse))
+            .unwrap_or(detected);
+        self.project_layouts
+            .lock()
+            .expect("project layouts mutex poisoned")
+            .insert(project.id.clone(), ProjectLayout { detected, effective });
+    }
+
+    fn project_layout(&self, project_id: &str) -> ProjectLayout {
+        self.project_layouts
+            .lock()
+            .expect("project layouts mutex poisoned")
+            .get(project_id)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    pub fn layout_of(&self, project_id: &str) -> WorkspaceLayout {
+        self.project_layout(project_id).effective
+    }
+
+    /// Extra base refs for Branch diffs: a non-empty `config.toml` list wins over the UI's.
+    pub fn base_branches_for(&self, project: &ProjectRecord) -> Vec<String> {
+        let configured = self.config.base_branches_for_project(&project.id, &project.root_path);
+        if configured.is_empty() {
+            project.base_branches.clone()
+        } else {
+            configured
+        }
+    }
+
+    /// Effective runnable project actions: a non-empty `config.toml` list wins over SQLite.
+    pub fn actions_for(&self, project: &ProjectRecord) -> Vec<ProjectAction> {
+        let configured = self
+            .config
+            .actions_for_project(&project.id, &project.root_path);
+        if configured.is_empty() {
+            project.actions.clone()
+        } else {
+            configured
+        }
+    }
+
+    /// Returns a `ProjectRecord` populated with its effective actions (`config.toml` wins when non-empty).
+    pub fn with_effective_project(&self, mut project: ProjectRecord) -> ProjectRecord {
+        project.actions = self.actions_for(&project);
+        project
+    }
+
+    /// Kills and removes every companion side terminal attached to `session_id`.
+    pub fn kill_session_companions(&self, session_id: &str) {
+        let ids: Vec<String> = {
+            let mut map = self.companions.lock().expect("companions mutex poisoned");
+            let doomed: Vec<String> = map
+                .iter()
+                .filter(|(_, v)| v.session_id == session_id)
+                .map(|(id, _)| id.clone())
+                .collect();
+            for id in &doomed {
+                map.remove(id);
+            }
+            doomed
+        };
+        for pty_id in ids {
+            self.pty.kill(&pty_id);
+        }
+    }
+
+    /// A project's settings as the Projects screen shows them.
+    pub fn project_settings(&self, project: ProjectRecord) -> ProjectSettingsView {
+        let layout = self.project_layout(&project.id);
+        let actions = self.actions_for(&project);
+        ProjectSettingsView {
+            layout: layout.effective.as_str().to_string(),
+            layout_detected: layout.detected.as_str().to_string(),
+            base_branches: self.base_branches_for(&project),
+            actions,
+            config: self.config.project_config_keys(&project.id, &project.root_path),
+            project,
+        }
+    }
+
+    /// Refreshes a session's git state off the request path, so large repos never block HTTP or hook latency. A
+    /// wrapper-workspace session gets its own work summary instead of the wrapper root's state.
+    pub fn spawn_git_refresh(self: &Arc<Self>, session_id: String, cwd: String) {
+        self.spawn_git_refresh_since(session_id, cwd, Instant::now());
+    }
+
+    /// Like `spawn_git_refresh`, reusing repo probes that started at or after `since` (the Changes route passes when
+    /// its own probes started, so opening the sidebar probes once for both). A request for a session that is already
+    /// refreshing is never dropped: it queues one more run after the current one.
+    pub fn spawn_git_refresh_since(self: &Arc<Self>, session_id: String, cwd: String, since: Instant) {
+        {
+            let mut queue = self.git_refresh_queue.lock().expect("git refresh mutex poisoned");
+            if let Some(queued) = queue.get_mut(&session_id) {
+                *queued = Some(queued.map_or(since, |earlier| earlier.max(since)));
+                return;
+            }
+            queue.insert(session_id.clone(), None);
+        }
+        let state = Arc::clone(self);
+        tokio::spawn(async move {
+            let mut since = since;
+            loop {
+                state.refresh_git_once(&session_id, &cwd, since).await;
+                let mut queue = state.git_refresh_queue.lock().expect("git refresh mutex poisoned");
+                match queue.get_mut(&session_id).and_then(Option::take) {
+                    Some(next) => since = next,
+                    None => {
+                        queue.remove(&session_id);
+                        break;
+                    }
+                }
+            }
+        });
+    }
+
+    async fn refresh_git_once(self: &Arc<Self>, session_id: &str, cwd: &str, since: Instant) {
+        let project_id = self.db.get_session(session_id).ok().flatten().map(|s| s.project_id);
+        if project_id.is_some_and(|id| self.layout_of(&id) == WorkspaceLayout::Wrapper) {
+            self.refresh_session_work(session_id, since).await;
+            return;
+        }
+        let git_cwd = PathBuf::from(cwd);
+        let git = tokio::task::spawn_blocking(move || eliv_core::git::probe_git(&git_cwd))
+            .await
+            .unwrap_or_default();
+        if let Ok(Some(updated)) = self.db.update_session_git(session_id, &git) {
+            let view = self.session_view(updated);
+            self.broadcast(ServerEvent::SessionUpsert { session: view });
+        }
+    }
+
+    /// Re-probes a wrapper session's work line when the pull-request bases its repos are compared against changed
+    /// since its last refresh (a pull request was opened or retargeted). A session not refreshed since startup keeps
+    /// waiting for its next refresh.
+    pub fn reprobe_if_pr_bases_changed(self: &Arc<Self>, session_id: &str) {
+        let Some(used) = self
+            .work_pr_bases
+            .lock()
+            .expect("work pr bases mutex poisoned")
+            .get(session_id)
+            .cloned()
+        else {
+            return;
+        };
+        let Ok(Some(session)) = self.db.get_session(session_id) else {
+            return;
+        };
+        let repos = self.db.list_session_repos(session_id).unwrap_or_default();
+        let now: Vec<Option<String>> = workspace::session_repo_roots(&repos)
+            .iter()
+            .map(|repo| crate::git_probes::pr_base_for_repo(self, repo))
+            .collect();
+        if now != used {
+            self.spawn_git_refresh(session.id, session.cwd);
+        }
+    }
+
+    pub fn approve_preview_path(&self, normalized_key: String) {
+        self.approved_preview_paths
+            .lock()
+            .expect("approved paths mutex poisoned")
+            .insert(normalized_key);
+    }
+
+    pub fn is_preview_path_approved(&self, normalized_key: &str) -> bool {
+        self.approved_preview_paths
+            .lock()
+            .expect("approved paths mutex poisoned")
+            .contains(normalized_key)
+    }
+
+    /// Marks `session_id` as scanned for transcript-derived repos/outputs; returns `true` only once.
+    pub fn claim_transcript_activity_scan(&self, session_id: &str) -> bool {
+        self.transcript_activity_scanned
+            .lock()
+            .expect("transcript scan mutex poisoned")
+            .insert(session_id.to_string())
+    }
+
+    /// Recomputes a wrapper-workspace session's own work summary (Branch mode, from probes started at or after
+    /// `since`) and broadcasts the session when it changed.
+    async fn refresh_session_work(self: &Arc<Self>, session_id: &str, since: Instant) {
+        let Ok(Some(session)) = self.db.get_session(session_id) else {
+            return;
+        };
+        let changes =
+            crate::git_probes::session_changes(self, &session, eliv_core::git::DiffMode::Branch, since).await;
+        self.work_pr_bases
+            .lock()
+            .expect("work pr bases mutex poisoned")
+            .insert(session_id.to_string(), changes.pr_bases);
+        let work = workspace::summarize_work(&changes.repos, now_ms());
+        let changed = {
+            let mut cache = self.session_work.lock().expect("session work mutex poisoned");
+            let key = |w: &SessionWork| (w.label.clone(), w.extra, w.files, w.insertions, w.deletions);
+            let before = cache.get(session_id).map(key);
+            let after = work.as_ref().map(key);
+            match &work {
+                Some(w) => {
+                    cache.insert(session_id.to_string(), w.clone());
+                }
+                None => {
+                    cache.remove(session_id);
+                }
+            }
+            before != after
+        };
+        let _ = self.db.set_session_work(session_id, work.as_ref());
+        if changed {
+            self.broadcast(ServerEvent::SessionUpsert {
+                session: self.session_view(session),
+            });
+        }
+    }
+
+    pub fn session_view(&self, session: SessionRecord) -> SessionView {
+        let pty_alive = self.pty.is_alive(&session.id);
+        let delegation = if session.kind == eliv_core::SessionKind::Delegated {
+            self.db.get_delegation_summary(&session.id).ok().flatten()
+        } else {
+            None
+        };
+        self.view(session, pty_alive, delegation)
+    }
+
+    /// Every session view goes through here. In a wrapper workspace the stored git fields describe the wrapper root,
+    /// not the session, so they are cleared and the session's own work summary takes their place.
+    pub fn view(
+        &self,
+        mut session: SessionRecord,
+        pty_alive: bool,
+        delegation: Option<DelegationSummary>,
+    ) -> SessionView {
+        let work = if self.layout_of(&session.project_id) == WorkspaceLayout::Wrapper {
+            session.git_branch = None;
+            session.git_dirty_files = None;
+            session.git_insertions = None;
+            session.git_deletions = None;
+            self.session_work
+                .lock()
+                .expect("session work mutex poisoned")
+                .get(&session.id)
+                .cloned()
+        } else {
+            None
+        };
+        let prs = self.prs.for_session(&session.id);
+        let active_subagents = if pty_alive {
+            self.active_subagent_count(&session.id)
+        } else {
+            0
+        };
+        let compacted_at = self.compaction_of(&session.id).and_then(|c| c.compacted_at);
+        SessionView {
+            session,
+            pty_alive,
+            delegation,
+            active_subagents,
+            work,
+            prs,
+            compacted_at,
+        }
+    }
+
+    pub fn compaction_of(&self, session_id: &str) -> Option<SessionCompaction> {
+        self.compactions
+            .lock()
+            .expect("compactions mutex poisoned")
+            .get(session_id)
+            .copied()
+    }
+
+    pub fn active_subagent_count(&self, session_id: &str) -> u32 {
+        self.session_subagents
+            .lock()
+            .expect("session subagents mutex poisoned")
+            .get(session_id)
+            .map_or(0, |s| u32::try_from(s.active_subagents.len()).unwrap_or(u32::MAX))
+    }
+
+    pub fn clear_session_subagents(&self, session_id: &str) {
+        self.session_subagents
+            .lock()
+            .expect("session subagents mutex poisoned")
+            .remove(session_id);
+    }
+
+    pub fn apply_subagent_hook(
+        &self,
+        session_id: &str,
+        current_status: eliv_core::SessionStatus,
+        norm: &eliv_providers::NormalizedHookEvent,
+    ) -> (Option<(eliv_core::SessionStatus, Option<String>)>, bool) {
+        let mut map = self
+            .session_subagents
+            .lock()
+            .expect("session subagents mutex poisoned");
+        let entry = map.entry(session_id.to_string()).or_default();
+        let result = apply_subagent_transition(entry, current_status, norm);
+        if !entry.main_turn_active && entry.active_subagents.is_empty() {
+            map.remove(session_id);
+        }
+        result
+    }
+
+    pub fn broadcast(&self, event: ServerEvent) {
+        let _ = self.events_tx.send(event);
+    }
+
+    pub fn spawn_exit_handler(self: &Arc<Self>) -> impl FnOnce(eliv_pty::PtyExitInfo) + Send + 'static {
+        let state = Arc::clone(self);
+        move |info| {
+            state.clear_session_subagents(&info.session_id);
+            crate::drafts::on_session_exited(&state, &info.session_id);
+            // Explicit user kill/settle/delete already persisted the intended status.
+            if info.killed || state.delegations.is_restarting_for_resume(&info.session_id) {
+                return;
+            }
+            if let Ok(Some(existing)) = state.db.get_session(&info.session_id)
+                && existing.kind == eliv_core::SessionKind::Delegated
+            {
+                state
+                    .delegations
+                    .on_process_exit(&state, &info.session_id, info.exit_code);
+                if let Ok(Some(updated)) = state.db.get_session(&info.session_id) {
+                    state.broadcast(ServerEvent::SessionUpsert {
+                        session: state.session_view(updated),
+                    });
+                }
+                return;
+            }
+            let status = if info.exit_code == 0 {
+                eliv_core::SessionStatus::Idle
+            } else {
+                eliv_core::SessionStatus::Error
+            };
+            let err_msg = if info.exit_code == 0 {
+                None
+            } else {
+                Some(format!("Process exited with code {}", info.exit_code))
+            };
+            if let Ok(Some(record)) = state.db.update_session_status(
+                &info.session_id,
+                status,
+                Some(info.exit_code),
+                err_msg.as_deref(),
+                false,
+            ) {
+                let view = state.session_view(record);
+                state.broadcast(ServerEvent::SessionUpsert { session: view });
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eliv_core::SessionStatus;
+    use eliv_providers::{NormalizedHookEvent, SubagentHookEvent};
+
+    fn hook(status: Option<SessionStatus>, subagent_event: Option<SubagentHookEvent>) -> NormalizedHookEvent {
+        NormalizedHookEvent {
+            next_status: status.map(|s| (s, None)),
+            subagent_event,
+            ..NormalizedHookEvent::default()
+        }
+    }
+
+    #[test]
+    fn background_subagents_keep_session_working_until_last_subagent_stops() {
+        let mut st = SessionSubagentState::default();
+
+        // Main turn starts, spawns two subagents, then main turn yields (`Stop` -> Idle).
+        let (s, c) = apply_subagent_transition(&mut st, SessionStatus::Idle, &hook(Some(SessionStatus::Working), None));
+        assert_eq!(s, Some((SessionStatus::Working, None)));
+        assert!(!c);
+
+        let (s, c) = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Working,
+            &hook(Some(SessionStatus::Working), Some(SubagentHookEvent::Started("a1".into()))),
+        );
+        assert_eq!(s, Some((SessionStatus::Working, None)));
+        assert!(c);
+        assert_eq!(st.active_subagents.len(), 1);
+
+        let (_, c) = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Working,
+            &hook(Some(SessionStatus::Working), Some(SubagentHookEvent::Started("a2".into()))),
+        );
+        assert!(c);
+        assert_eq!(st.active_subagents.len(), 2);
+
+        // Main turn Stop arrives while 2 background subagents remain: must stay Working.
+        let (s, c) = apply_subagent_transition(&mut st, SessionStatus::Working, &hook(Some(SessionStatus::Idle), None));
+        assert_eq!(s, Some((SessionStatus::Working, None)));
+        assert!(!c);
+        assert!(!st.main_turn_active);
+
+        // First subagent finishes: still 1 active, stays Working.
+        let (s, c) = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Working,
+            &hook(None, Some(SubagentHookEvent::Stopped("a1".into()))),
+        );
+        assert_eq!(s, None);
+        assert!(c);
+        assert_eq!(st.active_subagents.len(), 1);
+
+        // Last subagent finishes with main turn inactive: transitions to Idle.
+        let (s, c) = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Working,
+            &hook(None, Some(SubagentHookEvent::Stopped("a2".into()))),
+        );
+        assert_eq!(s, Some((SessionStatus::Idle, None)));
+        assert!(c);
+        assert!(st.active_subagents.is_empty());
+    }
+
+    #[test]
+    fn foreground_subagent_stop_does_not_end_active_main_turn_and_waiting_wins() {
+        let mut st = SessionSubagentState::default();
+        let _ = apply_subagent_transition(&mut st, SessionStatus::Idle, &hook(Some(SessionStatus::Working), None));
+        let _ = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Working,
+            &hook(Some(SessionStatus::Working), Some(SubagentHookEvent::Started("fg".into()))),
+        );
+
+        // Permission prompt always surfaces as Waiting even with active subagent.
+        let (s, _) = apply_subagent_transition(&mut st, SessionStatus::Working, &hook(Some(SessionStatus::Waiting), None));
+        assert_eq!(s, Some((SessionStatus::Waiting, None)));
+
+        // Subagent finishes while main turn is still active: must not flip to Idle prematurely.
+        let (s, c) = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Working,
+            &hook(None, Some(SubagentHookEvent::Stopped("fg".into()))),
+        );
+        assert_eq!(s, None);
+        assert!(c);
+
+        // Main turn finally stops: now goes Idle.
+        let (s, _) = apply_subagent_transition(&mut st, SessionStatus::Working, &hook(Some(SessionStatus::Idle), None));
+        assert_eq!(s, Some((SessionStatus::Idle, None)));
+    }
+}

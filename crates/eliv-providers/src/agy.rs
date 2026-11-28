@@ -1,0 +1,1057 @@
+use crate::git_exclude::{ensure_excluded, is_git_tracked, remove_excluded};
+use crate::import_util::{
+    ACTIVE_EXTERNALLY_WINDOW_MS, decode_file_uri, parse_timestamp_ms, path_matches_project,
+    read_tail_lines, summarize_import_text,
+};
+use crate::util::{
+    base_env, json_str, push_or_merge_assistant, quote_exe, resolve_binary, scrub_env_keys,
+    summarize_tool_args, truncate_output,
+};
+use crate::{
+    HarnessProvider, ImportDiscoveryQuery, LaunchPromptDelivery, NormalizedHookEvent, SessionContext,
+    SubagentHookEvent,
+};
+use eliv_core::config::{ProfileConfig, expand_tilde, normalize_path};
+use eliv_core::error::{CoreError, Result};
+use eliv_core::transcript::{TranscriptBlock, TranscriptDocument, TranscriptItem, TranscriptRole};
+use eliv_core::types::{
+    HarnessKind, HookMode, ImportableSession, ProjectProviderStatus, ProviderCapabilities,
+    SessionRecord, SessionStatus, SpawnSpec, now_ms,
+};
+use rusqlite::{Connection, OpenFlags};
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+pub const AGY_PROJECT_HOOKS_REL: &str = ".agents/hooks.json";
+
+pub struct AgyProvider;
+
+impl AgyProvider {
+    pub fn project_hooks_path(project_root: &Path) -> PathBuf {
+        project_root.join(".agents").join("hooks.json")
+    }
+
+    fn build_eliv_hook_entry(eliv_exe: &Path) -> Value {
+        let bin = quote_exe(eliv_exe);
+        json!({
+            "SessionStart": [
+                { "type": "command", "command": format!("{bin} hook agy SessionStart"), "timeout": 5 }
+            ],
+            "PreInvocation": [
+                { "type": "command", "command": format!("{bin} hook agy PreInvocation"), "timeout": 5 }
+            ],
+            "PostToolUse": [
+                {
+                    "matcher": "write_file|edit_file",
+                    "hooks": [
+                        { "type": "command", "command": format!("{bin} hook agy PostToolUse"), "timeout": 5 }
+                    ]
+                }
+            ],
+            "Stop": [
+                { "type": "command", "command": format!("{bin} hook agy Stop"), "timeout": 5 }
+            ]
+        })
+    }
+
+    fn is_entry_stale(eliv_entry: &Value, current_exe: Option<&Path>) -> bool {
+        let Some(exe) = current_exe else {
+            return false;
+        };
+        let expected_prefix = format!("{} hook agy ", quote_exe(exe));
+        let actual_cmd = eliv_entry
+            .pointer("/SessionStart/0/command")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        !actual_cmd.starts_with(&expected_prefix)
+    }
+}
+
+impl HarnessProvider for AgyProvider {
+    fn kind(&self) -> HarnessKind {
+        HarnessKind::Agy
+    }
+
+    fn capabilities(&self) -> ProviderCapabilities {
+        ProviderCapabilities {
+            hook_mode: HookMode::ProjectLocal,
+            supports_resume: true,
+            supports_transcript: true,
+            supports_delegation: false,
+            supports_import: true,
+            supports_usage: false,
+        }
+    }
+
+    fn inspect_project_hooks(
+        &self,
+        project_root: &Path,
+        _data_dir: &Path,
+        eliv_exe: Option<&Path>,
+    ) -> ProjectProviderStatus {
+        let path = Self::project_hooks_path(project_root);
+        let git_tracked = is_git_tracked(project_root, AGY_PROJECT_HOOKS_REL);
+        let eliv_entry = path
+            .is_file()
+            .then(|| std::fs::read_to_string(&path).ok())
+            .flatten()
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+            .and_then(|v| v.get("eliv").cloned());
+
+        let (installed, stale) = match eliv_entry {
+            Some(entry) => (true, Self::is_entry_stale(&entry, eliv_exe)),
+            None => (false, false),
+        };
+        let ready = installed && !stale;
+        let detail = if !installed {
+            "Project-local .agents/hooks.json (never touches ~/.gemini/config)".to_string()
+        } else if stale {
+            "Hook points to an older eliv binary — click Sync to update".to_string()
+        } else if git_tracked {
+            "Enabled in project .agents/hooks.json (file is tracked in git)".to_string()
+        } else {
+            "Enabled in project .agents/hooks.json (excluded locally via .git/info/exclude)".to_string()
+        };
+
+        ProjectProviderStatus {
+            harness: HarnessKind::Agy,
+            mode: HookMode::ProjectLocal,
+            ready,
+            installed,
+            stale,
+            path: Some(path.to_string_lossy().into_owned()),
+            git_tracked,
+            detail,
+        }
+    }
+
+    fn install_project_hooks(
+        &self,
+        project_root: &Path,
+        data_dir: &Path,
+        eliv_exe: &Path,
+    ) -> Result<ProjectProviderStatus> {
+        let path = Self::project_hooks_path(project_root);
+        let mut root: Value = if path.is_file() {
+            let raw = std::fs::read_to_string(&path)?;
+            let parsed: Value = serde_json::from_str(&raw).map_err(|err| {
+                CoreError::InvalidInput(format!(
+                    "Existing {} is not valid JSON ({err}); refusing to overwrite",
+                    path.display()
+                ))
+            })?;
+            if !parsed.is_object() {
+                return Err(CoreError::InvalidInput(format!(
+                    "Existing {} must be a JSON object",
+                    path.display()
+                )));
+            }
+            parsed
+        } else {
+            json!({})
+        };
+
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+
+        if let Some(obj) = root.as_object_mut() {
+            obj.insert("eliv".to_string(), Self::build_eliv_hook_entry(eliv_exe));
+        }
+
+        std::fs::write(&path, format!("{}\n", serde_json::to_string_pretty(&root).unwrap_or_default()))?;
+        let _ = ensure_excluded(project_root, AGY_PROJECT_HOOKS_REL);
+
+        Ok(self.inspect_project_hooks(project_root, data_dir, Some(eliv_exe)))
+    }
+
+    fn uninstall_project_hooks(
+        &self,
+        project_root: &Path,
+        data_dir: &Path,
+        eliv_exe: Option<&Path>,
+    ) -> Result<ProjectProviderStatus> {
+        let path = Self::project_hooks_path(project_root);
+        if path.is_file()
+            && let Ok(raw) = std::fs::read_to_string(&path)
+            && let Ok(mut parsed) = serde_json::from_str::<Value>(&raw)
+            && let Some(obj) = parsed.as_object_mut()
+        {
+            obj.remove("eliv");
+            if obj.is_empty() {
+                let _ = std::fs::remove_file(&path);
+                if let Some(parent) = path.parent() {
+                    // Only succeeds when `.agents/` is completely empty.
+                    let _ = std::fs::remove_dir(parent);
+                }
+            } else {
+                std::fs::write(
+                    &path,
+                    format!("{}\n", serde_json::to_string_pretty(&parsed).unwrap_or_default()),
+                )?;
+            }
+        }
+        let _ = remove_excluded(project_root, AGY_PROJECT_HOOKS_REL);
+
+        Ok(self.inspect_project_hooks(project_root, data_dir, eliv_exe))
+    }
+
+    fn launch_prompt_delivery(&self) -> LaunchPromptDelivery {
+        LaunchPromptDelivery::Argument
+    }
+
+    fn build_interactive_spec(
+        &self,
+        profile: &ProfileConfig,
+        ctx: &SessionContext<'_>,
+        prompt: Option<&str>,
+    ) -> SpawnSpec {
+        let program = resolve_binary(&profile.binary);
+        // `--prompt-interactive=<prompt>` keeps a leading `-` in the prompt from ever reading as a flag.
+        let mut args: Vec<String> = prompt
+            .map(|p| vec![format!("--prompt-interactive={p}")])
+            .unwrap_or_default();
+        if let Some(model) = &profile.model {
+            args.push("--model".to_string());
+            args.push(model.clone());
+        }
+        if let Some(effort) = &profile.effort {
+            args.push("--effort".to_string());
+            args.push(effort.clone());
+        }
+        args.extend(profile.interactive_args.iter().cloned());
+
+        SpawnSpec {
+            program,
+            args,
+            cwd: ctx.cwd.to_path_buf(),
+            env: base_env(profile, ctx, true),
+            env_remove: scrub_env_keys(),
+            assigned_native_id: None,
+        }
+    }
+
+    fn build_resume_spec(
+        &self,
+        profile: &ProfileConfig,
+        session: &SessionRecord,
+        ctx: &SessionContext<'_>,
+    ) -> SpawnSpec {
+        let program = resolve_binary(&profile.binary);
+        let mut args = Vec::new();
+        if let Some(native_id) = &session.native_session_id {
+            args.push("--conversation".to_string());
+            args.push(native_id.clone());
+        }
+        args.extend(profile.interactive_args.iter().cloned());
+
+        SpawnSpec {
+            program,
+            args,
+            cwd: ctx.cwd.to_path_buf(),
+            env: base_env(profile, ctx, true),
+            env_remove: scrub_env_keys(),
+            assigned_native_id: session.native_session_id.clone(),
+        }
+    }
+
+    fn build_delegate_spec(
+        &self,
+        profile: &ProfileConfig,
+        ctx: &SessionContext<'_>,
+        prompt: &str,
+        model_override: Option<&str>,
+        effort_override: Option<&str>,
+        depth: u32,
+    ) -> SpawnSpec {
+        let program = resolve_binary(&profile.binary);
+        let mut args = vec!["-i".to_string(), prompt.to_string()];
+        if let Some(m) = model_override.or(profile.model.as_deref()) {
+            args.extend(["--model".to_string(), m.to_string()]);
+        }
+        if let Some(e) = effort_override.or(profile.effort.as_deref()) {
+            args.extend(["--effort".to_string(), e.to_string()]);
+        }
+        args.extend(profile.delegate_args.iter().cloned());
+
+        let mut env = base_env(profile, ctx, true);
+        env.insert("ELIV_DELEGATED".to_string(), "1".to_string());
+        env.insert("ELIV_DELEGATION_DEPTH".to_string(), depth.to_string());
+
+        SpawnSpec {
+            program,
+            args,
+            cwd: ctx.cwd.to_path_buf(),
+            env,
+            env_remove: scrub_env_keys(),
+            assigned_native_id: None,
+        }
+    }
+
+    fn normalize_hook(&self, event_name: &str, payload: &Value) -> NormalizedHookEvent {
+        let native_session_id = json_str(payload, &["conversationId"]).map(String::from);
+        let transcript_path = json_str(payload, &["transcriptPath"]).map(String::from);
+        let prompt_text = if matches!(event_name, "PreInvocation" | "SessionStart") {
+            json_str(payload, &["lastUserInput"]).map(String::from)
+        } else {
+            None
+        };
+        let touched_file = if event_name == "PostToolUse" {
+            let tool = payload
+                .pointer("/toolCall/name")
+                .and_then(Value::as_str)
+                .map(String::from);
+            payload
+                .pointer("/toolCall/args/Path")
+                .or_else(|| payload.pointer("/toolCall/args/TargetFile"))
+                .or_else(|| payload.pointer("/toolCall/args/path"))
+                .and_then(Value::as_str)
+                .map(|p| (p.to_string(), tool))
+        } else {
+            None
+        };
+        let next_status = match event_name {
+            "SessionStart" => Some((SessionStatus::Idle, None)),
+            "PreInvocation" => Some((SessionStatus::Working, None)),
+            "Stop" => {
+                let reason = json_str(payload, &["terminationReason"]).unwrap_or("");
+                let err_text = json_str(payload, &["error"]).map(String::from);
+                let fully_idle = payload
+                    .get("fullyIdle")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                if reason == "ERROR" || err_text.is_some() {
+                    Some((SessionStatus::Error, err_text))
+                } else if !fully_idle {
+                    Some((SessionStatus::Working, None))
+                } else {
+                    Some((SessionStatus::Idle, None))
+                }
+            }
+            _ => None,
+        };
+        NormalizedHookEvent {
+            native_session_id,
+            transcript_path,
+            prompt_text,
+            touched_file,
+            next_status,
+            record_activity: matches!(event_name, "PreInvocation" | "PostToolUse" | "Stop"),
+            refresh_git: event_name == "Stop",
+            turn_event: None,
+            is_post_tool_checkpoint: false,
+            subagent_event: (event_name == "SessionStart").then_some(SubagentHookEvent::ClearAll),
+            compacted: false,
+        }
+    }
+
+    fn resolve_transcript_path(
+        &self,
+        session: &SessionRecord,
+        profile: Option<&ProfileConfig>,
+    ) -> Option<PathBuf> {
+        let native_id = session.native_session_id.as_deref()?;
+        for app_dir in agy_app_data_dirs(profile) {
+            if let Some(found) = resolve_agy_brain_transcript(&app_dir, native_id) {
+                return Some(found);
+            }
+        }
+        None
+    }
+
+    fn discover_importable_sessions(
+        &self,
+        profile: &ProfileConfig,
+        query: &ImportDiscoveryQuery<'_>,
+    ) -> Vec<ImportableSession> {
+        let mut seen = HashSet::new();
+        let mut all = Vec::new();
+        for app_dir in agy_app_data_dirs(Some(profile)) {
+            if !app_dir.is_dir() {
+                continue;
+            }
+            for item in discover_agy_sessions_in(&app_dir, query) {
+                if seen.insert(item.native_session_id.clone()) {
+                    all.push(item);
+                }
+            }
+        }
+        all.sort_by(|a, b| {
+            b.matches_project
+                .cmp(&a.matches_project)
+                .then_with(|| b.updated_at.cmp(&a.updated_at))
+        });
+        all.truncate(query.limit);
+        all
+    }
+
+    fn parse_transcript_lines(
+        &self,
+        session_id: &str,
+        native_session_id: Option<String>,
+        lines: &[String],
+    ) -> TranscriptDocument {
+        let mut items: Vec<TranscriptItem> = Vec::new();
+        let mut model: Option<String> = None;
+        let mut total_in = 0u64;
+        let mut total_out = 0u64;
+        let mut pending_tool_names: Vec<String> = Vec::new();
+
+        for (idx, line) in lines.iter().enumerate() {
+            let Ok(v) = serde_json::from_str::<Value>(line) else {
+                continue;
+            };
+            let step_type = v.get("type").and_then(Value::as_str).unwrap_or("");
+            let source = v.get("source").and_then(Value::as_str).unwrap_or("");
+            let ts = v.get("created_at").and_then(Value::as_str).map(String::from);
+
+            // `/compact` (seen on agy 1.5.14) ends in a SYSTEM step holding the summary the next turn resumes from.
+            if step_type == "CHECKPOINT" {
+                pending_tool_names.clear();
+                items.push(crate::util::compaction_item(
+                    format!("agy-{idx}"),
+                    ts,
+                    TranscriptBlock::Compaction {
+                        summary: v
+                            .get("content")
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(String::from),
+                        trigger: None,
+                        tokens_before: None,
+                        tokens_after: None,
+                    },
+                ));
+                continue;
+            }
+
+            if step_type == "USER_INPUT" || source == "USER_EXPLICIT" {
+                let raw = v.get("content").and_then(Value::as_str).unwrap_or("");
+                let cleaned = unwrap_agy_user_request(raw);
+                if !cleaned.is_empty() {
+                    pending_tool_names.clear();
+                    items.push(TranscriptItem {
+                        id: format!("agy-{idx}"),
+                        role: TranscriptRole::User,
+                        timestamp: ts,
+                        model: None,
+                        blocks: vec![TranscriptBlock::Text { text: cleaned }],
+                    });
+                }
+                continue;
+            }
+
+            if step_type == "PLANNER_RESPONSE" {
+                if let Some(m) = v.get("model").and_then(Value::as_str) {
+                    model = Some(m.to_string());
+                }
+                total_in += v.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
+                total_out += v.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
+
+                let mut blocks = Vec::new();
+                if let Some(thinking) = v.get("thinking").and_then(Value::as_str)
+                    && !thinking.trim().is_empty()
+                {
+                    blocks.push(TranscriptBlock::Thinking {
+                        text: thinking.trim().to_string(),
+                    });
+                }
+                if let Some(calls) = v.get("tool_calls").and_then(Value::as_array) {
+                    for call in calls {
+                        let name = call
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or("tool")
+                            .to_string();
+                        let args = call.get("args").cloned().unwrap_or(Value::Null);
+                        let summary = summarize_tool_args(&name, &args);
+                        pending_tool_names.push(name.clone());
+                        blocks.push(TranscriptBlock::ToolCall {
+                            id: call.get("id").and_then(Value::as_str).map(String::from),
+                            name,
+                            summary,
+                            args,
+                        });
+                    }
+                }
+                if let Some(content) = v.get("content").and_then(Value::as_str)
+                    && !content.trim().is_empty()
+                {
+                    blocks.push(TranscriptBlock::Text {
+                        text: content.trim().to_string(),
+                    });
+                }
+
+                if !blocks.is_empty() {
+                    push_or_merge_assistant(&mut items, format!("agy-{idx}"), ts, model.clone(), blocks);
+                }
+                continue;
+            }
+
+            if step_type == "GENERIC"
+                && source == "MODEL"
+                && let Some(content) = v.get("content").and_then(Value::as_str)
+                && !content.trim().is_empty()
+            {
+                let name = if pending_tool_names.is_empty() {
+                    None
+                } else {
+                    Some(pending_tool_names.remove(0))
+                };
+                let (output, truncated) = truncate_output(content);
+                push_or_merge_assistant(
+                    &mut items,
+                    format!("agy-tr-{idx}"),
+                    ts,
+                    model.clone(),
+                    vec![TranscriptBlock::ToolResult {
+                        call_id: None,
+                        name,
+                        output,
+                        is_error: false,
+                        truncated,
+                    }],
+                );
+            }
+        }
+
+        let total_items = items.len();
+        TranscriptDocument {
+            session_id: session_id.to_string(),
+            harness: HarnessKind::Agy,
+            native_session_id,
+            source_path: None,
+            model,
+            suggested_title: None,
+            total_input_tokens: total_in,
+            total_output_tokens: total_out,
+            total_items,
+            start_index: 0,
+            has_more: false,
+            anchor_index: None,
+            items,
+        }
+    }
+}
+
+fn agy_app_data_dirs(profile: Option<&ProfileConfig>) -> Vec<PathBuf> {
+    let mut dirs_out = Vec::new();
+    if let Some(explicit) = profile.and_then(|p| p.env.get("ANTIGRAVITY_APP_DATA_DIR")) {
+        dirs_out.push(PathBuf::from(expand_tilde(explicit)));
+    }
+    if let Some(home) = dirs::home_dir() {
+        for app_dir in ["antigravity-cli", "antigravity", "antigravity-ide"] {
+            let p = home.join(".gemini").join(app_dir);
+            if !dirs_out.iter().any(|existing| existing == &p) {
+                dirs_out.push(p);
+            }
+        }
+    }
+    dirs_out
+}
+
+fn resolve_agy_brain_transcript(app_dir: &Path, native_id: &str) -> Option<PathBuf> {
+    let logs = app_dir
+        .join("brain")
+        .join(native_id)
+        .join(".system_generated")
+        .join("logs");
+    for name in ["transcript.jsonl", "transcript_full.jsonl"] {
+        let candidate = logs.join(name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn parse_agy_workspace_uris(raw: &str) -> Vec<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    if let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(trimmed) {
+        return arr
+            .into_iter()
+            .filter_map(|v| v.as_str().and_then(decode_file_uri))
+            .collect();
+    }
+    decode_file_uri(trimmed).into_iter().collect()
+}
+
+fn discover_agy_sessions_in(
+    app_dir: &Path,
+    query: &ImportDiscoveryQuery<'_>,
+) -> Vec<ImportableSession> {
+    if let Some(from_db) = discover_agy_from_summaries_db(app_dir, query) {
+        return from_db;
+    }
+    discover_agy_from_history(app_dir, query)
+}
+
+fn discover_agy_from_summaries_db(
+    app_dir: &Path,
+    query: &ImportDiscoveryQuery<'_>,
+) -> Option<Vec<ImportableSession>> {
+    let db_path = app_dir.join("conversation_summaries.db");
+    if !db_path.is_file() {
+        return None;
+    }
+    let conn = Connection::open_with_flags(
+        &db_path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .ok()?;
+    let _ = conn.busy_timeout(std::time::Duration::from_millis(500));
+
+    let fetch_limit = if query.include_other_dirs {
+        query.limit.max(100) as i64
+    } else {
+        (query.limit.max(200) * 6).min(5000) as i64
+    };
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT conversation_id, title, preview, step_count, last_modified_time,
+                    last_user_input_time, workspace_uris, status
+             FROM conversation_summaries
+             WHERE COALESCE(parent_conversation_id, '') = ''
+               AND COALESCE(nesting_depth, 0) = 0
+               AND step_count > 0
+             ORDER BY last_modified_time DESC
+             LIMIT ?1",
+        )
+        .ok()?;
+
+    let now = now_ms();
+    let rows = stmt
+        .query_map([fetch_limit], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1).unwrap_or_default(),
+                row.get::<_, String>(2).unwrap_or_default(),
+                row.get::<_, i64>(3).unwrap_or(0),
+                row.get::<_, String>(4).unwrap_or_default(),
+                row.get::<_, String>(5).unwrap_or_default(),
+                row.get::<_, String>(6).unwrap_or_default(),
+                row.get::<_, String>(7).unwrap_or_default(),
+            ))
+        })
+        .ok()?;
+
+    let mut out = Vec::new();
+    for row in rows.flatten() {
+        let (conv_id, raw_title, raw_preview, step_count, mod_str, user_str, ws_raw, status) = row;
+        if conv_id.trim().is_empty() {
+            continue;
+        }
+        let workspaces = parse_agy_workspace_uris(&ws_raw);
+        let matched_ws = workspaces
+            .iter()
+            .find(|w| path_matches_project(w, query.project_root))
+            .cloned();
+        let matches_project = matched_ws.is_some();
+        if !query.include_other_dirs && !matches_project {
+            continue;
+        }
+        let cwd = matched_ws.or_else(|| workspaces.into_iter().next());
+        let transcript_path =
+            resolve_agy_brain_transcript(app_dir, &conv_id).map(|p| normalize_path(&p));
+        let updated_at = parse_timestamp_ms(&mod_str)
+            .or_else(|| parse_timestamp_ms(&user_str))
+            .unwrap_or(0);
+        let clean_title = summarize_import_text(&raw_title, 80);
+        let clean_preview = summarize_import_text(&raw_preview, 140);
+        let title = clean_title
+            .or_else(|| clean_preview.as_deref().and_then(|p| summarize_import_text(p, 72)))
+            .unwrap_or_else(|| "Antigravity session".to_string());
+        let preview = clean_preview.filter(|p| !p.eq_ignore_ascii_case(&title));
+        let active_externally = status == "CASCADE_RUN_STATUS_RUNNING"
+            || (updated_at > 0 && now.saturating_sub(updated_at) < ACTIVE_EXTERNALLY_WINDOW_MS);
+
+        out.push(ImportableSession {
+            native_session_id: conv_id,
+            harness: HarnessKind::Agy,
+            profile_name: query.profile_name.to_string(),
+            title,
+            preview,
+            cwd,
+            git_branch: None,
+            transcript_path,
+            message_count: (step_count > 0).then_some(step_count as u64),
+            created_at: None,
+            updated_at,
+            active_externally,
+            matches_project,
+            already_imported_session_id: None,
+            already_imported_settled: false,
+        });
+
+        if out.len() >= query.limit {
+            break;
+        }
+    }
+
+    out.sort_by(|a, b| {
+        b.matches_project
+            .cmp(&a.matches_project)
+            .then_with(|| b.updated_at.cmp(&a.updated_at))
+    });
+    Some(out)
+}
+
+fn discover_agy_from_history(
+    app_dir: &Path,
+    query: &ImportDiscoveryQuery<'_>,
+) -> Vec<ImportableSession> {
+    let history_path = app_dir.join("history.jsonl");
+    let Ok(lines) = read_tail_lines(&history_path, 16 * 1024 * 1024) else {
+        return Vec::new();
+    };
+
+    #[derive(Default)]
+    struct AgyHistoryAgg {
+        workspace: Option<String>,
+        first_display: Option<String>,
+        last_display: Option<String>,
+        first_ts: Option<i64>,
+        last_ts: i64,
+        count: u64,
+    }
+
+    let mut by_id: HashMap<String, AgyHistoryAgg> = HashMap::new();
+    for line in lines {
+        let Ok(v) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        let Some(conv_id) = json_str(&v, &["conversationId", "conversation_id"]) else {
+            continue;
+        };
+        let entry = by_id.entry(conv_id.to_string()).or_default();
+        entry.count += 1;
+        if let Some(ws) = json_str(&v, &["workspace"]) {
+            entry.workspace = decode_file_uri(ws).or_else(|| Some(ws.to_string()));
+        }
+        if let Some(display) = json_str(&v, &["display"])
+            && let Some(clean) = summarize_import_text(display, 140)
+        {
+            if entry.first_display.is_none() {
+                entry.first_display = Some(clean.clone());
+            }
+            entry.last_display = Some(clean);
+        }
+        if let Some(ts) = v.get("timestamp").and_then(Value::as_i64) {
+            entry.first_ts = Some(entry.first_ts.map_or(ts, |prev| prev.min(ts)));
+            entry.last_ts = entry.last_ts.max(ts);
+        }
+    }
+
+    let now = now_ms();
+    let mut out = Vec::new();
+    for (conv_id, agg) in by_id {
+        let matches_project = agg
+            .workspace
+            .as_deref()
+            .is_some_and(|w| path_matches_project(w, query.project_root));
+        if !query.include_other_dirs && !matches_project {
+            continue;
+        }
+        let transcript_path =
+            resolve_agy_brain_transcript(app_dir, &conv_id).map(|p| normalize_path(&p));
+        let title = agg
+            .first_display
+            .as_deref()
+            .and_then(|d| summarize_import_text(d, 72))
+            .unwrap_or_else(|| "Antigravity session".to_string());
+        let preview = agg
+            .last_display
+            .filter(|p| !p.eq_ignore_ascii_case(&title));
+        out.push(ImportableSession {
+            native_session_id: conv_id,
+            harness: HarnessKind::Agy,
+            profile_name: query.profile_name.to_string(),
+            title,
+            preview,
+            cwd: agg.workspace,
+            git_branch: None,
+            transcript_path,
+            message_count: Some(agg.count),
+            created_at: agg.first_ts,
+            updated_at: agg.last_ts,
+            active_externally: agg.last_ts > 0
+                && now.saturating_sub(agg.last_ts) < ACTIVE_EXTERNALLY_WINDOW_MS,
+            matches_project,
+            already_imported_session_id: None,
+            already_imported_settled: false,
+        });
+    }
+
+    out.sort_by(|a, b| {
+        b.matches_project
+            .cmp(&a.matches_project)
+            .then_with(|| b.updated_at.cmp(&a.updated_at))
+    });
+    out.truncate(query.limit);
+    out
+}
+
+fn unwrap_agy_user_request(raw: &str) -> String {
+    if let Some(start) = raw.find("<USER_REQUEST>")
+        && let Some(end) = raw[start..].find("</USER_REQUEST>")
+    {
+        let inner = &raw[start + "<USER_REQUEST>".len()..start + end];
+        return inner.trim().to_string();
+    }
+    raw.trim().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_interactive_session_takes_its_first_prompt_through_dash_i() {
+        let dir = std::env::temp_dir();
+        let profile = ProfileConfig {
+            harness: HarnessKind::Agy,
+            label: None,
+            binary: "agy".to_string(),
+            badge: None,
+            env: std::collections::BTreeMap::new(),
+            interactive_args: vec!["--flag".to_string()],
+            delegate_args: vec![],
+            allow_delegation: None,
+            model: Some("gemini".to_string()),
+            models: Vec::new(),
+            effort: None,
+            cache_warning: None,
+        };
+        let ctx = SessionContext {
+            session_id: "s1",
+            project_id: "p1",
+            profile_name: "agy",
+            cwd: &dir,
+            eliv_url: "http://127.0.0.1:7420",
+            data_dir: &dir,
+            eliv_exe: None,
+        };
+        assert_eq!(AgyProvider.launch_prompt_delivery(), LaunchPromptDelivery::Argument);
+        let bare = AgyProvider.build_interactive_spec(&profile, &ctx, None);
+        assert_eq!(bare.args, ["--model", "gemini", "--flag"]);
+        let prompted = AgyProvider.build_interactive_spec(&profile, &ctx, Some("fix\nthe tests"));
+        assert_eq!(
+            prompted.args,
+            ["--prompt-interactive=fix\nthe tests", "--model", "gemini", "--flag"]
+        );
+        let leading_dash = AgyProvider.build_interactive_spec(&profile, &ctx, Some("- bullet item"));
+        assert_eq!(leading_dash.args[0], "--prompt-interactive=- bullet item");
+        assert!(!prompted.env.contains_key("ELIV_DELEGATED"));
+    }
+
+    #[test]
+    fn project_hooks_preserve_user_hooks_on_install_and_uninstall() {
+        let dir = std::env::temp_dir().join(format!("eliv-agy-proj-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join(".agents")).unwrap();
+        let hooks_file = dir.join(".agents").join("hooks.json");
+        std::fs::write(&hooks_file, r#"{"user-lint":{"Stop":[{"command":"echo ok"}]}}"#).unwrap();
+
+        let exe_v1 = Path::new(r"C:\bin\eliv-v1.exe");
+        let exe_v2 = Path::new(r"C:\bin\eliv-v2.exe");
+
+        let status = AgyProvider.install_project_hooks(&dir, &dir, exe_v1).unwrap();
+        assert!(status.ready);
+        assert!(status.installed);
+        assert!(!status.stale);
+
+        // Moving the binary marks it stale without losing user hooks.
+        let stale_status = AgyProvider.inspect_project_hooks(&dir, &dir, Some(exe_v2));
+        assert!(stale_status.installed);
+        assert!(stale_status.stale);
+        assert!(!stale_status.ready);
+
+        // Uninstall removes only "eliv" and keeps "user-lint".
+        let after = AgyProvider.uninstall_project_hooks(&dir, &dir, Some(exe_v2)).unwrap();
+        assert!(!after.installed);
+        let remaining: Value = serde_json::from_str(&std::fs::read_to_string(&hooks_file).unwrap()).unwrap();
+        assert!(remaining.get("user-lint").is_some());
+        assert!(remaining.get("eliv").is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn uninstall_deletes_empty_hooks_file() {
+        let dir = std::env::temp_dir().join(format!("eliv-agy-empty-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = Path::new(r"C:\bin\eliv.exe");
+
+        AgyProvider.install_project_hooks(&dir, &dir, exe).unwrap();
+        assert!(dir.join(".agents").join("hooks.json").is_file());
+
+        AgyProvider.uninstall_project_hooks(&dir, &dir, Some(exe)).unwrap();
+        assert!(!dir.join(".agents").join("hooks.json").exists());
+        assert!(!dir.join(".agents").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn discovers_agy_sessions_from_summaries_db_and_filters_subagents() {
+        let dir = std::env::temp_dir().join(format!("eliv-agy-imp-{}", uuid::Uuid::new_v4()));
+        let app_dir = dir.join("antigravity-cli");
+        let proj_root = dir.join("eliv");
+        std::fs::create_dir_all(&app_dir).unwrap();
+        std::fs::create_dir_all(&proj_root).unwrap();
+
+        let brain_logs = app_dir
+            .join("brain")
+            .join("conv-main")
+            .join(".system_generated")
+            .join("logs");
+        std::fs::create_dir_all(&brain_logs).unwrap();
+        std::fs::write(brain_logs.join("transcript.jsonl"), "{}\n").unwrap();
+
+        let proj_uri = format!(
+            "[\"file:///{}\"]",
+            normalize_path(&proj_root).replace('\\', "/")
+        );
+        let conn = Connection::open(app_dir.join("conversation_summaries.db")).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE conversation_summaries (
+                conversation_id text PRIMARY KEY,
+                title text NOT NULL DEFAULT '',
+                preview text NOT NULL DEFAULT '',
+                step_count integer NOT NULL DEFAULT 0,
+                last_modified_time datetime NOT NULL,
+                workspace_uris text NOT NULL,
+                status text NOT NULL DEFAULT '',
+                parent_conversation_id text NOT NULL DEFAULT '',
+                nesting_depth integer NOT NULL DEFAULT 0,
+                last_user_input_time datetime NOT NULL
+            );",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO conversation_summaries VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+            rusqlite::params![
+                "conv-main",
+                "Build import dialog",
+                "Add per-provider session discovery",
+                42,
+                "2026-05-10 09:30:00.1250000+00:00",
+                proj_uri,
+                "CASCADE_RUN_STATUS_RUNNING",
+                "",
+                0,
+                "2026-05-10 09:20:00+00:00",
+            ],
+        )
+        .unwrap();
+        // Internal subagent row (must be filtered out)
+        conn.execute(
+            "INSERT INTO conversation_summaries VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+            rusqlite::params![
+                "conv-sub",
+                "Subagent",
+                "Internal helper",
+                5,
+                "2026-05-10 09:31:00+00:00",
+                proj_uri,
+                "CASCADE_RUN_STATUS_IDLE",
+                "conv-main",
+                1,
+                "2026-05-10 09:30:00+00:00",
+            ],
+        )
+        .unwrap();
+        // Other workspace row
+        conn.execute(
+            "INSERT INTO conversation_summaries VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+            rusqlite::params![
+                "conv-other",
+                "Other repo task",
+                "Different project",
+                10,
+                "2026-05-10 09:25:00+00:00",
+                "[\"file:///C:/other/repo\"]",
+                "CASCADE_RUN_STATUS_IDLE",
+                "",
+                0,
+                "2026-05-10 09:20:00+00:00",
+            ],
+        )
+        .unwrap();
+        drop(conn);
+
+        let scoped = discover_agy_sessions_in(
+            &app_dir,
+            &ImportDiscoveryQuery {
+                profile_name: "agy",
+                project_root: &proj_root,
+                include_other_dirs: false,
+                limit: 20,
+            },
+        );
+        assert_eq!(scoped.len(), 1);
+        assert_eq!(scoped[0].native_session_id, "conv-main");
+        assert_eq!(scoped[0].title, "Build import dialog");
+        assert_eq!(scoped[0].message_count, Some(42));
+        assert!(scoped[0].active_externally);
+        assert!(scoped[0].transcript_path.is_some());
+
+        let all = discover_agy_sessions_in(
+            &app_dir,
+            &ImportDiscoveryQuery {
+                profile_name: "agy",
+                project_root: &proj_root,
+                include_other_dirs: true,
+                limit: 20,
+            },
+        );
+        assert_eq!(all.len(), 2);
+        assert!(all[0].matches_project);
+        assert!(!all[1].matches_project);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn agy_falls_back_to_history_jsonl_when_db_absent() {
+        let dir = std::env::temp_dir().join(format!("eliv-agy-hist-{}", uuid::Uuid::new_v4()));
+        let app_dir = dir.join("antigravity-cli");
+        let proj_root = dir.join("repo");
+        std::fs::create_dir_all(&app_dir).unwrap();
+        std::fs::create_dir_all(&proj_root).unwrap();
+
+        std::fs::write(
+            app_dir.join("history.jsonl"),
+            format!(
+                "{}\n",
+                json!({
+                    "conversationId": "conv-hist-1",
+                    "workspace": normalize_path(&proj_root),
+                    "display": "Inspect fallback history",
+                    "timestamp": 1_700_000_000_000_i64
+                })
+            ),
+        )
+        .unwrap();
+
+        let found = discover_agy_sessions_in(
+            &app_dir,
+            &ImportDiscoveryQuery {
+                profile_name: "agy",
+                project_root: &proj_root,
+                include_other_dirs: false,
+                limit: 10,
+            },
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].native_session_id, "conv-hist-1");
+        assert_eq!(found[0].title, "Inspect fallback history");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
