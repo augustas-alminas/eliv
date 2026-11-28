@@ -3,6 +3,7 @@ name = "eliv-delegate"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [dependencies]
 eliv-core.workspace = true
