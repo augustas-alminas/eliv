@@ -1,0 +1,95 @@
+/* The bar over the working column: where you are, and the view's own controls. It stays as the page scrolls. */
+.vl-top-bar {
+  position: sticky;
+  top: 0;
+  z-index: var(--vl-z-topbar);
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-3);
+  min-height: var(--vl-topbar-h);
+  padding: 0 var(--vl-space-8);
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+  background: var(--vl-topbar-veil);
+  backdrop-filter: blur(var(--vl-blur));
+}
+
+.vl-top-bar-toggle {
+  display: none;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--vl-control-h);
+  height: var(--vl-control-h);
+  border: 0;
+  border-radius: var(--vl-radius);
+  background: transparent;
+  color: var(--vl-ink-2);
+  cursor: pointer;
+}
+
+.vl-top-bar-toggle:hover {
+  background: var(--vl-hover);
+  color: var(--vl-ink);
+}
+
+.vl-top-bar-end {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  margin-left: auto;
+}
+
+.vl-crumbs {
+  min-width: 0;
+}
+
+.vl-crumbs-list {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  min-width: 0;
+  color: var(--vl-ink-3);
+  font: var(--vl-type-body);
+  list-style: none;
+  white-space: nowrap;
+}
+
+.vl-crumbs-link {
+  color: var(--vl-ink-2);
+  text-decoration: none;
+}
+
+.vl-crumbs-link:hover {
+  color: var(--vl-ink);
+  text-decoration: underline;
+}
+
+.vl-crumbs-here {
+  overflow: hidden;
+  color: var(--vl-ink);
+  font-weight: var(--vl-weight-ui);
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 999px) {
+  .vl-top-bar {
+    padding: 0 var(--vl-space-4) 0 var(--vl-space-2);
+  }
+
+  .vl-top-bar-toggle {
+    display: inline-flex;
+  }
+}
+
+@media (max-width: 759px) {
+  .vl-top-bar {
+    padding: 0 var(--vl-space-2) 0 var(--vl-space-1);
+  }
+}
+
+/* Narrow, the app's name leaves the trail: the drawer already carries it. */
+@media (max-width: 559px) {
+  .vl-crumbs-list > li:nth-child(-n + 2):not(:last-child) {
+    display: none;
+  }
+}

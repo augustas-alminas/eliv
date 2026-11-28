@@ -1,0 +1,69 @@
+.eliv-hmark {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  color: var(--vl-ink-3);
+  shape-rendering: geometricPrecision;
+}
+
+.eliv-hmark[data-size='sm'] {
+  width: 14px;
+  height: 14px;
+}
+
+.eliv-hmark[data-size='lg'] {
+  width: 18px;
+  height: 18px;
+}
+
+/* Each agent harness in a hue near its own brand, at the lightness the system's status marks hold (0.52 by day,
+   0.69 at night), which keeps every mark at 3:1 or more on every ground. A shell stays neutral. */
+.eliv-hmark[data-harness='claude'] {
+  color: light-dark(oklch(0.52 0.14 40), oklch(0.69 0.14 40));
+}
+
+.eliv-hmark[data-harness='agy'] {
+  color: light-dark(oklch(0.52 0.145 258), oklch(0.69 0.15 258));
+}
+
+.eliv-hmark[data-harness='pi'] {
+  color: light-dark(oklch(0.52 0.115 160), oklch(0.69 0.14 160));
+}
+
+.eliv-hmark-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.eliv-hmark-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 11px;
+  height: 11px;
+  padding: 0 2px;
+  border: var(--vl-line-width) solid var(--vl-line-strong);
+  border-radius: var(--vl-radius-xs);
+  background: var(--vl-surface);
+  color: var(--vl-ink);
+  font: var(--vl-type-mono-sm);
+  font-size: 8.5px;
+  font-weight: var(--vl-weight-mono-strong);
+  line-height: 1;
+  pointer-events: none;
+}
+
+.eliv-hmark-wrap[data-size='sm'] .eliv-hmark-badge {
+  right: -3px;
+  bottom: -2px;
+  min-width: 10px;
+  height: 10px;
+  font-size: 8px;
+}

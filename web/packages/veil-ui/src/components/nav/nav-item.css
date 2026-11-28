@@ -1,0 +1,49 @@
+/* A place: its icon and name, the current one on the selected ground in the accent's ink. */
+.vl-nav-item {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  min-height: var(--vl-nav-item);
+  padding: 0 var(--vl-space-2);
+  border-radius: var(--vl-radius);
+  color: var(--vl-ink-2);
+  font: var(--vl-type-body);
+  text-decoration: none;
+}
+
+.vl-nav-item:hover {
+  background: var(--vl-hover);
+  color: var(--vl-ink);
+}
+
+.vl-nav-item[aria-current='page'] {
+  background: var(--vl-selected);
+  color: var(--vl-accent-soft-ink);
+  font-weight: var(--vl-weight-ui);
+}
+
+.vl-nav-item-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Forced colours drop the selected ground; the system's own highlight marks the current one there. The badge or state
+   at its end leaves forced colours with it, so it takes the highlight's text, edge and all, rather than keep its own
+   ink and ground. */
+@media (forced-colors: active) {
+  .vl-nav-item[aria-current='page'] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .vl-nav-item[aria-current='page'] .vl-badge,
+  .vl-nav-item[aria-current='page'] .vl-status {
+    border-color: currentColor;
+    background: transparent;
+    color: inherit;
+  }
+}

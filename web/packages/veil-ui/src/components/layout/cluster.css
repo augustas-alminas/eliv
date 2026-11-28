@@ -1,0 +1,7 @@
+/* A cluster: children in a line that wraps, centred on one another. */
+.vl-cluster {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vl-cluster-gap);
+}

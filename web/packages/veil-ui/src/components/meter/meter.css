@@ -1,0 +1,21 @@
+/* A meter: what is measured and its figure over a progress bar. */
+.vl-meter {
+  display: grid;
+  gap: var(--vl-space-1);
+  min-width: 0;
+}
+
+.vl-meter-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--vl-space-3);
+  color: var(--vl-ink-2);
+  font: var(--vl-type-body-sm);
+}
+
+.vl-meter-figure {
+  color: var(--vl-ink);
+  font-weight: var(--vl-weight-ui);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

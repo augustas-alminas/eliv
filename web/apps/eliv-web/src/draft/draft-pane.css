@@ -1,0 +1,159 @@
+/* The draft composer: a new session's first prompt, and where it will run. */
+.eliv-dr {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  overflow-y: auto;
+  background: var(--vl-ground);
+}
+
+.eliv-dr-wrap {
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  max-width: 720px;
+  margin: auto;
+  /* Centered with a slight optical lift so the composer card itself sits on the vertical midpoint. */
+  padding: var(--vl-space-6) var(--vl-space-6) clamp(var(--vl-space-8), 8vh, 80px);
+}
+
+.eliv-dr-title {
+  margin: 0 0 var(--vl-space-1);
+  font: var(--vl-weight-ui) 26px / 32px var(--vl-font-ui);
+  letter-spacing: -0.015em;
+  color: var(--vl-ink);
+  text-align: center;
+}
+
+.eliv-dr-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--vl-space-3);
+  font: var(--vl-type-body);
+  color: var(--vl-ink-2);
+}
+
+.eliv-dr-empty p {
+  margin: 0;
+}
+
+.eliv-dr-box {
+  display: grid;
+  min-width: 0;
+  border: var(--vl-line-width) solid var(--vl-line-control);
+  border-radius: var(--vl-radius-lg);
+  background: var(--vl-surface);
+  box-shadow: var(--vl-shadow-raise);
+}
+
+/* Highlight the box while typing in the prompt or subfolder field, without writing focus state in Svelte. */
+.eliv-dr-box:has(.eliv-dr-input:focus, .eliv-dr-cwd-input:focus) {
+  border-color: var(--vl-accent-edge);
+}
+
+/* Exact 2-line default height: 14px top + 44px (2 × 22px) + 6px bottom = 64px, expanding cleanly by 22px per line. */
+.eliv-dr-input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 64px;
+  max-height: 46vh;
+  margin: 0;
+  padding: 14px var(--vl-space-4) 6px;
+  border: 0;
+  background: transparent;
+  color: var(--vl-ink);
+  font: var(--vl-weight-body) 15px / 22px var(--vl-font-ui);
+  resize: none;
+  outline: none;
+  overflow-y: auto;
+}
+
+.eliv-dr-input::placeholder {
+  color: var(--vl-ink-3);
+}
+
+.eliv-dr-cwd {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  margin: 0 var(--vl-space-3);
+  padding: var(--vl-space-1) var(--vl-space-2);
+  border-top: var(--vl-line-width) solid var(--vl-line);
+  color: var(--vl-ink-3);
+}
+
+.eliv-dr-cwd-input {
+  flex: 1;
+  min-width: 0;
+  height: var(--vl-control-h-sm);
+  border: 0;
+  background: transparent;
+  color: var(--vl-ink);
+  font: var(--vl-type-mono-sm);
+  outline: none;
+}
+
+.eliv-dr-cwd-input::placeholder {
+  color: var(--vl-ink-3);
+  font: var(--vl-type-body-sm);
+}
+
+.eliv-dr-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vl-space-2);
+  padding: 6px var(--vl-space-2) var(--vl-space-2);
+}
+
+.eliv-dr-bar-side {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  min-width: 0;
+}
+
+.eliv-dr-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--vl-space-2);
+  min-height: 22px;
+  padding: 0 var(--vl-space-2);
+  font: var(--vl-type-meta);
+  color: var(--vl-ink-3);
+}
+
+.eliv-dr-hint {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vl-space-1);
+  opacity: 0.72;
+}
+
+.eliv-dr-key {
+  font: var(--vl-weight-mono-strong) 11.5px / 16px var(--vl-font-mono);
+  color: var(--vl-ink-2);
+}
+
+.eliv-dr-hint-sep {
+  margin: 0 var(--vl-space-1);
+  opacity: 0.6;
+}
+
+.eliv-dr-notice {
+  font: var(--vl-type-body-sm);
+}
+
+.eliv-dr-notice[data-tone='fail'] {
+  color: var(--vl-fail-ink);
+}
+
+.eliv-dr-notice[data-tone='warn'] {
+  color: var(--vl-warn-ink);
+}

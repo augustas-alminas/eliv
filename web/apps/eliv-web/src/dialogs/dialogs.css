@@ -1,0 +1,93 @@
+.eliv-picker {
+  display: grid;
+  gap: var(--vl-space-3);
+}
+
+.eliv-picker-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vl-space-2);
+}
+
+.eliv-picker-roots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vl-space-1);
+}
+
+.eliv-picker-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  padding: var(--vl-space-1) var(--vl-space-2);
+  border: var(--vl-line-width) solid var(--vl-line);
+  background: var(--vl-sunken);
+  min-width: 0;
+}
+
+.eliv-picker-cwd {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--vl-type-mono-sm);
+  color: var(--vl-ink-2);
+}
+
+.eliv-picker-list {
+  display: grid;
+  align-content: start;
+  height: 240px;
+  overflow-y: auto;
+  border: var(--vl-line-width) solid var(--vl-line);
+  background: var(--vl-sunken);
+}
+
+.eliv-picker-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vl-space-2);
+  padding: var(--vl-space-1) var(--vl-space-2);
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+}
+
+.eliv-picker-row:hover {
+  background: var(--vl-hover);
+}
+
+.eliv-picker-dir {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  padding: var(--vl-space-1) 0;
+  border: 0;
+  background: transparent;
+  color: var(--vl-ink);
+  font: var(--vl-type-body-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.eliv-picker-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eliv-picker-empty {
+  padding: var(--vl-space-4);
+  font: var(--vl-type-body-sm);
+  color: var(--vl-ink-3);
+  text-align: center;
+}
+
+.eliv-picker-error {
+  font: var(--vl-type-body-sm);
+  color: var(--vl-fail-ink);
+}

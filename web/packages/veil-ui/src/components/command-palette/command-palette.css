@@ -1,0 +1,161 @@
+/* The command palette: every command the app has behind one search, opened with Ctrl K or ⌘ K. It sits near the
+   window's top so its list grows down, and the native modal keeps focus and Escape. */
+.vl-palette {
+  width: min(var(--vl-palette-w), calc(100vw - 2 * var(--vl-space-4)));
+  max-height: calc(100dvh - 2 * var(--vl-palette-top));
+  margin: var(--vl-palette-top) auto auto;
+  padding: 0;
+  overflow: hidden;
+  border: var(--vl-line-width) solid var(--vl-line);
+  border-radius: var(--vl-radius);
+  background: var(--vl-surface);
+  color: var(--vl-ink);
+  box-shadow: var(--vl-shadow-pop);
+}
+
+.vl-palette[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.vl-palette::backdrop {
+  background: var(--vl-scrim);
+}
+
+.vl-palette-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--vl-space-3);
+  padding: 0 var(--vl-space-4);
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+  color: var(--vl-ink-3);
+}
+
+.vl-palette-input {
+  flex: 1;
+  min-width: 0;
+  height: var(--vl-palette-input-h);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--vl-ink);
+  font: var(--vl-palette-type);
+}
+
+.vl-palette-input::placeholder {
+  color: var(--vl-ink-3);
+}
+
+/* Focus never leaves the field while the palette is open; the caret says where it is, and a ring would say nothing. */
+.vl-palette-input:focus-visible {
+  outline: none;
+}
+
+.vl-palette-list {
+  display: grid;
+  flex: 1 1 auto;
+  align-content: start;
+  gap: var(--vl-space-1);
+  min-height: 0;
+  max-height: var(--vl-palette-list-h);
+  padding: var(--vl-space-1) var(--vl-space-2);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+@supports selector(::-webkit-scrollbar) {
+  .vl-palette-list {
+    padding-inline-end: 0;
+  }
+}
+
+.vl-palette-group {
+  display: grid;
+}
+
+.vl-palette-heading {
+  padding: var(--vl-space-2) var(--vl-space-2) var(--vl-space-1);
+  color: var(--vl-ink-3);
+  font: var(--vl-type-overline);
+  letter-spacing: var(--vl-tracking-overline);
+  text-transform: var(--vl-case-overline);
+}
+
+.vl-palette-option {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-3);
+  width: 100%;
+  min-height: var(--vl-control-h);
+  padding: 0 var(--vl-space-2);
+  border: 0;
+  border-radius: var(--vl-radius-sm);
+  background: none;
+  color: var(--vl-ink);
+  font: var(--vl-type-body);
+  text-align: left;
+  cursor: pointer;
+}
+
+.vl-palette-option > .vl-icon {
+  color: var(--vl-ink-3);
+}
+
+.vl-palette-option[aria-selected='true'] {
+  background: var(--vl-accent-soft);
+}
+
+.vl-palette-option[aria-selected='true'] > .vl-icon {
+  color: var(--vl-accent-soft-ink);
+}
+
+.vl-palette-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vl-palette-empty {
+  padding: var(--vl-space-8) var(--vl-space-4);
+  color: var(--vl-ink-2);
+  font: var(--vl-type-body);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.vl-palette-foot {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--vl-space-1) var(--vl-space-4);
+  padding: var(--vl-space-2) var(--vl-space-4);
+  border-top: var(--vl-line-width) solid var(--vl-line);
+  color: var(--vl-ink-3);
+  font: var(--vl-type-meta);
+}
+
+.vl-palette-foot > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+}
+
+.vl-palette-count {
+  position: absolute;
+  width: var(--vl-line-width);
+  height: var(--vl-line-width);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A touch screen has no keys to hint at. */
+@media (pointer: coarse) {
+  .vl-palette-foot {
+    display: none;
+  }
+}

@@ -1,0 +1,58 @@
+/* Tabs: a page's own views under one underline, the chosen one marked by the accent. */
+.vl-tabs {
+  display: flex;
+  gap: var(--vl-space-5);
+  overflow-x: auto;
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+  scrollbar-width: none;
+}
+
+.vl-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.vl-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  height: var(--vl-tab-h);
+  margin-bottom: calc(-1 * var(--vl-line-width));
+  padding: 0;
+  border: 0;
+  border-bottom: var(--vl-focus-width) solid transparent;
+  background: none;
+  color: var(--vl-ink-2);
+  font: var(--vl-type-label);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.vl-tab:hover {
+  color: var(--vl-ink);
+}
+
+.vl-tab[aria-selected='true'] {
+  border-bottom-color: var(--vl-accent-edge);
+  color: var(--vl-ink);
+}
+
+.vl-tab-count {
+  color: var(--vl-ink-3);
+  font: var(--vl-type-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.vl-tab-panel:focus-visible {
+  outline-offset: var(--vl-space-2);
+}
+
+/* Forced colours paint every tab's edge alike; the system's own highlight marks the chosen one there. */
+@media (forced-colors: active) {
+  .vl-tab {
+    border-bottom-color: Canvas;
+  }
+
+  .vl-tab[aria-selected='true'] {
+    border-bottom-color: Highlight;
+  }
+}

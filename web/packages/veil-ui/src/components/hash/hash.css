@@ -1,0 +1,15 @@
+/* A commit hash or digest: grouped by four for visual scanning, copied whole. */
+.vl-hash {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  max-width: 100%;
+  color: var(--vl-ink-2);
+  font: var(--vl-type-mono);
+}
+
+.vl-hash-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

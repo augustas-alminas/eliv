@@ -1,0 +1,11 @@
+/* A block of code or output, exactly as printed; it scrolls inside itself, never the page. */
+.vl-code-block {
+  padding: var(--vl-space-3) var(--vl-space-4);
+  overflow: auto;
+  border: var(--vl-line-width) solid var(--vl-line);
+  background: var(--vl-sunken);
+  color: var(--vl-ink);
+  font: var(--vl-type-mono);
+  tab-size: 2;
+  white-space: pre;
+}

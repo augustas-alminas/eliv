@@ -1,0 +1,35 @@
+/* An identity: a project, a profile, or a session as a square icon, a name and one line of facts. */
+.vl-identity {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-3);
+  min-width: 0;
+}
+
+.vl-identity-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--vl-identity);
+  height: var(--vl-identity);
+  border: var(--vl-line-width) solid var(--vl-line);
+  border-radius: var(--vl-radius);
+  background: var(--vl-surface);
+  color: var(--vl-ink-2);
+}
+
+.vl-identity-text {
+  min-width: 0;
+}
+
+.vl-identity-name {
+  font: var(--vl-type-label);
+}
+
+.vl-identity-meta {
+  overflow: hidden;
+  color: var(--vl-ink-3);
+  font: var(--vl-type-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

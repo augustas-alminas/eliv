@@ -1,0 +1,5 @@
+/* A list of rows under one hairline. */
+.vl-rows {
+  border-top: var(--vl-line-width) solid var(--vl-line);
+  list-style: none;
+}

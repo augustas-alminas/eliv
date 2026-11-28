@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    // allowJs/checkJs are load-bearing for svelte-check: .svelte files without
+    // lang="ts" produce JS-flavored virtual shims that allowJs:false silently
+    // drops from the program ("Could not find a declaration file for './X.svelte'").
+    "allowJs": true,
+    "checkJs": true,
+    "allowArbitraryExtensions": true,
+    "types": ["svelte"]
+  }
+}

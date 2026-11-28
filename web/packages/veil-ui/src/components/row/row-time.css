@@ -1,0 +1,7 @@
+/* A time at a row's end: quiet, tabular, aligned to the end of its column. */
+.vl-row-time {
+  color: var(--vl-ink-3);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}

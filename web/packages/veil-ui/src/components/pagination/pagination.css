@@ -1,0 +1,28 @@
+/* Pagination: where a long set is and the steps through it, at the foot of its table. The steps hold the row's end, so
+   they stay under the pointer while the range beside them changes width. */
+.vl-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--vl-space-2) var(--vl-space-6);
+  color: var(--vl-ink-2);
+  font: var(--vl-type-body-sm);
+}
+
+.vl-pages-size {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+}
+
+.vl-pages-range {
+  color: var(--vl-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.vl-pages-steps {
+  display: inline-flex;
+  gap: var(--vl-space-1);
+}

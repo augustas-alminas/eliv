@@ -1,0 +1,168 @@
+.eliv-tb {
+  container-type: inline-size;
+  position: relative;
+  z-index: var(--vl-z-raised);
+  display: flex;
+  align-items: center;
+  height: 36px;
+  flex-shrink: 0;
+  background: var(--vl-nav);
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+  color: var(--vl-ink);
+  user-select: none;
+}
+
+.eliv-tb-left {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  height: 100%;
+  padding-left: var(--vl-space-2);
+  flex-shrink: 0;
+}
+
+.eliv-tb-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  height: 26px;
+  padding: 0 var(--vl-space-2);
+  border: 0;
+  border-radius: var(--vl-radius-sm);
+  background: transparent;
+  font: var(--vl-type-label);
+  letter-spacing: var(--vl-tracking-label);
+  color: var(--vl-ink);
+  cursor: pointer;
+}
+
+.eliv-tb-brand:hover {
+  background: var(--vl-hover);
+}
+
+.eliv-tb-brand[data-active] {
+  background: var(--vl-selected);
+}
+
+.eliv-tb-drag {
+  flex: 1;
+  min-width: 32px;
+  height: 100%;
+}
+
+.eliv-tb-right {
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  flex-shrink: 0;
+}
+
+.eliv-tb-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 var(--vl-space-2);
+}
+
+.eliv-tb-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--vl-radius-sm);
+  background: transparent;
+  color: var(--vl-ink-3);
+  cursor: pointer;
+}
+
+.eliv-tb-icon:hover {
+  background: var(--vl-hover);
+  color: var(--vl-ink);
+}
+
+.eliv-tb-icon[data-active] {
+  background: var(--vl-selected);
+  color: var(--vl-ink);
+}
+
+.eliv-tb-glyph {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.eliv-tb-win {
+  display: inline-flex;
+  align-items: stretch;
+  height: 100%;
+}
+
+.eliv-tb-win-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--vl-ink-2);
+  cursor: pointer;
+}
+
+.eliv-tb-win-btn:hover {
+  background: var(--vl-hover);
+  color: var(--vl-ink);
+}
+
+.eliv-tb-win-close:hover {
+  background: var(--vl-fail-bg);
+  color: var(--vl-fail-ink);
+}
+
+.eliv-tb-cap {
+  width: 10px;
+  height: 10px;
+}
+
+.eliv-tb-brand:focus-visible,
+.eliv-tb-icon:focus-visible,
+.eliv-tb-win-btn:focus-visible {
+  outline: var(--vl-focus-width) solid var(--vl-focus);
+  outline-offset: -2px;
+}
+
+@container (max-width: 520px) {
+  .eliv-tb-brand {
+    padding: 0 var(--vl-space-1);
+  }
+
+  .eliv-tb-brand-word {
+    display: none;
+  }
+
+  .eliv-tb-drag {
+    min-width: 8px;
+  }
+
+  .eliv-tb-tools {
+    padding: 0 var(--vl-space-1);
+  }
+
+  .eliv-tb-win-btn {
+    width: 36px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .eliv-tb-brand,
+  .eliv-tb-icon,
+  .eliv-tb-win-btn {
+    transition:
+      background var(--vl-duration-1) var(--vl-ease),
+      color var(--vl-duration-1) var(--vl-ease);
+  }
+}

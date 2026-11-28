@@ -1,0 +1,30 @@
+/* A badge: a count beside a place, square. */
+.vl-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--vl-tag-h);
+  height: var(--vl-tag-h);
+  padding: 0 var(--vl-space-1);
+  border-radius: var(--vl-radius-sm);
+  background: var(--vl-neutral-bg);
+  color: var(--vl-neutral-ink);
+  font: var(--vl-weight-ui) var(--vl-text-xs) / 1 var(--vl-font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.vl-badge[data-tone='accent'] {
+  background: var(--vl-accent-fill);
+  color: var(--vl-on-accent);
+}
+
+.vl-badge[data-tone='fail'] {
+  background: var(--vl-danger-fill);
+  color: var(--vl-on-danger);
+}
+
+/* Forced colours drop the badge's ground, which leaves a loose figure; the system's text colour edges it there. */
+@media (forced-colors: active) {
+  .vl-badge {
+    border: var(--vl-line-width) solid CanvasText;
+  }
+}

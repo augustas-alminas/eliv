@@ -1,0 +1,6 @@
+/* A numbered list of transcript turns, stacked vertically. */
+.vl-turns {
+  display: grid;
+  gap: var(--vl-space-4);
+  list-style: none;
+}

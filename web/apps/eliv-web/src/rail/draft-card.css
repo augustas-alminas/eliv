@@ -1,0 +1,41 @@
+/* A draft in the rail: a session card's frame, a compose mark where a session has its status dot. */
+.eliv-card-draft-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  flex-shrink: 0;
+  color: var(--vl-ink-3);
+}
+
+.eliv-card-draft-mark svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+/* Discard shows with the pointer or the focus on the card, so a rail of drafts is not a column of crosses. */
+.eliv-card-draft-x {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--vl-radius-xs);
+  background: transparent;
+  color: var(--vl-ink-3);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.eliv-card:hover .eliv-card-draft-x,
+.eliv-card:focus-within .eliv-card-draft-x {
+  display: inline-flex;
+}
+
+.eliv-card-draft-x:hover {
+  background: var(--vl-hover);
+  color: var(--vl-ink);
+}

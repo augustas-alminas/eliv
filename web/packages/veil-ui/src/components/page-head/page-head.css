@@ -1,0 +1,44 @@
+/* A page's head: its title, a sentence of what it is for, its states, and its acts at the end. */
+.vl-page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--vl-space-3) var(--vl-space-6);
+}
+
+.vl-page-head-main {
+  flex: 1 1 var(--vl-wrap-head);
+  min-width: 0;
+}
+
+.vl-page-title {
+  font: var(--vl-type-title-1);
+  letter-spacing: var(--vl-tracking-title);
+}
+
+.vl-page-title-code {
+  font-family: var(--vl-font-mono);
+  font-weight: var(--vl-weight-mono-strong);
+  letter-spacing: 0;
+}
+
+.vl-page-desc {
+  max-width: var(--vl-measure);
+  margin-top: var(--vl-space-1);
+  color: var(--vl-ink-2);
+  font: var(--vl-type-body);
+}
+
+.vl-page-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vl-space-2);
+  margin-top: var(--vl-space-3);
+}
+
+.vl-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vl-space-2);
+}

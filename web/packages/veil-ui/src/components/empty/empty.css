@@ -1,0 +1,56 @@
+/* An empty state: what is empty, why, and how it fills. Never a blank page. */
+.vl-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--vl-space-2);
+  padding: var(--vl-space-14) var(--vl-space-6);
+  border: var(--vl-line-width) solid var(--vl-line);
+  color: var(--vl-ink-2);
+  font: var(--vl-type-body);
+  text-align: center;
+}
+
+.vl-empty > .vl-icon {
+  color: var(--vl-ink-3);
+}
+
+.vl-empty-content {
+  display: grid;
+  justify-items: center;
+  gap: var(--vl-space-2);
+}
+
+.vl-empty-title {
+  color: var(--vl-ink);
+  font: var(--vl-type-title-2);
+}
+
+.vl-empty-body {
+  max-width: var(--vl-measure-narrow);
+}
+
+.vl-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--vl-space-2);
+  margin-top: var(--vl-space-2);
+}
+
+.vl-empty[data-compact] {
+  grid-auto-flow: column;
+  justify-content: start;
+  align-items: start;
+  gap: var(--vl-space-3);
+  padding: var(--vl-space-4);
+  text-align: left;
+}
+
+.vl-empty[data-compact] .vl-empty-content {
+  justify-items: start;
+  gap: var(--vl-space-1);
+}
+
+.vl-empty[data-compact] .vl-empty-title {
+  font: var(--vl-type-title-3);
+}

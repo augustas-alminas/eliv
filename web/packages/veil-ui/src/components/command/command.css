@@ -1,0 +1,29 @@
+/* A command to copy and run, exactly as typed; it scrolls inside its line rather than wrapping. */
+.vl-command-set {
+  display: grid;
+  gap: var(--vl-space-2);
+  min-width: 0;
+}
+
+.vl-command {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  min-width: 0;
+  padding: var(--vl-space-1) var(--vl-space-1) var(--vl-space-1) var(--vl-space-3);
+  border: var(--vl-line-width) solid var(--vl-line);
+  background: var(--vl-sunken);
+  font: var(--vl-type-mono);
+}
+
+.vl-command-text {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.vl-command-hint {
+  color: var(--vl-ink-3);
+  font: var(--vl-type-body-sm);
+}

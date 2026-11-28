@@ -1,0 +1,193 @@
+.eliv-run-head {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  min-width: 0;
+}
+
+.eliv-run-summary {
+  flex: 1;
+  min-width: 0;
+  font: var(--vl-type-meta);
+  color: var(--vl-ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eliv-run-head > .eliv-ss-heading {
+  flex-shrink: 0;
+  margin-right: auto;
+}
+
+.eliv-run-list {
+  display: grid;
+  gap: 2px;
+}
+
+.eliv-run-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'open act'
+    'meta act';
+  align-items: center;
+  column-gap: var(--vl-space-2);
+  padding: var(--vl-space-1) var(--vl-space-2);
+  border-radius: var(--vl-radius-sm);
+}
+
+.eliv-run-row:hover {
+  background: var(--vl-hover);
+}
+
+.eliv-run-row > button:not(.eliv-run-open) {
+  grid-area: act;
+}
+
+.eliv-run-open {
+  grid-area: open;
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--vl-ink);
+  font: var(--vl-type-body-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.eliv-run-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eliv-run-meta {
+  grid-area: meta;
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  min-width: 0;
+  padding-left: calc(var(--vl-dot) + var(--vl-space-2));
+  font: var(--vl-type-meta);
+  color: var(--vl-ink-3);
+  white-space: nowrap;
+}
+
+.eliv-run-dot {
+  width: var(--vl-dot);
+  height: var(--vl-dot);
+  border-radius: var(--vl-radius-xs);
+  background: var(--vl-neutral-dot);
+  flex-shrink: 0;
+}
+
+.eliv-run-dot[data-tone='ok'] {
+  background: var(--vl-ok-dot);
+}
+
+.eliv-run-dot[data-tone='warn'] {
+  background: var(--vl-warn-dot);
+}
+
+.eliv-run-dot[data-tone='fail'] {
+  background: var(--vl-fail-dot);
+}
+
+.eliv-run-dot[data-tone='info'] {
+  background: var(--vl-info-dot);
+}
+
+.eliv-run-prompt {
+  margin: 0;
+  font: var(--vl-type-body-sm);
+  color: var(--vl-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.eliv-run-prompt[data-clamped] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  line-clamp: 6;
+  overflow: hidden;
+}
+
+.eliv-run-more {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--vl-accent-ink);
+  font: var(--vl-type-meta);
+  cursor: pointer;
+}
+
+.eliv-run-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vl-space-1);
+  font: var(--vl-type-meta);
+  color: var(--vl-ink-3);
+}
+
+.eliv-run-note,
+.eliv-run-error {
+  margin: 0;
+  font: var(--vl-type-meta);
+  overflow-wrap: anywhere;
+}
+
+.eliv-run-note {
+  color: var(--vl-ink-3);
+}
+
+.eliv-run-error {
+  color: var(--vl-fail-ink);
+}
+
+.eliv-run-msgs {
+  display: grid;
+  gap: var(--vl-space-2);
+}
+
+.eliv-run-msg {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.eliv-run-msg-body {
+  font: var(--vl-type-body-sm);
+  color: var(--vl-ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.eliv-run-msg-meta {
+  font: var(--vl-type-meta);
+  color: var(--vl-ink-3);
+}
+
+@keyframes eliv-run-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: var(--vl-pulse-low);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .eliv-run-dot[data-live] {
+    animation: eliv-run-pulse var(--vl-duration-pulse) ease-in-out infinite;
+  }
+}

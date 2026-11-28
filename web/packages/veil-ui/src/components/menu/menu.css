@@ -1,0 +1,94 @@
+/* A menu: a short list of acts behind a trigger, on a floating square surface. */
+.vl-menu-trigger {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--vl-space-2);
+  min-width: var(--vl-control-h);
+  height: var(--vl-control-h);
+  padding: 0 var(--vl-space-2);
+  border: 0;
+  border-radius: var(--vl-radius);
+  background: transparent;
+  color: var(--vl-ink-2);
+  font: var(--vl-weight-ui) var(--vl-text-md) / 1 var(--vl-font-ui);
+  cursor: pointer;
+}
+
+.vl-menu-trigger:hover,
+.vl-menu-trigger[aria-expanded='true'] {
+  background: var(--vl-hover);
+  color: var(--vl-ink);
+}
+
+.vl-menu {
+  position: fixed;
+  inset: var(--vl-menu-top, auto) auto auto var(--vl-menu-left, auto);
+  min-width: var(--vl-menu-min);
+  margin: 0;
+  padding: var(--vl-space-1);
+  border: var(--vl-line-width) solid var(--vl-line);
+  border-radius: var(--vl-radius);
+  background: var(--vl-surface);
+  color: var(--vl-ink);
+  box-shadow: var(--vl-shadow-pop);
+}
+
+.vl-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  width: 100%;
+  min-height: var(--vl-control-h);
+  padding: 0 var(--vl-space-2);
+  border: 0;
+  border-radius: var(--vl-radius-sm);
+  background: none;
+  color: var(--vl-ink);
+  font: var(--vl-type-body);
+  text-align: left;
+  cursor: pointer;
+}
+
+.vl-menu-item:hover,
+.vl-menu-item:focus-visible {
+  background: var(--vl-hover);
+}
+
+.vl-menu-item[data-danger] {
+  color: var(--vl-fail-ink);
+}
+
+.vl-menu-item:disabled {
+  color: var(--vl-ink-disabled);
+  cursor: not-allowed;
+}
+
+.vl-menu-tick {
+  display: flex;
+  width: var(--vl-icon);
+  color: var(--vl-accent-ink);
+}
+
+.vl-menu-label {
+  flex: 1;
+}
+
+.vl-menu-key {
+  color: var(--vl-ink-3);
+  font: var(--vl-type-mono-sm);
+}
+
+.vl-menu-sep {
+  height: var(--vl-line-width);
+  margin: var(--vl-space-1) 0;
+  background: var(--vl-line);
+}
+
+/* Forced colours draw every button with an edge; a quiet one, with none at rest, would read as loose words there. */
+@media (forced-colors: active) {
+  .vl-menu-trigger {
+    border: var(--vl-line-width) solid ButtonText;
+  }
+}

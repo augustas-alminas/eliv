@@ -1,0 +1,74 @@
+/* Prose: long-form reading at a reading measure, its headings and lists on the system's scale. */
+.vl-prose {
+  max-width: var(--vl-measure-prose);
+  color: var(--vl-ink);
+  font: var(--vl-type-prose);
+}
+
+.vl-prose > * + * {
+  margin-top: var(--vl-space-4);
+}
+
+.vl-prose h1 {
+  font: var(--vl-type-title-1);
+  letter-spacing: var(--vl-tracking-title);
+}
+
+.vl-prose h2 {
+  margin-top: var(--vl-space-10);
+  padding-bottom: var(--vl-space-2);
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+  font: var(--vl-type-heading);
+}
+
+.vl-prose h3 {
+  margin-top: var(--vl-space-8);
+  font: var(--vl-type-title-2);
+}
+
+.vl-prose :is(h2, h3) + * {
+  margin-top: var(--vl-space-3);
+}
+
+.vl-prose :is(ul, ol) {
+  display: grid;
+  gap: var(--vl-space-2);
+  padding-left: var(--vl-space-6);
+}
+
+.vl-prose ul {
+  list-style: disc;
+}
+
+.vl-prose ol {
+  list-style: decimal;
+}
+
+.vl-prose li::marker {
+  color: var(--vl-ink-3);
+}
+
+.vl-prose blockquote {
+  padding-left: var(--vl-space-4);
+  border-left: var(--vl-focus-width) solid var(--vl-line-strong);
+  color: var(--vl-ink-2);
+}
+
+.vl-prose strong {
+  font-weight: var(--vl-weight-strong);
+}
+
+.vl-prose hr {
+  height: var(--vl-line-width);
+  margin-block: var(--vl-space-8);
+  border: 0;
+  background: var(--vl-line);
+}
+
+.vl-prose pre {
+  padding: var(--vl-space-3) var(--vl-space-4);
+  overflow: auto;
+  border: var(--vl-line-width) solid var(--vl-line);
+  background: var(--vl-sunken);
+  font: var(--vl-type-mono);
+}

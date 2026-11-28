@@ -1,0 +1,83 @@
+/* A text input: a pale square frame whose foot carries the control's 3:1 edge, the value in ink. Hover takes the whole
+   frame to the control grey; focus turns the foot to the accent and thickens it to 2px inside the box
+   (--vl-ring-field), always, an invalid field keeping its red sides. No glow, never a second box. Forced colours drop
+   borders and shadows, so a transparent outline stands ready for the system to draw. Every field follows this one. */
+.vl-input {
+  width: 100%;
+  min-width: 0;
+  height: var(--vl-control-h);
+  padding: 0 var(--vl-space-3);
+  border: var(--vl-line-width) solid var(--vl-field-edge);
+  border-bottom-color: var(--vl-field-foot);
+  border-radius: var(--vl-radius);
+  background: var(--vl-surface);
+  color: var(--vl-ink);
+  font: var(--vl-type-body);
+  font-size: var(--vl-text-base);
+}
+
+.vl-input::placeholder {
+  color: var(--vl-ink-3);
+}
+
+.vl-input[data-fit] {
+  width: auto;
+  min-width: var(--vl-fit-min);
+  field-sizing: content;
+}
+
+.vl-input[data-mono] {
+  font: var(--vl-type-mono);
+  font-size: var(--vl-text-base);
+}
+
+.vl-input[aria-invalid='true'] {
+  border-color: var(--vl-fail-dot);
+}
+
+/* Disabled and read-only must not look alike. Disabled is a faint outline with faded ink and no fill: nothing to do
+   here. Read-only is a filled well with no edge and the value in full ink: a real value, kept as it is. */
+.vl-input:disabled {
+  border-color: var(--vl-line);
+  background: transparent;
+  color: var(--vl-ink-disabled);
+}
+
+.vl-input:read-only:not(:disabled) {
+  border-color: var(--vl-line);
+  background: var(--vl-sunken);
+}
+
+/* The read-only rule outweighs focus, so focus restates its foot here: 2px of accent, as on every field. */
+.vl-input:read-only:not(:disabled):focus {
+  border-bottom-color: var(--vl-accent-edge);
+  box-shadow: var(--vl-ring-field);
+}
+
+@media (hover: hover) {
+  /* Only an editable field takes the hover edge: an invalid one keeps its red, a read-only one is not offered for edit. */
+  .vl-input:hover:not(:disabled, :focus, :read-only, [aria-invalid='true']) {
+    border-color: var(--vl-line-control);
+  }
+}
+
+.vl-input:focus {
+  border-bottom-color: var(--vl-accent-edge);
+  outline: var(--vl-focus-width) solid transparent;
+  outline-offset: calc(-1 * var(--vl-focus-width));
+  box-shadow: var(--vl-ring-field);
+}
+
+.vl-input[aria-invalid='true']:focus {
+  border-color: var(--vl-fail-dot);
+  border-bottom-color: var(--vl-accent-edge);
+  box-shadow: var(--vl-ring-field);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vl-input {
+    transition:
+      border-color var(--vl-duration-1) var(--vl-ease),
+      box-shadow var(--vl-duration-1) var(--vl-ease);
+  }
+}

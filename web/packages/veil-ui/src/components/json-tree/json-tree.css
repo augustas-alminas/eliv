@@ -1,0 +1,77 @@
+/* A JSON tree: one mono column, branches folded behind a summary of what they hold, each level indented by a hairline
+   guide. A value's kind shows in its form (quotes, digits, true, null) as well as its ink. */
+.vl-json {
+  padding: var(--vl-space-2) var(--vl-space-3);
+  overflow: auto;
+  border: var(--vl-line-width) solid var(--vl-line);
+  background: var(--vl-surface);
+  font: var(--vl-type-mono);
+}
+
+.vl-json-row {
+  display: flex;
+  gap: var(--vl-space-3);
+  min-width: 0;
+  padding-left: var(--vl-space-4);
+}
+
+.vl-json-summary {
+  position: relative;
+  list-style: none;
+  cursor: pointer;
+}
+
+.vl-json-summary::-webkit-details-marker {
+  display: none;
+}
+
+.vl-json-summary::before {
+  position: absolute;
+  left: 0;
+  color: var(--vl-ink-3);
+  content: '+';
+}
+
+.vl-json-branch[open] > .vl-json-summary::before {
+  content: '−';
+}
+
+.vl-json-summary:hover .vl-json-key {
+  text-decoration: underline;
+}
+
+.vl-json-summary:focus-visible {
+  outline-offset: calc(-1 * var(--vl-focus-width));
+}
+
+.vl-json-children {
+  margin-left: var(--vl-space-1);
+  padding-left: var(--vl-space-3);
+  border-left: var(--vl-line-width) solid var(--vl-line);
+}
+
+.vl-json-key {
+  flex: none;
+  color: var(--vl-ink-2);
+}
+
+.vl-json-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.vl-json-value[data-type='string'] {
+  color: var(--vl-ok-ink);
+}
+
+.vl-json-value[data-type='number'] {
+  color: var(--vl-info-ink);
+}
+
+.vl-json-value:is([data-type='boolean'], [data-type='null']) {
+  color: var(--vl-accent-ink);
+}
+
+.vl-json-count {
+  color: var(--vl-ink-3);
+}

@@ -1,0 +1,172 @@
+/* One step: a square marker carrying its number or its outcome, the title and its time, then what happened. */
+.vl-step {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--vl-marker) minmax(0, 1fr);
+  gap: var(--vl-space-3);
+  padding-bottom: var(--vl-space-5);
+  counter-increment: vl-step;
+}
+
+.vl-step::before {
+  display: grid;
+  place-items: center;
+  width: var(--vl-marker);
+  height: var(--vl-marker);
+  border: var(--vl-line-width) solid var(--vl-line-strong);
+  border-radius: var(--vl-radius-xs);
+  background: var(--vl-surface);
+  color: var(--vl-ink-2);
+  font: var(--vl-weight-mono-strong) var(--vl-text-xs) / 1 var(--vl-font-mono);
+  content: counter(vl-step);
+}
+
+.vl-step::after {
+  position: absolute;
+  top: calc(var(--vl-marker) + var(--vl-space-half));
+  bottom: var(--vl-space-half);
+  left: calc(var(--vl-marker) / 2);
+  width: var(--vl-line-width);
+  background: var(--vl-line);
+  content: '';
+}
+
+.vl-step:last-child::after {
+  display: none;
+}
+
+.vl-step[data-state='current']::before {
+  border-color: var(--vl-accent-edge);
+  background: var(--vl-accent-fill);
+  color: var(--vl-on-accent);
+}
+
+/* An outcome is the state's mark colour with the system's own glyph cut from it, never a character the face lacks. */
+.vl-step:is([data-state='done'], [data-state='fail'], [data-state='warn'])::before {
+  border-color: transparent;
+  color: transparent;
+}
+
+.vl-step-glyph {
+  display: none;
+}
+
+.vl-step:is([data-state='done'], [data-state='fail'], [data-state='warn']) .vl-step-glyph {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  width: var(--vl-marker);
+  height: var(--vl-marker);
+  border-radius: var(--vl-radius-xs);
+}
+
+.vl-step-glyph::after {
+  position: absolute;
+  inset: var(--vl-space-1);
+  background: var(--vl-on-mark);
+  content: '';
+}
+
+.vl-step[data-state='done'] .vl-step-glyph {
+  background: var(--vl-ok-dot);
+}
+
+.vl-step[data-state='done'] .vl-step-glyph::after {
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='square'%3E%3Cpath d='M5.5 12.5l4 4L18.5 7.5'/%3E%3C/svg%3E")
+    center / 100% no-repeat;
+}
+
+.vl-step[data-state='fail'] .vl-step-glyph {
+  background: var(--vl-fail-dot);
+}
+
+.vl-step[data-state='fail'] .vl-step-glyph::after {
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='square'%3E%3Cpath d='M7 7l10 10M17 7L7 17'/%3E%3C/svg%3E")
+    center / 100% no-repeat;
+}
+
+.vl-step[data-state='warn'] .vl-step-glyph {
+  background: var(--vl-warn-dot);
+}
+
+.vl-step[data-state='warn'] .vl-step-glyph::after {
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='square'%3E%3Cpath d='M12 6v7M12 17.5v.5'/%3E%3C/svg%3E")
+    center / 100% no-repeat;
+}
+
+.vl-step[data-state='skipped']::before {
+  border-style: dashed;
+  color: var(--vl-ink-3);
+  content: '–';
+}
+
+.vl-step-content {
+  min-width: 0;
+}
+
+.vl-step-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--vl-space-1) var(--vl-space-3);
+  padding-top: var(--vl-space-half);
+  font: var(--vl-type-label);
+}
+
+.vl-step-word:not([data-shown]) {
+  position: absolute;
+  width: var(--vl-line-width);
+  height: var(--vl-line-width);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.vl-step-word[data-shown] {
+  color: var(--vl-ink-2);
+  font-weight: var(--vl-weight-ui);
+}
+
+.vl-step[data-state='fail'] .vl-step-word {
+  color: var(--vl-fail-ink);
+}
+
+.vl-step-meta {
+  display: inline-flex;
+  gap: var(--vl-space-3);
+  margin-left: auto;
+  color: var(--vl-ink-3);
+  font: var(--vl-type-body-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.vl-step-body {
+  max-width: var(--vl-measure);
+  margin-top: var(--vl-space-1);
+  color: var(--vl-ink-2);
+  font: var(--vl-type-body-sm);
+}
+
+/* Forced colours drop the markers' fills; the system's colours draw them there: an outcome a square in the text colour
+   with its glyph cut from it, the current step filled in the highlight. */
+@media (forced-colors: active) {
+  .vl-step[data-state='current']::before {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .vl-step-glyph {
+    forced-color-adjust: none;
+  }
+
+  .vl-step:is([data-state='done'], [data-state='fail'], [data-state='warn']) .vl-step-glyph {
+    background: CanvasText;
+  }
+
+  .vl-step-glyph::after {
+    background: Canvas;
+  }
+}

@@ -1,0 +1,85 @@
+/* A unified diff: old and new line numbers, the sign, the text; additions and removals tinted, never colour alone. */
+.vl-diff {
+  margin: 0;
+  overflow: auto;
+  border: var(--vl-line-width) solid var(--vl-line);
+  background: var(--vl-surface);
+  font: var(--vl-type-mono);
+}
+
+.vl-diff-head {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  padding: var(--vl-space-2) var(--vl-space-3);
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+  color: var(--vl-ink);
+  font: var(--vl-type-label-sm);
+}
+
+.vl-diff-file {
+  font: var(--vl-type-mono);
+}
+
+.vl-diff-note {
+  color: var(--vl-ink-3);
+  font: var(--vl-type-body-sm);
+}
+
+.vl-diff-hunk {
+  padding: var(--vl-space-half) var(--vl-space-3);
+  background: var(--vl-sunken);
+  color: var(--vl-ink-3);
+}
+
+.vl-diff-line {
+  display: grid;
+  grid-template-columns: var(--vl-diff-cols) minmax(0, 1fr);
+  padding-right: var(--vl-space-3);
+}
+
+.vl-diff-n {
+  padding-right: var(--vl-space-2);
+  color: var(--vl-ink-3);
+  text-align: right;
+  user-select: none;
+}
+
+.vl-diff-sign {
+  color: var(--vl-ink-3);
+  user-select: none;
+}
+
+/* The line's kind for a screen reader, out of the grid, out of sight, and out of a copied selection. */
+.vl-diff-said {
+  position: absolute;
+  user-select: none;
+  width: var(--vl-line-width);
+  height: var(--vl-line-width);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.vl-diff-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.vl-diff-line[data-kind='add'] {
+  background: var(--vl-diff-add-bg);
+}
+
+.vl-diff-line[data-kind='del'] {
+  background: var(--vl-diff-del-bg);
+}
+
+.vl-diff-line[data-kind='add'] .vl-diff-sign {
+  color: var(--vl-diff-add-mark);
+  font-weight: var(--vl-weight-mono-strong);
+}
+
+.vl-diff-line[data-kind='del'] .vl-diff-sign {
+  color: var(--vl-diff-del-mark);
+  font-weight: var(--vl-weight-mono-strong);
+}

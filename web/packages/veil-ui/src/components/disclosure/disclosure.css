@@ -1,0 +1,33 @@
+/* A disclosure: exact figures and long output folded behind a summary, so the page leads with what matters. */
+.vl-disclosure-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  min-height: var(--vl-control-h-sm);
+  color: var(--vl-ink-2);
+  font: var(--vl-type-label);
+  list-style: none;
+  cursor: pointer;
+}
+
+.vl-disclosure-summary::-webkit-details-marker {
+  display: none;
+}
+
+.vl-disclosure-summary:hover {
+  color: var(--vl-ink);
+}
+
+.vl-disclosure[open] > .vl-disclosure-summary > .vl-icon {
+  rotate: 90deg;
+}
+
+.vl-disclosure-body {
+  padding: var(--vl-space-2) 0 var(--vl-space-1) var(--vl-space-5);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vl-disclosure-summary > .vl-icon {
+    transition: rotate var(--vl-duration-2) var(--vl-ease);
+  }
+}

@@ -1,0 +1,30 @@
+/* An action bar: a view's deciding acts in one row, the main one last. Narrow, the main act takes the full width. */
+.vl-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vl-space-2) var(--vl-space-3);
+  padding-top: var(--vl-space-4);
+  border-top: var(--vl-line-width) solid var(--vl-line);
+  font: var(--vl-type-body-sm);
+}
+
+.vl-action-bar > .vl-search {
+  flex: 1 1 var(--vl-wrap-search);
+}
+
+.vl-action-bar-end {
+  display: flex;
+  gap: var(--vl-space-2);
+  margin-left: auto;
+}
+
+@media (max-width: 559px) {
+  .vl-action-bar-end {
+    width: 100%;
+  }
+
+  .vl-action-bar-end > [data-variant='primary'] {
+    flex: 1;
+  }
+}

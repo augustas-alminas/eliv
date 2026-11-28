@@ -1,0 +1,92 @@
+/* Tree: a hierarchy a reader opens as they go, such as nested directories or workspace files. One row per visible item, each
+   level indented by a hairline guide; a branch's chevron says whether it is open. The chosen row takes the selected
+   ground, the accent's ink and the accent's edge at its start, as a list's current item does: at night the selected
+   ground sits close to the surface, and the edge is what shows. Focus is the ring, drawn inside the row. */
+.vl-tree {
+  display: grid;
+  font: var(--vl-type-body-sm);
+}
+
+.vl-tree-row {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  min-height: var(--vl-tree-row);
+  padding-inline-end: var(--vl-space-2);
+  color: var(--vl-ink-2);
+  cursor: pointer;
+  user-select: none;
+}
+
+.vl-tree-row:hover {
+  background: var(--vl-hover);
+  color: var(--vl-ink);
+}
+
+.vl-tree-row[aria-selected='true'] {
+  background: var(--vl-selected);
+  box-shadow: inset var(--vl-focus-width) 0 0 var(--vl-accent-edge);
+  color: var(--vl-accent-soft-ink);
+  font-weight: var(--vl-weight-ui);
+}
+
+.vl-tree-row[aria-selected='true'] .vl-tree-meta,
+.vl-tree-row[aria-selected='true'] .vl-tree-toggle {
+  color: inherit;
+}
+
+.vl-tree-row:focus-visible {
+  outline-offset: calc(-1 * var(--vl-focus-width));
+}
+
+/* One hairline per level above the row, centred under each ancestor's chevron. */
+.vl-tree-guides {
+  flex: none;
+  align-self: stretch;
+  width: calc(var(--vl-tree-level) * var(--vl-tree-indent));
+  background-image: linear-gradient(
+    to right,
+    transparent calc(50% - var(--vl-line-width) / 2),
+    var(--vl-line) calc(50% - var(--vl-line-width) / 2) calc(50% + var(--vl-line-width) / 2),
+    transparent calc(50% + var(--vl-line-width) / 2)
+  );
+  background-size: var(--vl-tree-indent) 100%;
+  /* Shifted by the row's gap, which pushes each ancestor's chevron right of its indent. */
+  background-position-x: var(--vl-space-1);
+}
+
+.vl-tree-toggle {
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+  width: var(--vl-tree-indent);
+  color: var(--vl-ink-3);
+}
+
+.vl-tree-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vl-tree[data-mono] .vl-tree-label {
+  font: var(--vl-type-mono);
+}
+
+.vl-tree-meta {
+  flex: none;
+  color: var(--vl-ink-3);
+  font: var(--vl-type-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Forced colours drop the selected ground and the edge's shadow; the system's own highlight marks the row there. */
+@media (forced-colors: active) {
+  .vl-tree-row[aria-selected='true'] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}

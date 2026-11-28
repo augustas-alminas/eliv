@@ -1,0 +1,19 @@
+/* A toolbar over a table or a list: search and filters first, the list's acts at the end. */
+.vl-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vl-space-2);
+}
+
+.vl-toolbar > .vl-search {
+  flex: 1 1 var(--vl-wrap-search);
+  max-width: var(--vl-search-max);
+}
+
+.vl-toolbar-end {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vl-space-2);
+  margin-left: auto;
+}

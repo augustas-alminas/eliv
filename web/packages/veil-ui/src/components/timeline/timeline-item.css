@@ -1,0 +1,82 @@
+/* One event: a square mark in its tone, then what happened and when. */
+.vl-timeline-item {
+  --vl-timeline-tone: var(--vl-neutral-dot);
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--vl-icon-lg) minmax(0, 1fr);
+  gap: var(--vl-space-3);
+  padding-bottom: var(--vl-space-5);
+}
+
+.vl-timeline-item::before {
+  position: absolute;
+  top: var(--vl-space-5);
+  bottom: 0;
+  left: calc(var(--vl-icon-lg) / 2);
+  width: var(--vl-line-width);
+  background: var(--vl-line);
+  content: '';
+}
+
+.vl-timeline-item:last-child::before {
+  display: none;
+}
+
+.vl-timeline-item[data-tone='ok'] {
+  --vl-timeline-tone: var(--vl-ok-dot);
+}
+
+.vl-timeline-item[data-tone='warn'] {
+  --vl-timeline-tone: var(--vl-warn-dot);
+}
+
+.vl-timeline-item[data-tone='fail'] {
+  --vl-timeline-tone: var(--vl-fail-dot);
+}
+
+.vl-timeline-item[data-tone='accent'] {
+  --vl-timeline-tone: var(--vl-accent-edge);
+}
+
+.vl-timeline-mark {
+  width: var(--vl-timeline-dot);
+  height: var(--vl-timeline-dot);
+  margin: var(--vl-space-2) auto 0;
+  border-radius: var(--vl-radius-xs);
+  background: var(--vl-timeline-tone);
+  box-shadow: 0 0 0 var(--vl-rule-width) var(--vl-ground);
+}
+
+.vl-timeline-content {
+  min-width: 0;
+}
+
+.vl-timeline-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vl-space-1) var(--vl-space-2);
+  font: var(--vl-type-label);
+}
+
+.vl-timeline-meta {
+  color: var(--vl-ink-3);
+  font: var(--vl-type-body-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.vl-timeline-body {
+  margin-top: var(--vl-space-1);
+  color: var(--vl-ink-2);
+  font: var(--vl-type-body-sm);
+}
+
+/* Forced colours drop the mark's fill and the rail; the system's text colour draws the mark there, one for every tone,
+   since the words say what happened. */
+@media (forced-colors: active) {
+  .vl-timeline-mark {
+    forced-color-adjust: none;
+    background: CanvasText;
+    box-shadow: none;
+  }
+}

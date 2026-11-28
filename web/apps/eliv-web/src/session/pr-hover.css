@@ -1,0 +1,108 @@
+.eliv-prhov {
+  display: grid;
+}
+
+.eliv-prhov-head {
+  display: grid;
+  gap: var(--vl-space-2);
+  padding: var(--vl-space-3) var(--vl-space-4);
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+}
+
+.eliv-prhov-title {
+  font: var(--vl-type-label);
+  color: var(--vl-ink);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.eliv-prhov-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vl-space-2);
+}
+
+.eliv-prhov-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  height: var(--vl-chip-h);
+  padding: 0 var(--vl-space-2);
+  border-radius: var(--vl-radius-sm);
+  background: var(--vl-neutral-bg);
+  color: var(--vl-ink-2);
+  font: var(--vl-type-caption);
+}
+
+.eliv-prhov-state .vl-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.eliv-prhov-state[data-state='open'] {
+  background: var(--vl-ok-bg);
+  color: var(--vl-ok-ink);
+}
+
+.eliv-prhov-state[data-state='merged'] {
+  background: var(--vl-accent-soft);
+  color: var(--vl-accent-ink);
+}
+
+.eliv-prhov-state[data-state='closed'] {
+  background: var(--vl-fail-bg);
+  color: var(--vl-fail-ink);
+}
+
+.eliv-prhov-facts {
+  display: grid;
+  gap: var(--vl-space-2);
+  padding: var(--vl-space-3) var(--vl-space-4);
+}
+
+.eliv-prhov-row {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  min-width: 0;
+  font: var(--vl-type-meta);
+  color: var(--vl-ink-2);
+}
+
+.eliv-prhov-icon {
+  display: inline-flex;
+  color: var(--vl-ink-3);
+  flex-shrink: 0;
+}
+
+.eliv-prhov-val {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eliv-prhov-mono {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--vl-type-mono-sm);
+  color: var(--vl-ink-2);
+}
+
+.eliv-prhov-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vl-space-2);
+  padding: var(--vl-space-2) var(--vl-space-4);
+  border-top: var(--vl-line-width) solid var(--vl-line);
+  background: var(--vl-ground);
+  font: var(--vl-type-meta);
+  color: var(--vl-ink-3);
+}

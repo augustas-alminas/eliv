@@ -1,0 +1,18 @@
+/* A tag: an identifier or a short name on the neutral soft ground, the badge's pair, so it reads as a label rather
+   than a control. A faint hairline keeps it on wells and selected rows, whose ground is the tag's own. */
+.vl-tag {
+  display: inline-flex;
+  align-items: center;
+  height: var(--vl-tag-h);
+  padding: 0 var(--vl-space-1);
+  border: var(--vl-line-width) solid var(--vl-line);
+  border-radius: var(--vl-radius-sm);
+  background: var(--vl-neutral-bg);
+  color: var(--vl-neutral-ink);
+  font: var(--vl-type-mono-sm);
+  white-space: nowrap;
+}
+
+.vl-tag[data-face='ui'] {
+  font: var(--vl-type-caption);
+}

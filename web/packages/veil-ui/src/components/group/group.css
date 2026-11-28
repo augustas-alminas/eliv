@@ -1,0 +1,28 @@
+/* A group: a heading over rows that belong together. A settings page is groups of rows, never a grid of boxed figures. */
+.vl-group + .vl-group {
+  margin-top: var(--vl-space-4);
+}
+
+.vl-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--vl-space-1) var(--vl-space-3);
+  margin-bottom: var(--vl-space-2);
+}
+
+.vl-group-title {
+  font: var(--vl-type-title-3);
+}
+
+.vl-group-note {
+  color: var(--vl-ink-3);
+  font: var(--vl-type-body-sm);
+}
+
+.vl-group-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vl-space-2);
+  margin-left: auto;
+}

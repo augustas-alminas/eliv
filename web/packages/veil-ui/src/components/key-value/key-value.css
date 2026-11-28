@@ -1,0 +1,36 @@
+/* A record's facts: the key quiet on the left, the value in ink. Narrow, each pair stacks. */
+.vl-kv {
+  display: grid;
+  grid-template-columns: minmax(var(--vl-key-col), max-content) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--vl-space-2) var(--vl-space-6);
+  font: var(--vl-type-body);
+}
+
+.vl-kv-key {
+  color: var(--vl-ink-3);
+  font: var(--vl-type-key);
+  letter-spacing: var(--vl-tracking-overline);
+  text-transform: var(--vl-case-overline);
+}
+
+.vl-kv-value {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.vl-kv-value[data-mono] {
+  font: var(--vl-type-mono);
+}
+
+@media (max-width: 559px) {
+  .vl-kv {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .vl-kv-value {
+    margin-bottom: var(--vl-space-3);
+  }
+}

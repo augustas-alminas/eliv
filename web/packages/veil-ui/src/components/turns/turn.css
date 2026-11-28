@@ -1,0 +1,32 @@
+/* One turn: a role column beside the turn's text. Narrow, the role sits above it. */
+.vl-turn {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vl-space-2) var(--vl-space-6);
+}
+
+.vl-turn-role {
+  flex: none;
+  width: var(--vl-role-col);
+  color: var(--vl-ink-3);
+  font: var(--vl-type-body-sm);
+}
+
+.vl-turn-number {
+  display: block;
+  margin-bottom: var(--vl-space-half);
+  color: var(--vl-ink-2);
+  font: var(--vl-type-mono-sm);
+}
+
+.vl-turn-text {
+  flex: 1 1 var(--vl-wrap-main);
+  min-width: 0;
+  font: var(--vl-type-body);
+}
+
+@media (max-width: 559px) {
+  .vl-turn-role {
+    width: 100%;
+  }
+}

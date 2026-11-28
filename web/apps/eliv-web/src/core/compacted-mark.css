@@ -1,0 +1,20 @@
+/* A session left at a compaction, wherever it is marked: one glyph in one colour, so the card's bare mark is learned
+   from the places that spell it out (the filter, the hover card, the transcript). The fold glyph is drawn twice as
+   heavy as the system's icons, with round ends, in a saturated violet so it reads clearly at 14px on a card. */
+.eliv-cmark {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  color: light-dark(oklch(0.52 0.19 300), oklch(0.74 0.19 300));
+}
+
+.eliv-cmark .vl-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.eliv-cmark .vl-icon path {
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

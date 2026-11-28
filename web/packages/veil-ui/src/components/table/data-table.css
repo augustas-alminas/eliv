@@ -1,0 +1,238 @@
+/* A table: dense rows, figures right-aligned in tabular figures, identifiers in mono. A bounded table scrolls inside
+   itself under a head that stays. Narrow, a stacking table folds each row into a labelled record instead of scrolling
+   sideways. */
+.vl-table-wrap {
+  overflow-x: auto;
+  border: var(--vl-line-width) solid var(--vl-line);
+  background: var(--vl-surface);
+}
+
+.vl-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font: var(--vl-type-body-sm);
+}
+
+.vl-table-caption {
+  position: absolute;
+  width: var(--vl-line-width);
+  height: var(--vl-line-width);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.vl-table th {
+  position: sticky;
+  top: 0;
+  z-index: var(--vl-z-raised);
+  height: var(--vl-table-head);
+  padding: 0 var(--vl-space-3);
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+  background: var(--vl-surface);
+  color: var(--vl-ink-3);
+  font: var(--vl-type-overline);
+  letter-spacing: var(--vl-tracking-overline);
+  text-transform: var(--vl-case-overline);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.vl-table th[aria-sort='ascending'],
+.vl-table th[aria-sort='descending'] {
+  color: var(--vl-ink);
+}
+
+.vl-table-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  border: 0;
+  background: none;
+  margin: 0 calc(-1 * var(--vl-space-1));
+  padding: var(--vl-space-1);
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.vl-table-sort-mark {
+  display: flex;
+  color: var(--vl-ink-disabled);
+}
+
+.vl-table-sort-mark[data-active],
+.vl-table-sort:hover .vl-table-sort-mark {
+  color: inherit;
+}
+
+.vl-table td {
+  height: var(--vl-table-row);
+  padding: var(--vl-space-1) var(--vl-space-3);
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+  vertical-align: middle;
+}
+
+.vl-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.vl-table-wrap[data-bounded] {
+  max-height: var(--vl-table-height);
+  overflow: auto;
+}
+
+.vl-table :is(th, td).vl-table-choose {
+  width: 1%;
+  padding-right: 0;
+}
+
+.vl-table tbody tr[data-chosen] td {
+  background: var(--vl-selected);
+}
+
+/* The row a detail beside the table shows: the selected ground and the accent's edge at its start. */
+.vl-table tbody tr[aria-current='true'] td {
+  background: var(--vl-selected);
+}
+
+.vl-table tbody tr[aria-current='true'] td:first-child {
+  box-shadow: inset var(--vl-focus-width) 0 0 var(--vl-accent-edge);
+}
+
+.vl-table :is(th, td)[data-num] {
+  text-align: right;
+}
+
+.vl-table td[data-num] {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.vl-table td[data-mono] {
+  font: var(--vl-type-mono);
+  white-space: nowrap;
+}
+
+.vl-table td[data-fit] {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.vl-table td[data-nowrap] {
+  white-space: nowrap;
+}
+
+.vl-table[data-pin-first] :is(th, td):first-child {
+  position: sticky;
+  left: 0;
+  z-index: var(--vl-z-raised);
+  background: var(--vl-surface);
+}
+
+.vl-table[data-pin-first] th:first-child {
+  z-index: var(--vl-z-pinned);
+}
+
+.vl-table[data-baseline] td {
+  vertical-align: baseline;
+}
+
+.vl-table .vl-table-groups th {
+  height: var(--vl-table-group);
+  color: var(--vl-ink-2);
+}
+
+.vl-table .vl-table-groups + tr th {
+  top: var(--vl-table-group);
+}
+
+.vl-table :is(th, td)[data-group-start] {
+  border-left: var(--vl-line-width) solid var(--vl-line);
+}
+
+.vl-table-group-note {
+  margin-left: var(--vl-space-2);
+  color: var(--vl-ink-3);
+  font-weight: var(--vl-weight-body);
+}
+
+@media (max-width: 759px) {
+  .vl-table [data-hide-narrow] {
+    display: none;
+  }
+}
+
+@media (max-width: 559px) {
+  .vl-table[data-stack] thead {
+    display: none;
+  }
+
+  .vl-table[data-stack],
+  .vl-table[data-stack] tbody {
+    display: block;
+  }
+
+  .vl-table[data-stack] tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--vl-space-1) var(--vl-space-4);
+    padding: var(--vl-space-3);
+    border-bottom: var(--vl-line-width) solid var(--vl-line);
+  }
+
+  .vl-table[data-stack] tr:last-child {
+    border-bottom: 0;
+  }
+
+  .vl-table[data-stack] td {
+    height: auto;
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+
+  .vl-table[data-stack] td:first-child {
+    flex-basis: 100%;
+    margin-bottom: var(--vl-space-1);
+  }
+
+  .vl-table[data-stack] td[data-label]::before {
+    margin-right: var(--vl-space-1);
+    color: var(--vl-ink-3);
+    font: var(--vl-type-meta);
+    content: attr(data-label);
+  }
+
+  /* A folded row is one record: no cell keeps a column's width or pin, and the whole row takes the tint. */
+  .vl-table[data-stack] td[data-fit] {
+    width: auto;
+  }
+
+  .vl-table[data-stack][data-pin-first] :is(th, td):first-child {
+    position: static;
+  }
+
+  .vl-table[data-stack] tbody tr[aria-current='true'] {
+    background: var(--vl-selected);
+    box-shadow: inset var(--vl-focus-width) 0 0 var(--vl-accent-edge);
+  }
+
+  .vl-table[data-stack] tbody tr[aria-current='true'] td {
+    background: none;
+    box-shadow: none;
+  }
+}
+
+/* Forced colours drop the selected ground; the system's own highlight outlines the current row there. A highlight
+   fill would leave every cell's own coloured content (a status, a second line, a link) in the system's ink on it. */
+@media (forced-colors: active) {
+  .vl-table tbody tr[aria-current='true'] {
+    outline: var(--vl-focus-width) solid Highlight;
+    outline-offset: calc(-1 * var(--vl-focus-width));
+  }
+}

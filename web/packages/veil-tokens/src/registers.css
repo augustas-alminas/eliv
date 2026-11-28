@@ -1,0 +1,97 @@
+/* Candidate registers, to pick one from: the same components in three modern square registers, set by
+   `data-register` on the root. A register changes faces, type, labels, density, corners and which ground the window
+   sits on; colour stays the system's. Without the attribute the system is as tokens.css writes it.
+   tests/registers.test.ts holds every register to the readability law. Once one is picked, that register's values
+   become tokens.css's own and this file goes, with register-fonts.css's unused faces. */
+
+/* Grid: Swiss. Geist, flat white, uppercase mono labels at the caption's size, a large light title, no corners. */
+:root[data-register='grid'] {
+  --vl-font-ui: 'Geist', system-ui, sans-serif;
+  --vl-font-mono: 'Geist Mono', ui-monospace, monospace;
+  --vl-weight-body: 400;
+  --vl-weight-ui: 500;
+  --vl-weight-strong: 550;
+  --vl-weight-heading: 500;
+  --vl-tracking-display: -0.035em;
+  --vl-tracking-title: -0.03em;
+  --vl-type-display: var(--vl-weight-heading) 44px / 48px var(--vl-font-ui);
+  --vl-type-title-1: var(--vl-weight-heading) 36px / 40px var(--vl-font-ui);
+  --vl-type-heading: var(--vl-weight-heading) var(--vl-text-xl) / 28px var(--vl-font-ui);
+  --vl-type-overline: var(--vl-weight-ui) var(--vl-text-xs) / 16px var(--vl-font-mono);
+  --vl-case-overline: uppercase;
+  --vl-tracking-overline: 0.08em;
+  --vl-type-key: var(--vl-type-overline);
+  --vl-radius-xs: 0;
+  --vl-radius-sm: 0;
+  --vl-radius: 0;
+  --vl-radius-lg: 0;
+  --vl-ground: var(--vl-surface);
+  --vl-nav: var(--vl-surface);
+}
+
+/* Studio: refined and airy. Geist, a tinted sidebar beside the white page, sentence-case labels, the softest
+   corners. The page itself stays the system's ground: on any tint, disabled text falls under its floor of Lc 30. */
+:root[data-register='studio'] {
+  --vl-font-ui: 'Geist', system-ui, sans-serif;
+  --vl-font-mono: 'Geist Mono', ui-monospace, monospace;
+  --vl-weight-body: 400;
+  --vl-weight-ui: 500;
+  --vl-weight-strong: 550;
+  --vl-weight-heading: 600;
+  --vl-tracking-display: -0.03em;
+  --vl-tracking-title: -0.025em;
+  --vl-type-display: var(--vl-weight-heading) 36px / 42px var(--vl-font-ui);
+  --vl-type-title-1: var(--vl-weight-heading) 28px / 34px var(--vl-font-ui);
+  --vl-type-overline: var(--vl-weight-ui) var(--vl-text-xs) / 16px var(--vl-font-ui);
+  --vl-radius-xs: 1px;
+  --vl-radius-sm: 3px;
+  --vl-radius: 4px;
+  --vl-radius-lg: 4px;
+  --vl-nav: var(--vl-sunken);
+}
+
+/* Terminal: a modern editor. Inter Tight for titles and body text, JetBrains Mono for every control, label, figure
+   and small line (hints, descriptions, cells), compact rows, a tinted sidebar, no corners. Labels keep their case:
+   lowercasing turned "MB" into millibits and "SDK" into a word. */
+:root[data-register='terminal'] {
+  --vl-font-ui: 'Inter Tight', system-ui, sans-serif;
+  --vl-font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --vl-weight-body: 400;
+  --vl-weight-ui: 500;
+  --vl-weight-strong: 600;
+  --vl-weight-heading: 600;
+  --vl-weight-mono-strong: 600;
+  --vl-tracking-display: -0.03em;
+  --vl-tracking-title: -0.03em;
+  --vl-type-display: var(--vl-weight-heading) 36px / 40px var(--vl-font-ui);
+  --vl-type-title-1: var(--vl-weight-heading) 30px / 34px var(--vl-font-ui);
+  --vl-type-label: var(--vl-weight-ui) var(--vl-text-sm) / 20px var(--vl-font-mono);
+  --vl-type-label-sm: var(--vl-weight-ui) var(--vl-text-xs) / 16px var(--vl-font-mono);
+  --vl-type-body-sm: var(--vl-weight-mono) var(--vl-text-sm) / 20px var(--vl-font-mono);
+  --vl-type-meta: var(--vl-weight-mono) var(--vl-text-xs) / 16px var(--vl-font-mono);
+  --vl-type-caption: var(--vl-weight-mono) var(--vl-text-xs) / 16px var(--vl-font-mono);
+  --vl-type-overline: var(--vl-weight-mono) var(--vl-text-xs) / 16px var(--vl-font-mono);
+  --vl-type-key: var(--vl-type-mono);
+  --vl-radius-xs: 0;
+  --vl-radius-sm: 0;
+  --vl-radius: 0;
+  --vl-radius-lg: 0;
+  --vl-nav: var(--vl-sunken);
+}
+
+/* Density, for fine pointers only: a coarse pointer keeps tokens.css's touch sizes in every register. */
+@media not (pointer: coarse) {
+  :root[data-register='grid'] {
+    --vl-control-h: 36px;
+    --vl-table-row: 48px;
+  }
+
+  :root[data-register='studio'] {
+    --vl-table-row: 52px;
+  }
+
+  :root[data-register='terminal'] {
+    --vl-control-h: 30px;
+    --vl-table-row: 36px;
+  }
+}

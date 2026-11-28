@@ -1,0 +1,71 @@
+/* Side-by-side comparison: two panes, the selected one ringed with its label in the accent. */
+.vl-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--vl-space-4);
+}
+
+.vl-compare-pane {
+  display: grid;
+  align-content: start;
+  gap: var(--vl-space-3);
+  padding: var(--vl-space-4) var(--vl-space-5);
+  border: var(--vl-line-width) solid var(--vl-line);
+  background: var(--vl-surface);
+  font: var(--vl-type-body);
+  cursor: pointer;
+}
+
+.vl-compare-pane[aria-checked='true'] {
+  border-color: var(--vl-accent-edge);
+  box-shadow: 0 0 0 var(--vl-line-width) var(--vl-accent-edge);
+}
+
+.vl-compare-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--vl-ink-3);
+  font: var(--vl-type-label-sm);
+}
+
+.vl-compare-pane[aria-checked='true'] .vl-compare-label {
+  color: var(--vl-accent-ink);
+}
+
+.vl-compare-tie {
+  grid-column: 1 / -1;
+  justify-self: center;
+  padding: var(--vl-space-1) var(--vl-space-3);
+  border: var(--vl-line-width) solid var(--vl-line-strong);
+  border-radius: var(--vl-radius);
+  color: var(--vl-ink-2);
+  font: var(--vl-type-label-sm);
+  cursor: pointer;
+}
+
+.vl-compare-tie:hover {
+  color: var(--vl-ink);
+}
+
+.vl-compare-tie[aria-checked='true'] {
+  border-color: var(--vl-accent-edge);
+  box-shadow: 0 0 0 var(--vl-line-width) var(--vl-accent-edge);
+  color: var(--vl-ink);
+}
+
+.vl-compare-chosen {
+  color: var(--vl-accent-ink);
+}
+
+@media (pointer: coarse) {
+  .vl-compare-label > .vl-kbd-set {
+    display: none;
+  }
+}
+
+@media (max-width: 759px) {
+  .vl-compare {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

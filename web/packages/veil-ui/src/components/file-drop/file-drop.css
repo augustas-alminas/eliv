@@ -1,0 +1,183 @@
+/* A file drop: a zone a file is dropped on or chosen through. Its edge is dashed while it waits for a file, the one
+   control the system draws that way, since a dashed edge says "put something here"; it turns solid once a file is in
+   it. A zone that takes many files, or a folder's, hands them on and stays dashed, since more may follow. The real file
+   input sits inside, hidden but reached by the keyboard, and the whole zone is its label. */
+.vl-drop {
+  --vl-drop-edge: var(--vl-line-strong);
+  position: relative;
+  container-type: inline-size;
+  border: var(--vl-line-width) dashed var(--vl-drop-edge);
+  background: var(--vl-surface);
+  color: var(--vl-ink-2);
+  font: var(--vl-type-body-sm);
+}
+
+.vl-drop-inner {
+  display: flex;
+  align-items: center;
+  min-height: var(--vl-drop-min);
+}
+
+.vl-drop:hover:not([data-disabled]) {
+  --vl-drop-edge: var(--vl-line-control);
+}
+
+.vl-drop[data-state='over'] {
+  --vl-drop-edge: var(--vl-accent-edge);
+  background: var(--vl-accent-soft);
+  color: var(--vl-accent-soft-ink);
+}
+
+.vl-drop[data-state='error'] {
+  --vl-drop-edge: var(--vl-fail-dot);
+}
+
+.vl-drop[data-state='chosen'] {
+  --vl-drop-edge: var(--vl-line);
+  border-style: solid;
+}
+
+.vl-drop:has(.vl-drop-input:focus-visible) {
+  outline: var(--vl-focus-width) solid var(--vl-focus);
+  outline-offset: var(--vl-focus-offset);
+}
+
+.vl-drop[data-disabled] {
+  --vl-drop-edge: var(--vl-line);
+  background: var(--vl-sunken);
+  color: var(--vl-ink-disabled);
+}
+
+.vl-drop-input {
+  position: absolute;
+  width: var(--vl-line-width);
+  height: var(--vl-line-width);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.vl-drop-target {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  align-self: stretch;
+  gap: var(--vl-space-3);
+  min-width: 0;
+  padding: var(--vl-space-4) var(--vl-space-5);
+  cursor: pointer;
+}
+
+.vl-drop[data-disabled] .vl-drop-target {
+  cursor: not-allowed;
+}
+
+.vl-drop-target > .vl-icon {
+  color: var(--vl-ink-3);
+}
+
+.vl-drop[data-state='over'] .vl-drop-target > .vl-icon {
+  color: var(--vl-accent-soft-ink);
+}
+
+.vl-drop[data-state='error'] .vl-drop-target > .vl-icon {
+  color: var(--vl-fail-ink);
+}
+
+.vl-drop-words {
+  display: grid;
+  gap: var(--vl-space-half);
+  min-width: 0;
+}
+
+.vl-drop-title {
+  color: var(--vl-ink);
+  font: var(--vl-type-label);
+  overflow-wrap: anywhere;
+}
+
+.vl-drop[data-state='over'] .vl-drop-title {
+  color: inherit;
+}
+
+.vl-drop[data-state='error'] .vl-drop-title {
+  color: var(--vl-fail-ink);
+}
+
+.vl-drop-title[data-name] {
+  font: var(--vl-type-mono);
+  font-weight: var(--vl-weight-mono-strong);
+}
+
+.vl-drop-or {
+  color: var(--vl-ink-2);
+  font-weight: var(--vl-weight-body);
+}
+
+.vl-drop[data-state='over'] .vl-drop-or {
+  color: inherit;
+}
+
+.vl-drop-choose {
+  color: var(--vl-accent-ink);
+  white-space: nowrap;
+  text-decoration: underline;
+  text-decoration-thickness: var(--vl-line-width);
+  text-underline-offset: var(--vl-link-offset);
+}
+
+.vl-drop[data-state='over'] .vl-drop-choose {
+  color: inherit;
+}
+
+.vl-drop[data-disabled] :is(.vl-drop-title, .vl-drop-or, .vl-drop-choose, .vl-drop-target > .vl-icon) {
+  color: var(--vl-ink-disabled);
+}
+
+.vl-drop-note {
+  font-variant-numeric: tabular-nums;
+}
+
+.vl-drop-acts {
+  display: flex;
+  flex: none;
+  gap: var(--vl-space-2);
+  padding-right: var(--vl-space-4);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vl-drop {
+    transition:
+      background-color var(--vl-duration-1) var(--vl-ease),
+      border-color var(--vl-duration-1) var(--vl-ease);
+  }
+}
+
+/* In a narrow zone, whatever the window, a chosen file's acts drop under its name, lined up with it, so the name keeps
+   its line. */
+@container (max-width: 459px) {
+  .vl-drop[data-state='chosen'] .vl-drop-inner {
+    flex-wrap: wrap;
+  }
+
+  .vl-drop[data-state='chosen'] .vl-drop-target {
+    flex-basis: 100%;
+    padding-bottom: var(--vl-space-2);
+  }
+
+  .vl-drop-acts {
+    padding: 0 var(--vl-space-5) var(--vl-space-4) calc(var(--vl-space-5) + var(--vl-icon-lg) + var(--vl-space-3));
+  }
+}
+
+/* Forced colours paint a disabled zone's words and edge as an enabled one's, since the zone is no form control; the
+   system's disabled colour says it is off there. */
+@media (forced-colors: active) {
+  .vl-drop[data-disabled] {
+    --vl-drop-edge: GrayText;
+  }
+
+  .vl-drop[data-disabled] :is(.vl-drop-title, .vl-drop-note, .vl-drop-target > .vl-icon) {
+    color: GrayText;
+  }
+}

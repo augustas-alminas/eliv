@@ -1,0 +1,87 @@
+/* A search field: the glyph inside its start, the key that reaches it at its end. */
+.vl-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.vl-search-glyph {
+  position: absolute;
+  left: var(--vl-space-3);
+  display: flex;
+  color: var(--vl-ink-3);
+  pointer-events: none;
+}
+
+.vl-search-input {
+  width: 100%;
+  min-width: 0;
+  height: var(--vl-control-h);
+  padding: 0 var(--vl-space-3) 0 var(--vl-space-8);
+  border: var(--vl-line-width) solid var(--vl-field-edge);
+  border-bottom-color: var(--vl-field-foot);
+  border-radius: var(--vl-radius);
+  background: var(--vl-surface);
+  color: var(--vl-ink);
+  font: var(--vl-type-body);
+  font-size: var(--vl-text-base);
+}
+
+.vl-search-input::placeholder {
+  color: var(--vl-ink-3);
+}
+
+/* Disabled as an input is: a faint outline, faded ink and no fill. */
+.vl-search-input:disabled {
+  border-color: var(--vl-line);
+  background: transparent;
+  color: var(--vl-ink-disabled);
+  cursor: not-allowed;
+}
+
+.vl-search-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.vl-search[data-keyed] .vl-search-input {
+  padding-right: var(--vl-space-8);
+}
+
+.vl-search-key {
+  position: absolute;
+  right: var(--vl-space-2);
+  display: flex;
+  pointer-events: none;
+}
+
+@media (pointer: coarse) {
+  .vl-search-key {
+    display: none;
+  }
+
+  .vl-search[data-keyed] .vl-search-input {
+    padding-right: var(--vl-space-3);
+  }
+}
+
+@media (hover: hover) {
+  .vl-search-input:hover:not(:disabled, :focus) {
+    border-color: var(--vl-line-control);
+  }
+}
+
+.vl-search-input:focus {
+  border-bottom-color: var(--vl-accent-edge);
+  outline: var(--vl-focus-width) solid transparent;
+  outline-offset: calc(-1 * var(--vl-focus-width));
+  box-shadow: var(--vl-ring-field);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vl-search-input {
+    transition:
+      border-color var(--vl-duration-1) var(--vl-ease),
+      box-shadow var(--vl-duration-1) var(--vl-ease);
+  }
+}

@@ -1,0 +1,285 @@
+/* The draft composer's two pickers: project, and profile with its model and effort. */
+.eliv-dr-pick {
+  display: inline-flex;
+  min-width: 0;
+  --vl-popover-w: 340px;
+}
+
+.eliv-dr-pick-profile {
+  --vl-popover-w: 360px;
+}
+
+.eliv-dr-pick-profile[data-effort] {
+  --vl-popover-w: 520px;
+}
+
+/* A long project or model name shortens inside its trigger; the bar never wraps for it. */
+.eliv-dr-pick > .vl-button {
+  max-width: min(260px, 38vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eliv-dr-pick .vl-popover-body {
+  padding: var(--vl-space-2);
+}
+
+.eliv-dr-pop {
+  display: grid;
+  gap: var(--vl-space-2);
+}
+
+.eliv-dr-pop-search {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  height: 30px;
+  padding: 0 var(--vl-space-2);
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+  color: var(--vl-ink-3);
+}
+
+.eliv-dr-pop-search:focus-within {
+  border-bottom-color: var(--vl-accent-edge);
+}
+
+.eliv-dr-pop-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--vl-ink);
+  font: var(--vl-type-body-sm);
+  outline: none;
+}
+
+.eliv-dr-pop-list {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.eliv-dr-pop-none {
+  padding: var(--vl-space-4);
+  font: var(--vl-type-body-sm);
+  color: var(--vl-ink-3);
+  text-align: center;
+}
+
+.eliv-dr-pop-row {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  width: 100%;
+  min-height: 30px;
+  padding: var(--vl-space-1) var(--vl-space-2);
+  border: 0;
+  border-radius: var(--vl-radius-sm);
+  background: transparent;
+  color: var(--vl-ink-2);
+  font: var(--vl-type-body-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.eliv-dr-pop-row:hover {
+  background: var(--vl-hover);
+  color: var(--vl-ink);
+}
+
+.eliv-dr-pop-row[data-active] {
+  background: var(--vl-selected);
+  color: var(--vl-ink);
+}
+
+.eliv-dr-pop-add {
+  border-top: var(--vl-line-width) solid var(--vl-line);
+  border-radius: 0 0 var(--vl-radius-sm) var(--vl-radius-sm);
+}
+
+.eliv-dr-pop-main {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.eliv-dr-pop-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eliv-dr-pop-main .eliv-dr-pop-path {
+  font: var(--vl-type-mono-sm);
+  color: var(--vl-ink-3);
+}
+
+.eliv-dr-pop-detail {
+  flex-shrink: 0;
+  font: var(--vl-type-mono-sm);
+  color: var(--vl-ink-3);
+}
+
+.eliv-dr-pop-check,
+.eliv-dr-pop-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  flex-shrink: 0;
+  color: var(--vl-ink-3);
+}
+
+.eliv-dr-pop-check {
+  color: var(--vl-accent-ink);
+}
+
+.eliv-dr-mono {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 18px;
+  border: var(--vl-line-width) solid var(--vl-line);
+  border-radius: var(--vl-radius-xs);
+  background: var(--vl-surface);
+  font: var(--vl-type-mono-sm);
+  font-size: 9px;
+  font-weight: var(--vl-weight-mono-strong);
+  color: var(--vl-ink-3);
+  flex-shrink: 0;
+}
+
+.eliv-dr-mono[data-tone='info'] {
+  background: var(--vl-info-bg);
+  border-color: color-mix(in oklab, var(--vl-info-dot) 35%, transparent);
+  color: var(--vl-info-ink);
+}
+
+.eliv-dr-mono[data-tone='accent'] {
+  background: var(--vl-accent-soft);
+  border-color: color-mix(in oklab, var(--vl-accent-edge) 45%, transparent);
+  color: var(--vl-accent-ink);
+}
+
+.eliv-dr-mono[data-tone='ok'] {
+  background: var(--vl-ok-bg);
+  border-color: color-mix(in oklab, var(--vl-ok-dot) 35%, transparent);
+  color: var(--vl-ok-ink);
+}
+
+.eliv-dr-mono[data-tone='warn'] {
+  background: var(--vl-warn-bg);
+  border-color: color-mix(in oklab, var(--vl-warn-dot) 35%, transparent);
+  color: var(--vl-warn-ink);
+}
+
+/* Profile picker: the harness rail, that profile's models, and its reasoning effort when it has one. */
+.eliv-dr-prof {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--vl-space-2);
+  min-height: 220px;
+}
+
+.eliv-dr-prof[data-effort] {
+  grid-template-columns: auto minmax(0, 1fr) 132px;
+}
+
+.eliv-dr-prof-rail {
+  display: grid;
+  align-content: start;
+  gap: var(--vl-space-1);
+  padding-right: var(--vl-space-2);
+  border-right: var(--vl-line-width) solid var(--vl-line);
+}
+
+.eliv-dr-prof-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: var(--vl-line-width) solid transparent;
+  border-radius: var(--vl-radius);
+  background: transparent;
+  color: var(--vl-ink-2);
+  cursor: pointer;
+}
+
+.eliv-dr-prof-btn:hover:not(:disabled) {
+  background: var(--vl-hover);
+  color: var(--vl-ink);
+}
+
+.eliv-dr-prof-btn[data-selected] {
+  border-color: var(--vl-accent-edge);
+  background: var(--vl-selected);
+  color: var(--vl-ink);
+}
+
+.eliv-dr-prof-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.eliv-dr-prof-warn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: var(--vl-dot);
+  height: var(--vl-dot);
+  border-radius: var(--vl-radius-xs);
+  background: var(--vl-warn-dot);
+}
+
+.eliv-dr-prof-main {
+  display: grid;
+  align-content: start;
+  gap: var(--vl-space-2);
+  min-width: 0;
+}
+
+.eliv-dr-prof-effort {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding-left: var(--vl-space-2);
+  border-left: var(--vl-line-width) solid var(--vl-line);
+}
+
+.eliv-dr-prof-head {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 var(--vl-space-2);
+  font: var(--vl-type-overline);
+  text-transform: var(--vl-case-overline);
+  letter-spacing: var(--vl-tracking-overline);
+  color: var(--vl-ink-3);
+}
+
+.eliv-dr-prof-note {
+  display: grid;
+  justify-items: start;
+  gap: var(--vl-space-2);
+  padding: var(--vl-space-3);
+  font: var(--vl-type-body-sm);
+  color: var(--vl-ink-2);
+}
+
+.eliv-dr-prof-note p {
+  margin: 0;
+}
+
+.eliv-dr-prof-note-title {
+  font: var(--vl-type-label);
+  color: var(--vl-ink);
+}

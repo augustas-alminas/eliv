@@ -1,0 +1,22 @@
+/* A list of places, with a small heading when the sidebar holds more than one. */
+.vl-nav-section {
+  margin-top: var(--vl-space-3);
+}
+
+.vl-nav-section + .vl-nav-section {
+  margin-top: var(--vl-space-5);
+}
+
+.vl-nav-label {
+  padding: 0 var(--vl-space-2) var(--vl-space-1);
+  color: var(--vl-ink-3);
+  font: var(--vl-type-overline);
+  letter-spacing: var(--vl-tracking-overline);
+  text-transform: var(--vl-case-overline);
+}
+
+.vl-nav-list {
+  display: grid;
+  gap: var(--vl-space-half);
+  list-style: none;
+}

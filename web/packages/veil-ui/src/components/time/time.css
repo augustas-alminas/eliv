@@ -1,0 +1,10 @@
+/* A time: figures in tabular sans so a column of times aligns, on one line. A relative one holds its exact value in a
+   tooltip, reached by pointer and by focus. */
+.vl-time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.vl-time[data-tip] {
+  cursor: default;
+}

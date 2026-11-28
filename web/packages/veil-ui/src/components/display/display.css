@@ -1,0 +1,16 @@
+/* A prominent standalone figure: large tabular mono under its label. */
+.vl-display {
+  display: grid;
+  gap: var(--vl-space-1);
+}
+
+.vl-display-label {
+  color: var(--vl-ink-2);
+  font: var(--vl-type-label-sm);
+}
+
+.vl-display-value {
+  font: var(--vl-weight-mono-strong) var(--vl-text-3xl) / var(--vl-leading-display) var(--vl-font-mono);
+  letter-spacing: var(--vl-tracking-display);
+  font-variant-numeric: tabular-nums;
+}

@@ -1,0 +1,67 @@
+/* Bars: a few labelled values compared by length from one zero, each value written at the row's end in tabular
+   figures. The bar the comparison is about is in the accent, the others in a quiet neutral; the words stay in ink. A
+   label longer than its column allows wraps, so a narrow column never pushes the bars past its edge. */
+.vl-bars {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(var(--vl-bars-min), 1fr) max-content;
+  gap: var(--vl-space-2) var(--vl-space-3);
+  list-style: none;
+  font: var(--vl-type-body-sm);
+}
+
+.vl-bars-row {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+}
+
+.vl-bars-label {
+  min-width: 0;
+  color: var(--vl-ink-2);
+  overflow-wrap: anywhere;
+}
+
+.vl-bars[data-mono] .vl-bars-label {
+  font: var(--vl-type-mono);
+}
+
+.vl-bars-track {
+  height: var(--vl-bar-h);
+}
+
+/* A value too small to see still leaves a hairline, so a row never reads as missing. */
+.vl-bars-bar {
+  display: block;
+  width: var(--vl-bars-share);
+  min-width: var(--vl-line-width);
+  height: 100%;
+  background: var(--vl-neutral-dot);
+}
+
+.vl-bars-row[data-marked] .vl-bars-bar {
+  background: var(--vl-accent-edge);
+}
+
+.vl-bars-row[data-marked] .vl-bars-label {
+  color: var(--vl-ink);
+}
+
+.vl-bars-value {
+  color: var(--vl-ink);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Forced colours drop the bars' fill; the system's text colour draws them there, the marked one in the highlight. */
+@media (forced-colors: active) {
+  .vl-bars-bar {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+
+  .vl-bars-row[data-marked] .vl-bars-bar {
+    background: Highlight;
+  }
+}

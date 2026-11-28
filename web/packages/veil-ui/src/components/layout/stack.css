@@ -1,0 +1,10 @@
+/* A stack: children one under another, packed to the top, none allowed to push the column wide. */
+.vl-stack {
+  display: grid;
+  align-content: start;
+  gap: var(--vl-stack-gap);
+}
+
+.vl-stack > * {
+  min-width: 0;
+}

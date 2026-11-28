@@ -1,0 +1,106 @@
+/* A choice: a square mark with a control edge, filled with the accent and the system's tick when chosen, its words
+   beside it, the whole line pressable. Drawn rather than native, so it is the same in both themes. */
+.vl-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  min-height: var(--vl-control-h-sm);
+  font: var(--vl-type-body);
+  cursor: pointer;
+}
+
+.vl-choice[data-disabled] {
+  color: var(--vl-ink-disabled);
+  cursor: not-allowed;
+}
+
+.vl-choice-mark {
+  position: relative;
+  flex: none;
+  width: var(--vl-choice);
+  height: var(--vl-choice);
+  margin: 0;
+  border: var(--vl-line-width) solid var(--vl-line-control);
+  border-radius: var(--vl-radius-sm);
+  background: var(--vl-surface);
+  appearance: none;
+  cursor: inherit;
+}
+
+.vl-choice-mark[type='radio'] {
+  border-radius: 50%;
+}
+
+.vl-choice-mark:hover:not(:disabled) {
+  border-color: var(--vl-ink-3);
+}
+
+.vl-choice-mark:is(:checked, :indeterminate) {
+  border-color: var(--vl-accent-edge);
+  background: var(--vl-accent-fill);
+}
+
+.vl-choice-mark:is(:checked, :indeterminate)::after {
+  position: absolute;
+  inset: 0;
+  background: var(--vl-on-accent);
+  content: '';
+}
+
+.vl-choice-mark[type='checkbox']:checked::after {
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='square'%3E%3Cpath d='M5.5 12.5l4 4L18.5 7.5'/%3E%3C/svg%3E")
+    center / 100% no-repeat;
+}
+
+.vl-choice-mark[type='checkbox']:indeterminate::after {
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='square'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E")
+    center / 100% no-repeat;
+}
+
+.vl-choice-mark[type='radio']:checked::after {
+  inset: 25%;
+  border-radius: 50%;
+}
+
+.vl-choice-mark[aria-invalid='true'] {
+  border-color: var(--vl-fail-dot);
+}
+
+.vl-choice-mark:disabled {
+  border-color: var(--vl-line);
+  background: var(--vl-sunken);
+}
+
+.vl-choice-mark:disabled:is(:checked, :indeterminate) {
+  background: var(--vl-line-strong);
+}
+
+.vl-choice-words {
+  min-width: 0;
+}
+
+/* Forced colours repaint the mark's fill and the tick's ground alike: the tick keeps its own ink, the system's
+   highlight, and so does the chosen mark's edge. They paint a drawn choice's words and edge as an enabled one's, so a
+   disabled choice takes the system's disabled colour there. */
+@media (forced-colors: active) {
+  .vl-choice-mark:is(:checked, :indeterminate) {
+    border-color: Highlight;
+  }
+
+  .vl-choice-mark:is(:checked, :indeterminate)::after {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .vl-choice[data-disabled] {
+    color: GrayText;
+  }
+
+  .vl-choice-mark:disabled {
+    border-color: GrayText;
+  }
+
+  .vl-choice-mark:disabled:is(:checked, :indeterminate)::after {
+    background: GrayText;
+  }
+}

@@ -1,0 +1,25 @@
+/* A selection bar: the selected ground with the accent's edge, as a chosen row has, so the bar and its rows read as
+   one state. */
+.vl-selection-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vl-space-2) var(--vl-space-3);
+  min-height: var(--vl-control-h);
+  padding: var(--vl-space-1) var(--vl-space-2) var(--vl-space-1) var(--vl-space-3);
+  background: var(--vl-selected);
+  box-shadow: inset var(--vl-focus-width) 0 0 var(--vl-accent-edge);
+}
+
+.vl-selection-count {
+  color: var(--vl-accent-soft-ink);
+  font: var(--vl-type-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.vl-selection-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vl-space-2);
+  margin-left: auto;
+}

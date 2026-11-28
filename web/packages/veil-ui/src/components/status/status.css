@@ -1,0 +1,98 @@
+/* A state is a square and a word, never a colour alone. */
+.vl-status {
+  --vl-status-dot: var(--vl-neutral-dot);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  height: var(--vl-chip-h);
+  color: var(--vl-ink);
+  font: var(--vl-type-body-sm);
+  white-space: nowrap;
+}
+
+.vl-status::before {
+  flex: none;
+  width: var(--vl-dot);
+  height: var(--vl-dot);
+  border-radius: var(--vl-radius-xs);
+  background: var(--vl-status-dot);
+  content: '';
+}
+
+.vl-status[data-tone='ok'] {
+  --vl-status-dot: var(--vl-ok-dot);
+}
+
+.vl-status[data-tone='info'] {
+  --vl-status-dot: var(--vl-info-dot);
+}
+
+.vl-status[data-tone='warn'] {
+  --vl-status-dot: var(--vl-warn-dot);
+}
+
+.vl-status[data-tone='fail'] {
+  --vl-status-dot: var(--vl-fail-dot);
+}
+
+/* A tinted state that starts its line hangs its ground into the gutter, so its mark stays in line with the plain ones
+   above and below; after other words it keeps its place. */
+.vl-status[data-tinted] {
+  padding: 0 var(--vl-space-2);
+  border-radius: var(--vl-radius-sm);
+  background: var(--vl-neutral-bg);
+}
+
+.vl-status[data-tinted]:first-child {
+  margin-inline-start: calc(-1 * var(--vl-space-2));
+}
+
+.vl-status[data-tinted][data-tone='warn'] {
+  background: var(--vl-warn-bg);
+  color: var(--vl-warn-ink);
+}
+
+.vl-status[data-tinted][data-tone='fail'] {
+  background: var(--vl-fail-bg);
+  color: var(--vl-fail-ink);
+}
+
+.vl-status[data-tinted][data-tone='ok'] {
+  background: var(--vl-ok-bg);
+  color: var(--vl-ok-ink);
+}
+
+.vl-status[data-tinted][data-tone='info'] {
+  background: var(--vl-info-bg);
+  color: var(--vl-info-ink);
+}
+
+.vl-status[data-tone='unknown']::before {
+  background: transparent;
+  box-shadow: inset 0 0 0 var(--vl-focus-width) var(--vl-neutral-dot);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vl-status[data-live]::before {
+    animation: vl-pulse var(--vl-duration-pulse) ease-in-out infinite;
+  }
+}
+
+@keyframes vl-pulse {
+  50% {
+    opacity: var(--vl-pulse-low);
+  }
+}
+
+/* Forced colours drop the mark's fill and its ring; an edge as deep as half the mark draws it there instead, in the
+   words' colour: the system's text colour, or the highlight's text on a chosen row. One mark for every tone, since the
+   word names the state. */
+@media (forced-colors: active) {
+  .vl-status::before {
+    border: calc(var(--vl-dot) / 2) solid;
+  }
+
+  .vl-status[data-tone='unknown']::before {
+    border-width: var(--vl-focus-width);
+  }
+}

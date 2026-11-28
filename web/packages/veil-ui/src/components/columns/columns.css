@@ -1,0 +1,167 @@
+/* Columns: one figure for each day or build, compared by height from one zero. Each column is capped in width and
+   stands apart from the next by a gap of the ground, never an outline; the column the reading is about takes the
+   accent, the rest a quiet neutral. The plot is a slider: the pointer or the arrow keys read one column at a time,
+   and every figure is also in a table only a screen reader sees. */
+.vl-columns {
+  position: relative;
+  display: grid;
+  gap: var(--vl-space-2);
+  margin: 0;
+}
+
+.vl-columns-body {
+  display: grid;
+  padding-block-start: var(--vl-space-2);
+  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-rows: var(--vl-chart-h) auto;
+  gap: var(--vl-space-1) var(--vl-space-2);
+}
+
+.vl-columns-y {
+  display: grid;
+  align-items: start;
+  color: var(--vl-ink-3);
+  font: var(--vl-type-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.vl-columns-y > span {
+  position: relative;
+  top: var(--vl-columns-y);
+  grid-area: 1 / 1;
+  text-align: right;
+  translate: 0 -50%;
+  white-space: nowrap;
+}
+
+.vl-columns-plot {
+  position: relative;
+  border-bottom: var(--vl-line-width) solid var(--vl-line-strong);
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.vl-columns-plot:focus-visible {
+  outline-offset: var(--vl-focus-offset);
+}
+
+.vl-columns-grid {
+  position: absolute;
+  top: var(--vl-columns-y);
+  right: 0;
+  left: 0;
+  border-top: var(--vl-line-width) solid var(--vl-line);
+}
+
+.vl-columns-bars {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  gap: var(--vl-space-half);
+}
+
+.vl-columns-slot {
+  display: flex;
+  flex: 1 1 0;
+  align-items: flex-end;
+  justify-content: center;
+  min-width: 0;
+}
+
+.vl-columns-bar {
+  width: min(100%, var(--vl-columns-max));
+  height: var(--vl-columns-h);
+  min-height: var(--vl-line-width);
+  background: var(--vl-neutral-dot);
+}
+
+.vl-columns-slot:is([data-marked], [data-at]) .vl-columns-bar {
+  background: var(--vl-accent-edge);
+}
+
+.vl-columns-readout {
+  position: absolute;
+  top: var(--vl-space-2);
+  left: var(--vl-columns-x);
+  z-index: var(--vl-z-raised);
+  display: grid;
+  gap: var(--vl-space-half);
+  margin-inline-start: var(--vl-space-3);
+  padding: var(--vl-space-2);
+  border: var(--vl-line-width) solid var(--vl-line-raised);
+  background: var(--vl-surface);
+  box-shadow: var(--vl-shadow-pop);
+  color: var(--vl-ink-2);
+  font: var(--vl-type-meta);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.vl-columns-readout[data-flip] {
+  right: calc(100% - var(--vl-columns-x));
+  left: auto;
+  margin-inline: 0 var(--vl-space-3);
+}
+
+.vl-columns-readout-x {
+  color: var(--vl-ink);
+  font: var(--vl-type-caption);
+}
+
+.vl-columns-readout-value {
+  color: var(--vl-ink);
+}
+
+.vl-columns-x {
+  position: relative;
+  grid-column: 2;
+  height: var(--vl-chart-x-h);
+  color: var(--vl-ink-3);
+  font: var(--vl-type-meta);
+}
+
+.vl-columns-x > span {
+  position: absolute;
+  left: var(--vl-columns-x);
+  translate: -50% 0;
+  white-space: nowrap;
+}
+
+.vl-columns-x > span:first-child {
+  translate: 0;
+}
+
+.vl-columns-x > span:last-child:not(:first-child) {
+  translate: -100% 0;
+}
+
+.vl-columns-x > span[data-marked] {
+  color: var(--vl-ink-2);
+}
+
+.vl-columns-key {
+  color: var(--vl-ink-3);
+  font: var(--vl-type-meta);
+}
+
+.vl-columns-said {
+  position: absolute;
+  width: var(--vl-line-width);
+  height: var(--vl-line-width);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Forced colours drop the fills; the system's own colours draw the columns there, the marked one as highlighted. */
+@media (forced-colors: active) {
+  .vl-columns-bar {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+
+  .vl-columns-slot:is([data-marked], [data-at]) .vl-columns-bar {
+    background: Highlight;
+  }
+}

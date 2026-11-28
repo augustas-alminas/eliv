@@ -1,0 +1,100 @@
+/* List and detail: two panes when wide, one at a time when narrow, with a way back. No frame: the list's hairline
+   divides. */
+.vl-split {
+  display: grid;
+  grid-template-columns: var(--vl-split-list-width, var(--vl-split-list)) minmax(0, 1fr);
+  min-height: var(--vl-split-min);
+  border-block: var(--vl-line-width) solid var(--vl-line);
+}
+
+.vl-split-list {
+  overflow-y: auto;
+  border-right: var(--vl-line-width) solid var(--vl-line);
+  list-style: none;
+}
+
+.vl-split[data-resizable] {
+  grid-template-columns: var(--vl-split-list-width, var(--vl-split-list)) 0 minmax(0, 1fr);
+}
+
+/* The divider: a wide, invisible grip over the list's own hairline, which takes the accent while held or focused. */
+.vl-split-handle {
+  position: relative;
+  z-index: var(--vl-z-raised);
+  width: var(--vl-space-2);
+  margin-left: calc(-1 * var(--vl-space-1));
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.vl-split-handle::after {
+  position: absolute;
+  inset: 0 auto 0 calc(var(--vl-space-1) - var(--vl-line-width));
+  width: var(--vl-focus-width);
+  content: '';
+}
+
+.vl-split-handle:hover::after,
+.vl-split-handle:active::after,
+.vl-split-handle:focus-visible::after {
+  background: var(--vl-accent-edge);
+}
+
+.vl-split-handle:focus-visible {
+  outline: none;
+}
+
+/* The pane scrolls, so it clips; a field draws its focus inside its own box, so a small inline padding is enough. */
+.vl-split-detail {
+  min-width: 0;
+  padding: var(--vl-space-3) var(--vl-space-1) var(--vl-space-5) var(--vl-space-6);
+  overflow-y: auto;
+}
+
+.vl-split-back {
+  display: none;
+  align-items: center;
+  gap: var(--vl-space-1);
+  height: var(--vl-control-h-sm);
+  margin-bottom: var(--vl-space-3);
+  padding: 0 var(--vl-space-2);
+  border: 0;
+  border-radius: var(--vl-radius-sm);
+  background: transparent;
+  color: var(--vl-ink-2);
+  font: var(--vl-type-label-sm);
+  cursor: pointer;
+}
+
+.vl-split-back:hover {
+  background: var(--vl-hover);
+  color: var(--vl-ink);
+}
+
+@media (max-width: 899px) {
+  .vl-split,
+  .vl-split[data-resizable] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .vl-split-handle {
+    display: none;
+  }
+
+  .vl-split[data-showing='detail'] .vl-split-list,
+  .vl-split[data-showing='list'] .vl-split-detail {
+    display: none;
+  }
+
+  .vl-split-list {
+    border-right: 0;
+  }
+
+  .vl-split-detail {
+    padding: var(--vl-space-4) var(--vl-space-1);
+  }
+
+  .vl-split-back {
+    display: inline-flex;
+  }
+}

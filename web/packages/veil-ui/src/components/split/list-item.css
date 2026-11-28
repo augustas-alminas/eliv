@@ -1,0 +1,69 @@
+/* One record in a list: its title, its time at the end, a quiet line under it; the shown one on the selected ground. */
+.vl-list-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--vl-space-1) var(--vl-space-3);
+  width: 100%;
+  padding: var(--vl-space-3) var(--vl-space-4);
+  border: 0;
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+  background: none;
+  color: var(--vl-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vl-list-item:hover {
+  background: var(--vl-hover);
+}
+
+.vl-list-item[aria-current='true'] {
+  background: var(--vl-selected);
+  box-shadow: inset var(--vl-focus-width) 0 0 var(--vl-accent-edge);
+}
+
+/* The list scrolls inside itself, so the focus ring is drawn inside the item where the scroll cannot clip it. */
+.vl-list-item:focus-visible {
+  outline-offset: calc(-1 * var(--vl-focus-width));
+}
+
+.vl-list-title {
+  display: -webkit-box;
+  overflow: hidden;
+  font: var(--vl-type-label);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.vl-list-side {
+  color: var(--vl-ink-3);
+  font: var(--vl-type-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.vl-list-meta {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vl-space-1) var(--vl-space-2);
+  color: var(--vl-ink-3);
+  font: var(--vl-type-body-sm);
+}
+
+/* Forced colours drop the selected ground; the system's own highlight marks the current one there. What the item holds
+   leaves forced colours with it, so it takes the highlight's text rather than keep its own ink. */
+@media (forced-colors: active) {
+  .vl-list-item[aria-current='true'] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .vl-list-item[aria-current='true'] :is(.vl-list-side, .vl-list-meta, .vl-list-meta *) {
+    color: inherit;
+  }
+}

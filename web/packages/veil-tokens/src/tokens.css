@@ -1,0 +1,409 @@
+/* Veil's values: the register for desktop developer tools (consoles, instruments, triage, docs).
+   Every value veil-ui resolves to lives here and nowhere else; components name these
+   tokens and never restate a value. Text contrast is APCA (tests/readability.test.ts); a control's edge and an
+   indicator meet WCAG 2's 3:1 for non-text contrast (tests/edges.test.ts). */
+
+:root {
+  color-scheme: light;
+
+  /* Type: one sans for words, one mono for figures, identifiers and logs. Nothing thin: body text is Plex's Text weight
+     (450), drawn for reading small on screens, and hierarchy comes from size and ink before weight. Leadings sit on the
+     4px grid. Components name a role (font: var(--vl-type-body)); the parts exist for the few that compose one. */
+  --vl-font-ui: 'IBM Plex Sans', system-ui, sans-serif;
+  --vl-font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --vl-weight-body: 450;
+  --vl-weight-ui: 500;
+  --vl-weight-strong: 600;
+  --vl-weight-heading: 600;
+  --vl-weight-mono: 400;
+  --vl-weight-mono-strong: 500;
+  --vl-text-xs: 12px;
+  --vl-text-sm: 13px;
+  --vl-text-md: 14px;
+  --vl-text-base: 14px;
+  --vl-text-lg: 16px;
+  --vl-text-xl: 20px;
+  --vl-text-2xl: 24px;
+  --vl-text-3xl: 32px;
+  --vl-leading-tight: 1.25;
+  --vl-leading-snug: 1.4;
+  --vl-leading-body: 1.43;
+  --vl-leading-mono: 1.54;
+  --vl-leading-diff: 1.54;
+  --vl-leading-prose: 1.625;
+  --vl-leading-display: 1.25;
+  --vl-tracking-label: 0.02em;
+  --vl-tracking-display: -0.01em;
+  --vl-tracking-title: -0.005em;
+  --vl-code-inline: 0.9em;
+  --vl-link-offset: 0.2em;
+  --vl-type-display: var(--vl-weight-heading) var(--vl-text-3xl) / 40px var(--vl-font-ui);
+  --vl-type-title-1: var(--vl-weight-heading) var(--vl-text-2xl) / 32px var(--vl-font-ui);
+  --vl-type-heading: var(--vl-weight-heading) var(--vl-text-xl) / 28px var(--vl-font-ui);
+  --vl-type-title-2: var(--vl-weight-heading) var(--vl-text-lg) / 24px var(--vl-font-ui);
+  --vl-type-title-3: var(--vl-weight-strong) var(--vl-text-md) / 20px var(--vl-font-ui);
+  --vl-type-body: var(--vl-weight-body) var(--vl-text-md) / 20px var(--vl-font-ui);
+  --vl-type-label: var(--vl-weight-ui) var(--vl-text-md) / 20px var(--vl-font-ui);
+  --vl-type-body-sm: var(--vl-weight-body) var(--vl-text-sm) / 20px var(--vl-font-ui);
+  --vl-type-label-sm: var(--vl-weight-ui) var(--vl-text-sm) / 16px var(--vl-font-ui);
+  --vl-type-meta: var(--vl-weight-body) var(--vl-text-xs) / 16px var(--vl-font-ui);
+  --vl-type-caption: var(--vl-weight-ui) var(--vl-text-xs) / 16px var(--vl-font-ui);
+  --vl-type-mono: var(--vl-weight-mono) var(--vl-text-sm) / 20px var(--vl-font-mono);
+  --vl-type-mono-sm: var(--vl-weight-mono) var(--vl-text-xs) / 16px var(--vl-font-mono);
+  --vl-type-prose: var(--vl-weight-body) var(--vl-text-lg) / 26px var(--vl-font-ui);
+  /* The small label over a group (a table's column heads, a nav group, an outline) and a record's keys. By default
+     the caption and the body; a register may give them their own face, case and tracking. */
+  --vl-type-overline: var(--vl-type-caption);
+  --vl-case-overline: none;
+  --vl-tracking-overline: normal;
+  --vl-type-key: var(--vl-type-body);
+
+  /* Measures: how wide a run of reading text may grow. */
+  --vl-measure: 66ch;
+  --vl-measure-prose: 72ch;
+  --vl-measure-narrow: 46ch;
+
+  /* Space: a 4px grid, with one half step for hairline-adjacent gaps. */
+  --vl-space-half: 2px;
+  --vl-space-1: 4px;
+  --vl-space-2: 8px;
+  --vl-space-3: 12px;
+  --vl-space-4: 16px;
+  --vl-space-5: 20px;
+  --vl-space-6: 24px;
+  --vl-space-8: 32px;
+  --vl-space-10: 40px;
+  --vl-space-14: 56px;
+
+  /* Shape: square. Corners only soften an edge; nothing is a pill or a blob: square is the
+     system's identity. Markers (status dots, steps, timeline marks) are square at the smallest
+     radius. */
+  --vl-radius-xs: 1px;
+  --vl-radius-sm: 2px;
+  --vl-radius: 2px;
+  --vl-radius-lg: 3px;
+  --vl-line-width: 1px;
+  --vl-rule-width: 3px;
+  --vl-focus-width: 2px;
+  --vl-focus-offset: 2px;
+  /* A field is a pale frame whose foot carries the 3:1 a control's edge needs, so it is light at rest and still plain
+     to find. Focused, the foot turns to the accent and thickens to 2px inside the box: no glow, no second box. An
+     invalid field keeps the fail colour on its sides and takes the same accent foot, so focus always looks alike. */
+  --vl-field-edge: var(--vl-line-strong);
+  --vl-field-foot: var(--vl-line-control);
+  --vl-ring-field: inset 0 calc(-1 * var(--vl-line-width)) 0 var(--vl-accent-edge);
+
+  /* Sizes. Pointer-sized by default; coarse pointers get touch sizes below. */
+  --vl-control-h: 32px;
+  --vl-control-h-sm: 28px;
+  --vl-row-min: 52px;
+  --vl-tree-row: 28px;
+  --vl-table-row: 36px;
+  --vl-table-head: 36px;
+  --vl-table-group: 32px;
+  --vl-tab-h: 40px;
+  --vl-nav-item: 32px;
+  --vl-nav-width: 240px;
+  --vl-drawer-width: min(86vw, 320px);
+  --vl-topbar-h: 48px;
+  --vl-column: 960px;
+  --vl-column-wide: 1440px;
+  --vl-icon: 16px;
+  --vl-icon-lg: 20px;
+  --vl-icon-xl: 28px;
+  --vl-dot: 8px;
+  --vl-marker: 24px;
+  --vl-timeline-dot: 10px;
+  --vl-identity: 32px;
+  --vl-chip-h: 20px;
+  --vl-tag-h: 20px;
+  --vl-kbd-rule: 2px;
+  --vl-progress-h: 6px;
+  --vl-skeleton-h: 12px;
+  --vl-greek-h: 9px;
+  --vl-switch-w: 36px;
+  --vl-switch-h: 20px;
+  --vl-switch-knob: 14px;
+  --vl-switch-inset: 3px;
+  --vl-choice: 16px;
+  --vl-slider-thumb: 14px;
+  --vl-scrollbar-size: var(--vl-space-2);
+  --vl-scrollbar-inset: var(--vl-space-half);
+  --vl-scrollbar-thumb: var(--vl-line-strong);
+  --vl-scrollbar-thumb-hover: var(--vl-line-control);
+  --vl-scrollbar-thumb-active: var(--vl-ink-3);
+  --vl-fit-min: 8ch;
+  --vl-menu-min: 220px;
+  --vl-dialog-w: 480px;
+  --vl-toast-max: 440px;
+  --vl-toc-w: 220px;
+  --vl-split-list: clamp(240px, 30%, 360px);
+  --vl-split-min: 520px;
+  --vl-media-w: 220px;
+  --vl-key-col: 8rem;
+  --vl-role-col: 9rem;
+  --vl-log-cols: 8.5ch 5ch 11ch;
+  --vl-diff-cols: 4.5ch 4.5ch 2ch;
+  /* Wrap points: the width under which a main column drops below the parts that trail it. */
+  --vl-wrap-main: 300px;
+  --vl-wrap-head: 320px;
+  --vl-wrap-search: 240px;
+  --vl-search-max: 360px;
+
+  /* Floating layers, and values that belong to one component each, named for it. A surface placed beside its anchor
+     keeps float-margin from the window's edges. */
+  --vl-float-margin: var(--vl-space-2);
+  --vl-tooltip-gap: var(--vl-space-2);
+  --vl-tooltip-max: 280px;
+  --vl-popover-gap: var(--vl-space-1);
+  --vl-popover-w: 320px;
+  --vl-banner-h: 44px;
+  --vl-palette-w: 560px;
+  --vl-palette-top: min(12dvh, 120px);
+  --vl-palette-input-h: 48px;
+  --vl-palette-list-h: 360px;
+  --vl-palette-type: var(--vl-weight-body) var(--vl-text-lg) / 24px var(--vl-font-ui);
+  --vl-drop-min: 96px;
+  --vl-spark-w: 96px;
+  --vl-spark-h: 20px;
+  --vl-spark-stroke: 1.5px;
+  --vl-spark-end: 6px;
+  --vl-bar-h: 8px;
+  --vl-bars-min: 120px;
+  --vl-chart-h: 200px;
+  --vl-chart-x-h: 16px;
+  --vl-chart-stroke: 2px;
+  --vl-chart-point: 6px;
+  --vl-chart-swatch: 14px;
+  --vl-chart-dash: 6 4;
+  --vl-chart-dot: 0.5 4;
+  --vl-columns-max: 24px;
+  --vl-matrix-cell: 8ch;
+  --vl-matrix-swatch: 12px;
+  --vl-tree-indent: 16px;
+
+  /* Layers: the topbar over the page, the drawer and its scrim over everything but a modal. */
+  --vl-z-raised: 1;
+  --vl-z-pinned: 2;
+  --vl-z-topbar: 5;
+  --vl-z-scrim: 20;
+  --vl-z-drawer: 30;
+  --vl-z-toast: 40;
+  --vl-blur: 8px;
+
+  /* Motion: short and plain, one ease-out curve. Every motion is declared under prefers-reduced-motion:
+     no-preference, so a reader who asked for stillness gets none. */
+  --vl-ease: cubic-bezier(0.2, 0, 0, 1);
+  --vl-duration-1: 100ms;
+  --vl-duration-2: 160ms;
+  --vl-duration-spin: 800ms;
+  --vl-duration-loop: 1400ms;
+  --vl-duration-pulse: 1600ms;
+  --vl-pulse-low: 0.35;
+
+  /* Colour, light: every role a step of spec/tools/scales.ts, which writes this block (tests/drift.test.ts). */
+  --vl-ground: #fdfcff;
+  --vl-surface: #ffffff;
+  --vl-nav: #f9f8fc;
+  --vl-sunken: #f3f2f6;
+  --vl-hover: rgba(31, 29, 33, 0.045);
+  --vl-pressed: rgba(31, 29, 33, 0.08);
+  --vl-selected: #f4f1fc;
+  --vl-line: #e0dfe2;
+  --vl-line-strong: #c1c0c4;
+  --vl-line-raised: #e0dfe2;
+  --vl-knob: #ffffff;
+  --vl-line-control: #8d8b90;
+  --vl-ink: #1f1d21;
+  --vl-ink-2: #5a585d;
+  --vl-ink-3: #76757a;
+  --vl-ink-disabled: #b8b6bc;
+  --vl-accent-ink: #5e4f78;
+  --vl-accent-fill: #594976;
+  --vl-accent-fill-hover: #4e3e68;
+  --vl-on-accent: #ffffff;
+  --vl-on-mark: #ffffff;
+  --vl-accent-soft: #f4f1fc;
+  --vl-accent-soft-ink: #5e4f78;
+  --vl-accent-edge: #6f5f8e;
+  --vl-focus: #6f5f8e;
+  --vl-danger-fill: #a2484e;
+  --vl-on-danger: #ffffff;
+  --vl-ok-ink: #2b6241;
+  --vl-ok-bg: #eaf7ee;
+  --vl-ok-dot: #397852;
+  --vl-warn-ink: #724d0b;
+  --vl-warn-bg: #fbf2e5;
+  --vl-warn-dot: #8a5f18;
+  --vl-fail-ink: #87383e;
+  --vl-fail-bg: #ffefef;
+  --vl-fail-dot: #a2484e;
+  --vl-info-ink: #3b577a;
+  --vl-info-bg: #edf4fd;
+  --vl-info-dot: #4b6b94;
+  --vl-neutral-ink: #5a585d;
+  --vl-neutral-bg: #f3f2f6;
+  --vl-neutral-dot: #8d8b90;
+  --vl-inverse: #1f1d21;
+  --vl-on-inverse: #fdfcff;
+  --vl-inverse-hover: rgba(253, 252, 255, 0.14);
+  --vl-diff-add-bg: #eaf7ee;
+  --vl-diff-del-bg: #ffefef;
+  --vl-diff-add-mark: #397852;
+  --vl-diff-del-mark: #a2484e;
+  --vl-matrix-1: #faf8fe;
+  --vl-matrix-2: #efeafa;
+  --vl-matrix-3: #eae4f7;
+  --vl-matrix-4: #e3dbf3;
+  --vl-matrix-5: #d9cfec;
+  --vl-scrim: rgba(31, 29, 33, 0.36);
+  --vl-topbar-veil: rgba(253, 252, 255, 0.9);
+  --vl-shadow-raise: 0 1px 1px rgba(13, 14, 18, 0.06);
+  --vl-shadow-pop: 0 1px 2px rgba(13, 14, 18, 0.06), 0 6px 24px rgba(13, 14, 18, 0.12);
+}
+
+/* Colour, dark: the same roles on the dark scales, solved for APCA rather than inverted. Written twice, once for the
+   system's setting and once for an explicit choice; tests/themes.test.ts holds the two blocks identical. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --vl-ground: #151418;
+    --vl-surface: #1d1c20;
+    --vl-nav: #100f12;
+    --vl-sunken: #100f12;
+    --vl-hover: rgba(233, 230, 238, 0.06);
+    --vl-pressed: rgba(233, 230, 238, 0.1);
+    --vl-selected: #1e1b23;
+    --vl-line: #312f34;
+    --vl-line-strong: #504f54;
+    --vl-line-raised: #504f54;
+    --vl-knob: #e9e6ee;
+    --vl-line-control: #817f86;
+    --vl-ink: #e9e6ee;
+    --vl-ink-2: #d0cdd5;
+    --vl-ink-3: #a5a3ab;
+    --vl-ink-disabled: #817f86;
+    --vl-accent-ink: #ded2f6;
+    --vl-accent-fill: #d6c9f0;
+    --vl-accent-fill-hover: #e3d7fc;
+    --vl-on-accent: #100f12;
+    --vl-on-mark: #100f12;
+    --vl-accent-soft: #24202c;
+    --vl-accent-soft-ink: #ded2f6;
+    --vl-accent-edge: #a094b9;
+    --vl-focus: #a094b9;
+    --vl-danger-fill: #a94e54;
+    --vl-on-danger: #ffffff;
+    --vl-ok-ink: #a7e1ba;
+    --vl-ok-bg: #122017;
+    --vl-ok-dot: #6cac83;
+    --vl-warn-ink: #f4c98e;
+    --vl-warn-bg: #251a0c;
+    --vl-warn-dot: #c09250;
+    --vl-fail-ink: #ffbebe;
+    --vl-fail-bg: #2b1516;
+    --vl-fail-dot: #dc7b7f;
+    --vl-info-ink: #b4d4fd;
+    --vl-info-bg: #151d27;
+    --vl-info-dot: #7c9eca;
+    --vl-neutral-ink: #e9e6ee;
+    --vl-neutral-bg: #232226;
+    --vl-neutral-dot: #817f86;
+    --vl-inverse: #e9e6ee;
+    --vl-on-inverse: #100f12;
+    --vl-inverse-hover: rgba(16, 15, 18, 0.12);
+    --vl-diff-add-bg: #122017;
+    --vl-diff-del-bg: #2b1516;
+    --vl-diff-add-mark: #6cac83;
+    --vl-diff-del-mark: #dc7b7f;
+    --vl-matrix-1: #24202c;
+    --vl-matrix-2: #2b2634;
+    --vl-matrix-3: #332d3e;
+    --vl-matrix-4: #3f384c;
+    --vl-matrix-5: #534a65;
+    --vl-scrim: rgba(16, 15, 18, 0.66);
+    --vl-topbar-veil: rgba(21, 20, 24, 0.9);
+    --vl-shadow-raise: 0 1px 1px rgba(0, 0, 0, 0.5);
+    --vl-shadow-pop: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 28px rgba(0, 0, 0, 0.55);
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --vl-ground: #151418;
+  --vl-surface: #1d1c20;
+  --vl-nav: #100f12;
+  --vl-sunken: #100f12;
+  --vl-hover: rgba(233, 230, 238, 0.06);
+  --vl-pressed: rgba(233, 230, 238, 0.1);
+  --vl-selected: #1e1b23;
+  --vl-line: #312f34;
+  --vl-line-strong: #504f54;
+  --vl-line-raised: #504f54;
+  --vl-knob: #e9e6ee;
+  --vl-line-control: #817f86;
+  --vl-ink: #e9e6ee;
+  --vl-ink-2: #d0cdd5;
+  --vl-ink-3: #a5a3ab;
+  --vl-ink-disabled: #817f86;
+  --vl-accent-ink: #ded2f6;
+  --vl-accent-fill: #d6c9f0;
+  --vl-accent-fill-hover: #e3d7fc;
+  --vl-on-accent: #100f12;
+  --vl-on-mark: #100f12;
+  --vl-accent-soft: #24202c;
+  --vl-accent-soft-ink: #ded2f6;
+  --vl-accent-edge: #a094b9;
+  --vl-focus: #a094b9;
+  --vl-danger-fill: #a94e54;
+  --vl-on-danger: #ffffff;
+  --vl-ok-ink: #a7e1ba;
+  --vl-ok-bg: #122017;
+  --vl-ok-dot: #6cac83;
+  --vl-warn-ink: #f4c98e;
+  --vl-warn-bg: #251a0c;
+  --vl-warn-dot: #c09250;
+  --vl-fail-ink: #ffbebe;
+  --vl-fail-bg: #2b1516;
+  --vl-fail-dot: #dc7b7f;
+  --vl-info-ink: #b4d4fd;
+  --vl-info-bg: #151d27;
+  --vl-info-dot: #7c9eca;
+  --vl-neutral-ink: #e9e6ee;
+  --vl-neutral-bg: #232226;
+  --vl-neutral-dot: #817f86;
+  --vl-inverse: #e9e6ee;
+  --vl-on-inverse: #100f12;
+  --vl-inverse-hover: rgba(16, 15, 18, 0.12);
+  --vl-diff-add-bg: #122017;
+  --vl-diff-del-bg: #2b1516;
+  --vl-diff-add-mark: #6cac83;
+  --vl-diff-del-mark: #dc7b7f;
+  --vl-matrix-1: #24202c;
+  --vl-matrix-2: #2b2634;
+  --vl-matrix-3: #332d3e;
+  --vl-matrix-4: #3f384c;
+  --vl-matrix-5: #534a65;
+  --vl-scrim: rgba(16, 15, 18, 0.66);
+  --vl-topbar-veil: rgba(21, 20, 24, 0.9);
+  --vl-shadow-raise: 0 1px 1px rgba(0, 0, 0, 0.5);
+  --vl-shadow-pop: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 28px rgba(0, 0, 0, 0.55);
+}
+
+/* Touch devices and any coarse pointer get touch-sized controls and a step larger body text. */
+@media (pointer: coarse) {
+  :root {
+    --vl-control-h: 44px;
+    --vl-control-h-sm: 36px;
+    --vl-table-row: 44px;
+    --vl-tree-row: 44px;
+    --vl-nav-item: 44px;
+    --vl-tab-h: 44px;
+    --vl-text-base: 16px;
+    --vl-switch-w: 46px;
+    --vl-switch-h: 28px;
+    --vl-switch-knob: 22px;
+    --vl-choice: 20px;
+    --vl-slider-thumb: 22px;
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "id": "/",
+  "name": "ELIV — Execution Layer & Interactive View",
+  "short_name": "ELIV",
+  "description": "Execution Layer & Interactive View for local coding CLI harnesses",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#100f12",
+  "theme_color": "#100f12",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

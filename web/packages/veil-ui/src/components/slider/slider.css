@@ -1,0 +1,187 @@
+/* A slider: a thin square track, the accent's mark filling it to a solid accent thumb in a white ring, which carries
+   the 3:1 by itself even at zero; the value in tabular figures at its end, so a reader never has to guess where the
+   thumb stands. The empty track is the hairline, the pair the law holds against the mark. */
+.vl-slider {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-3);
+  min-width: 0;
+}
+
+.vl-slider[data-disabled] {
+  color: var(--vl-ink-disabled);
+}
+
+.vl-slider-input {
+  flex: 1;
+  min-width: 0;
+  height: var(--vl-control-h-sm);
+  margin: 0;
+  background: none;
+  appearance: none;
+  cursor: pointer;
+}
+
+.vl-slider-input::-webkit-slider-runnable-track {
+  height: var(--vl-progress-h);
+  border-radius: var(--vl-radius-xs);
+  background: linear-gradient(
+    to right,
+    var(--vl-accent-edge) var(--vl-slider-filled),
+    var(--vl-line) var(--vl-slider-filled)
+  );
+}
+
+.vl-slider-input::-moz-range-track {
+  height: var(--vl-progress-h);
+  border-radius: var(--vl-radius-xs);
+  background: var(--vl-line);
+}
+
+.vl-slider-input::-moz-range-progress {
+  height: var(--vl-progress-h);
+  background: var(--vl-accent-edge);
+}
+
+.vl-slider-input::-webkit-slider-thumb {
+  width: var(--vl-slider-thumb);
+  height: var(--vl-slider-thumb);
+  margin-top: calc((var(--vl-progress-h) - var(--vl-slider-thumb)) / 2);
+  border: var(--vl-focus-width) solid var(--vl-surface);
+  border-radius: var(--vl-radius-xs);
+  background: var(--vl-accent-edge);
+  box-shadow: var(--vl-shadow-raise);
+  appearance: none;
+}
+
+.vl-slider-input::-moz-range-thumb {
+  width: var(--vl-slider-thumb);
+  height: var(--vl-slider-thumb);
+  border: var(--vl-focus-width) solid var(--vl-surface);
+  border-radius: var(--vl-radius-xs);
+  background: var(--vl-accent-edge);
+  box-shadow: var(--vl-shadow-raise);
+}
+
+.vl-slider-input:hover:not(:disabled)::-webkit-slider-thumb {
+  background: var(--vl-accent-fill);
+}
+
+.vl-slider-input:hover:not(:disabled)::-moz-range-thumb {
+  background: var(--vl-accent-fill);
+}
+
+/* Disabled, the thumb and the fill take the disabled ink, as every disabled control does. */
+.vl-slider-input:disabled::-webkit-slider-thumb {
+  background: var(--vl-ink-disabled);
+}
+
+.vl-slider-input:disabled::-moz-range-thumb {
+  background: var(--vl-ink-disabled);
+}
+
+.vl-slider-input:disabled::-webkit-slider-runnable-track {
+  background: linear-gradient(
+    to right,
+    var(--vl-ink-disabled) var(--vl-slider-filled),
+    var(--vl-line) var(--vl-slider-filled)
+  );
+}
+
+.vl-slider-input:disabled::-moz-range-progress {
+  background: var(--vl-ink-disabled);
+}
+
+.vl-slider-input:focus-visible {
+  outline: none;
+}
+
+.vl-slider-input:focus-visible::-webkit-slider-thumb {
+  outline: var(--vl-focus-width) solid var(--vl-focus);
+  outline-offset: var(--vl-focus-offset);
+}
+
+.vl-slider-input:focus-visible::-moz-range-thumb {
+  outline: var(--vl-focus-width) solid var(--vl-focus);
+  outline-offset: var(--vl-focus-offset);
+}
+
+.vl-slider-input:disabled {
+  cursor: not-allowed;
+}
+
+.vl-slider-value {
+  min-width: var(--vl-fit-min);
+  color: var(--vl-ink);
+  font: var(--vl-type-body);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* Forced colours drop the track's fill and the thumb's; the system's colours draw them there: a track edged in the text
+   colour and filled in the highlight up to a thumb of the highlight's text ringed by the highlight. Disabled, all of it
+   takes the system's muted colour. */
+@media (forced-colors: active) {
+  .vl-slider-input {
+    forced-color-adjust: none;
+  }
+
+  .vl-slider-input::-webkit-slider-runnable-track {
+    background: linear-gradient(to right, Highlight var(--vl-slider-filled), Canvas var(--vl-slider-filled));
+    box-shadow: inset 0 0 0 var(--vl-line-width) CanvasText;
+  }
+
+  .vl-slider-input::-moz-range-track {
+    background: Canvas;
+    box-shadow: inset 0 0 0 var(--vl-line-width) CanvasText;
+  }
+
+  .vl-slider-input::-moz-range-progress {
+    background: Highlight;
+  }
+
+  .vl-slider-input::-webkit-slider-thumb,
+  .vl-slider-input:hover:not(:disabled)::-webkit-slider-thumb {
+    border-color: Highlight;
+    background: HighlightText;
+    box-shadow: none;
+  }
+
+  .vl-slider-input::-moz-range-thumb,
+  .vl-slider-input:hover:not(:disabled)::-moz-range-thumb {
+    border-color: Highlight;
+    background: HighlightText;
+    box-shadow: none;
+  }
+
+  .vl-slider-input:disabled::-webkit-slider-runnable-track {
+    background: linear-gradient(to right, GrayText var(--vl-slider-filled), Canvas var(--vl-slider-filled));
+    box-shadow: inset 0 0 0 var(--vl-line-width) GrayText;
+  }
+
+  .vl-slider-input:disabled::-moz-range-track {
+    box-shadow: inset 0 0 0 var(--vl-line-width) GrayText;
+  }
+
+  .vl-slider-input:disabled::-moz-range-progress {
+    background: GrayText;
+  }
+
+  .vl-slider-input:disabled::-webkit-slider-thumb {
+    border-color: GrayText;
+    background: Canvas;
+  }
+
+  .vl-slider-input:disabled::-moz-range-thumb {
+    border-color: GrayText;
+    background: Canvas;
+  }
+
+  .vl-slider-input:focus-visible::-webkit-slider-thumb {
+    outline-color: CanvasText;
+  }
+
+  .vl-slider-input:focus-visible::-moz-range-thumb {
+    outline-color: CanvasText;
+  }
+}

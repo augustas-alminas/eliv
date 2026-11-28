@@ -1,0 +1,119 @@
+/* A switch, for a setting that applies at once: a solid square track and a plain knob with a hairline drop, which says
+   it moves. Off, the track is the control grey, which carries the 3:1 a control needs by itself, so nothing is outlined;
+   on, it takes the accent fill and the knob the accent's ink. Disabled, the knob is fainter than any enabled one. */
+.vl-switch {
+  position: relative;
+  flex: none;
+  width: var(--vl-switch-w);
+  height: var(--vl-switch-h);
+  border-radius: var(--vl-radius-sm);
+  background: var(--vl-line-control);
+  appearance: none;
+  cursor: pointer;
+}
+
+.vl-switch::after {
+  position: absolute;
+  top: var(--vl-switch-inset);
+  left: var(--vl-switch-inset);
+  width: var(--vl-switch-knob);
+  height: var(--vl-switch-knob);
+  border-radius: var(--vl-radius-xs);
+  background: var(--vl-knob);
+  box-shadow: var(--vl-shadow-raise);
+  content: '';
+}
+
+/* Hover lays the system's hover wash over the control grey, so the knob keeps its 3:1 on the track in both themes. */
+.vl-switch:hover:not(:disabled) {
+  background: linear-gradient(var(--vl-hover), var(--vl-hover)), var(--vl-line-control);
+}
+
+.vl-switch:checked {
+  background: var(--vl-accent-fill);
+}
+
+.vl-switch:checked:hover:not(:disabled) {
+  background: var(--vl-accent-fill-hover);
+}
+
+.vl-switch:checked::after {
+  background: var(--vl-on-accent);
+  box-shadow: var(--vl-shadow-raise);
+  translate: calc(var(--vl-switch-w) - var(--vl-switch-knob) - 2 * var(--vl-switch-inset)) 0;
+}
+
+.vl-switch:disabled {
+  background: var(--vl-line);
+  cursor: not-allowed;
+}
+
+.vl-switch:disabled::after {
+  background: var(--vl-ink-disabled);
+}
+
+.vl-switch:checked:disabled {
+  background: var(--vl-line-strong);
+}
+
+.vl-switch:checked:disabled::after {
+  background: var(--vl-surface);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vl-switch {
+    transition: background-color var(--vl-duration-2) var(--vl-ease);
+  }
+
+  .vl-switch::after {
+    transition: translate var(--vl-duration-2) var(--vl-ease);
+  }
+}
+
+/* Forced colours drop the track's fill and the knob's; the system's colours draw them there, the track edged so the
+   knob keeps its travel, and on in the highlight. The hover wash goes with them. */
+@media (forced-colors: active) {
+  .vl-switch,
+  .vl-switch:hover:not(:disabled) {
+    forced-color-adjust: none;
+    background: Canvas;
+    box-shadow: inset 0 0 0 var(--vl-line-width) ButtonText;
+  }
+
+  .vl-switch::after {
+    background: ButtonText;
+    box-shadow: none;
+  }
+
+  .vl-switch:checked,
+  .vl-switch:checked:hover:not(:disabled) {
+    background: Highlight;
+    box-shadow: inset 0 0 0 var(--vl-line-width) Highlight;
+  }
+
+  .vl-switch:checked::after {
+    background: HighlightText;
+    box-shadow: none;
+  }
+
+  .vl-switch:disabled {
+    box-shadow: inset 0 0 0 var(--vl-line-width) GrayText;
+  }
+
+  .vl-switch:disabled::after {
+    background: GrayText;
+  }
+
+  .vl-switch:checked:disabled {
+    background: GrayText;
+    box-shadow: inset 0 0 0 var(--vl-line-width) GrayText;
+  }
+
+  .vl-switch:checked:disabled::after {
+    background: Canvas;
+  }
+
+  .vl-switch:focus-visible {
+    outline-color: CanvasText;
+  }
+}

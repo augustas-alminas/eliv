@@ -1,0 +1,28 @@
+/* The head of one record in a detail pane: title and meta, its acts at the end. */
+.vl-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--vl-space-3) var(--vl-space-5);
+}
+
+.vl-detail-head-main {
+  flex: 1 1 var(--vl-wrap-main);
+  min-width: 0;
+}
+
+.vl-detail-title {
+  font: var(--vl-type-title-2);
+}
+
+.vl-detail-meta {
+  margin-top: var(--vl-space-half);
+  color: var(--vl-ink-3);
+  font: var(--vl-type-body-sm);
+}
+
+.vl-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vl-space-2);
+}

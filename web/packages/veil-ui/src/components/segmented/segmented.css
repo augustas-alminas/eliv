@@ -1,0 +1,69 @@
+/* A segmented choice: a few exclusive views or modes, the chosen one raised on the sunken track. */
+.vl-segmented {
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  gap: var(--vl-space-half);
+  padding: var(--vl-space-half);
+  border: var(--vl-line-width) solid var(--vl-line);
+  border-radius: var(--vl-radius);
+  background: var(--vl-sunken);
+}
+
+.vl-segment {
+  position: relative;
+  display: inline-flex;
+  cursor: pointer;
+}
+
+.vl-segment-input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.vl-segment-face {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  height: calc(var(--vl-control-h) - 2 * (var(--vl-space-half) + var(--vl-line-width)));
+  padding: 0 var(--vl-space-3);
+  border-radius: var(--vl-radius-sm);
+  color: var(--vl-ink-2);
+  font: var(--vl-type-label-sm);
+  white-space: nowrap;
+}
+
+.vl-segment:hover .vl-segment-face {
+  color: var(--vl-ink);
+}
+
+.vl-segment-input:checked + .vl-segment-face {
+  background: var(--vl-surface);
+  color: var(--vl-ink);
+  box-shadow:
+    inset 0 0 0 var(--vl-line-width) var(--vl-line-strong),
+    var(--vl-shadow-raise);
+}
+
+.vl-segment-input:focus-visible + .vl-segment-face {
+  outline: var(--vl-focus-width) solid var(--vl-focus);
+  outline-offset: 0;
+}
+
+/* Forced colours drop the chosen face's raised ground and edge; the system's highlight fills it there, with no ring or
+   shadow left over from the raised face. */
+@media (forced-colors: active) {
+  .vl-segment-input:checked + .vl-segment-face {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    box-shadow: none;
+  }
+
+  .vl-segment-input:focus-visible + .vl-segment-face {
+    outline-color: CanvasText;
+  }
+}

@@ -1,0 +1,288 @@
+/* Projects tab: the project list page and a project's settings. */
+
+.eliv-proj-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  justify-self: start;
+  padding: var(--vl-space-1) var(--vl-space-2);
+  border: 0;
+  border-radius: var(--vl-radius);
+  background: transparent;
+  color: var(--vl-ink-2);
+  font: var(--vl-type-label-sm);
+  cursor: pointer;
+}
+
+.eliv-proj-back:hover {
+  background: var(--vl-hover);
+  color: var(--vl-ink);
+}
+
+.eliv-proj-search {
+  padding: var(--vl-space-3) var(--vl-space-5);
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+  background: var(--vl-sunken);
+}
+
+.eliv-set-panel[data-tab='projects'] .eliv-set-card-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vl-space-2);
+}
+
+.eliv-proj-head {
+  flex-wrap: nowrap;
+}
+
+.eliv-proj-head-act {
+  flex-shrink: 0;
+}
+
+.eliv-proj-name-field {
+  width: 220px;
+}
+
+.eliv-proj-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.eliv-proj-list-row {
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+}
+
+.eliv-proj-list-row:last-child {
+  border-bottom: 0;
+}
+
+.eliv-proj-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vl-space-4);
+  width: 100%;
+  padding: var(--vl-space-3) var(--vl-space-5);
+  border: 0;
+  background: transparent;
+  color: var(--vl-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.eliv-proj-item:hover {
+  background: var(--vl-hover);
+}
+
+.eliv-proj-item-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: var(--vl-space-half);
+}
+
+.eliv-proj-item-top {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  min-width: 0;
+}
+
+.eliv-proj-item-name {
+  font: var(--vl-type-label);
+  color: var(--vl-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eliv-proj-item-end {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  flex-shrink: 0;
+}
+
+.eliv-proj-item-chev {
+  display: inline-flex;
+  color: var(--vl-ink-3);
+}
+
+.eliv-proj-item:hover .eliv-proj-item-chev {
+  color: var(--vl-ink);
+}
+
+/* One line per project however long its folder; the full path is in the tooltip. */
+.eliv-proj-row-path {
+  font: var(--vl-type-mono-sm);
+  color: var(--vl-ink-3);
+}
+
+.eliv-proj-count {
+  font: var(--vl-type-meta);
+  color: var(--vl-ink-3);
+  white-space: nowrap;
+}
+
+.eliv-proj-path {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  min-width: 0;
+  margin: 0;
+}
+
+.eliv-proj-path-text {
+  font: var(--vl-type-mono-sm);
+  color: var(--vl-ink-3);
+}
+
+.eliv-proj-locked {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  font: var(--vl-type-body-sm);
+  color: var(--vl-ink-2);
+}
+
+.eliv-proj-locked .vl-icon {
+  color: var(--vl-ink-3);
+}
+
+.eliv-proj-bases {
+  display: grid;
+  gap: var(--vl-space-2);
+  padding-bottom: var(--vl-space-3);
+}
+
+.eliv-proj-base-list {
+  display: grid;
+  gap: var(--vl-space-half);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.eliv-proj-base {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vl-space-2);
+  min-height: var(--vl-space-8);
+  padding: 0 var(--vl-space-1) 0 var(--vl-space-3);
+  border-radius: var(--vl-radius-sm);
+  background: var(--vl-sunken);
+}
+
+.eliv-proj-base-ref {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--vl-type-mono-sm);
+  color: var(--vl-ink);
+}
+
+.eliv-proj-base-acts {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.eliv-proj-actions {
+  display: grid;
+  gap: var(--vl-space-3);
+}
+
+.eliv-proj-action-list {
+  display: grid;
+  gap: var(--vl-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.eliv-proj-action {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--vl-space-2);
+  padding: var(--vl-space-2) var(--vl-space-2) var(--vl-space-2) var(--vl-space-3);
+  border-radius: var(--vl-radius-sm);
+  background: var(--vl-sunken);
+}
+
+.eliv-proj-action-info {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.eliv-proj-action-top {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  min-width: 0;
+}
+
+.eliv-proj-action-label {
+  font: var(--vl-type-label-sm);
+  color: var(--vl-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eliv-proj-action-mode {
+  flex-shrink: 0;
+  padding: 0 var(--vl-space-1);
+  border-radius: var(--vl-radius-xs);
+  background: var(--vl-info-bg);
+  color: var(--vl-info-ink);
+  font: var(--vl-type-mono-sm);
+}
+
+.eliv-proj-action-mode[data-mode='background'] {
+  background: var(--vl-ok-bg);
+  color: var(--vl-ok-ink);
+}
+
+.eliv-proj-action-cmd {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--vl-type-mono-sm);
+  color: var(--vl-ink-2);
+}
+
+.eliv-proj-action-cwd {
+  font: var(--vl-type-mono-sm);
+  color: var(--vl-ink-3);
+}
+
+.eliv-proj-action-form {
+  display: grid;
+  gap: var(--vl-space-2);
+}
+
+.eliv-proj-action-row {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+}
+
+.eliv-proj-action-grow {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .eliv-proj-back,
+  .eliv-proj-item {
+    transition:
+      background var(--vl-duration-1) var(--vl-ease),
+      color var(--vl-duration-1) var(--vl-ease);
+  }
+}

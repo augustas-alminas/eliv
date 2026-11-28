@@ -1,0 +1,25 @@
+/* A field: its label above, its hint and its error below, all wired to the control by id. */
+.vl-field {
+  display: grid;
+  align-content: start;
+  gap: var(--vl-space-1);
+  min-width: 0;
+}
+
+.vl-field-label {
+  color: var(--vl-ink);
+  font: var(--vl-type-label-sm);
+}
+
+.vl-field-hint {
+  color: var(--vl-ink-3);
+  font: var(--vl-type-body-sm);
+}
+
+.vl-field-error {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  color: var(--vl-fail-ink);
+  font: var(--vl-type-label-sm);
+}

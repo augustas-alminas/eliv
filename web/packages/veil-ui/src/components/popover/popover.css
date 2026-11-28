@@ -1,0 +1,58 @@
+/* A popover: an anchored card for content that is not a list of acts (a filter panel, a record's details), on the
+   floating square surface. A click outside or Escape closes it. */
+.vl-popover-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vl-popover {
+  position: fixed;
+  inset: var(--vl-float-top, 0) auto auto var(--vl-float-left, 0);
+  width: min(var(--vl-popover-w), calc(100vw - 2 * var(--vl-float-margin)));
+  max-height: calc(100dvh - 2 * var(--vl-float-margin));
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border: var(--vl-line-width) solid var(--vl-line);
+  border-radius: var(--vl-radius);
+  background: var(--vl-surface);
+  color: var(--vl-ink);
+  font: var(--vl-type-body);
+  box-shadow: var(--vl-shadow-pop);
+}
+
+/* Shown a frame before it is placed: held invisible until it stands beside its trigger. */
+.vl-popover:popover-open:not([data-side]) {
+  visibility: hidden;
+}
+
+/* The card takes focus only when it holds no control; a ring around the whole card says nothing. */
+.vl-popover:focus {
+  outline: none;
+}
+
+.vl-popover-title {
+  padding: var(--vl-space-4) var(--vl-space-4) 0;
+  font: var(--vl-type-title-3);
+}
+
+.vl-popover-body {
+  display: grid;
+  gap: var(--vl-space-3);
+  padding: var(--vl-space-4);
+}
+
+.vl-popover-title + .vl-popover-body {
+  padding-top: var(--vl-space-3);
+}
+
+.vl-popover-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--vl-space-2);
+  padding: var(--vl-space-3) var(--vl-space-4);
+  border-top: var(--vl-line-width) solid var(--vl-line);
+}

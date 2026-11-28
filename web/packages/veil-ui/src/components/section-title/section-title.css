@@ -1,0 +1,12 @@
+/* A section inside a page: above a group's heading, below the page title. */
+.vl-section-title {
+  margin-top: var(--vl-space-8);
+  font: var(--vl-type-title-2);
+}
+
+.vl-section-desc {
+  max-width: var(--vl-measure);
+  margin-top: var(--vl-space-1);
+  color: var(--vl-ink-2);
+  font: var(--vl-type-body);
+}

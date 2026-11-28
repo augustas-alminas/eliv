@@ -1,0 +1,15 @@
+/* A sub-row's cell: its name strong, its facts quiet. */
+.vl-sub-cell {
+  min-width: 0;
+}
+
+.vl-sub-cell[data-kind='title'] {
+  font-weight: var(--vl-weight-ui);
+}
+
+.vl-sub-cell[data-kind='meta'] {
+  color: var(--vl-ink-3);
+  font: var(--vl-type-body-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

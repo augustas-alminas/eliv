@@ -1,0 +1,51 @@
+/* A tooltip: a few words beside their trigger on the inverse surface, in the top layer, never in the pointer's way. */
+.vl-tooltip-anchor {
+  display: contents;
+}
+
+/* The popover's own rule hides it while closed; a display set here would show it, so only the open state sets one. */
+.vl-tooltip {
+  position: fixed;
+  inset: var(--vl-float-top, 0) auto auto var(--vl-float-left, 0);
+  max-width: min(var(--vl-tooltip-max), calc(100vw - 2 * var(--vl-float-margin)));
+  margin: 0;
+  padding: var(--vl-space-1) var(--vl-space-2);
+  overflow: visible;
+  border: 0;
+  border-radius: var(--vl-radius-sm);
+  background: var(--vl-inverse);
+  color: var(--vl-on-inverse);
+  font: var(--vl-type-meta);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.vl-tooltip:popover-open {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+}
+
+.vl-tooltip[data-mono] {
+  font: var(--vl-type-mono-sm);
+}
+
+/* Forced colours drop the inverse surface, which leaves the words loose over the page; the system's text colour edges
+   them there. */
+@media (forced-colors: active) {
+  .vl-tooltip {
+    border: var(--vl-line-width) solid CanvasText;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vl-tooltip:popover-open {
+    transition: opacity var(--vl-duration-1) var(--vl-ease);
+  }
+
+  @starting-style {
+    .vl-tooltip:popover-open {
+      opacity: 0;
+    }
+  }
+}

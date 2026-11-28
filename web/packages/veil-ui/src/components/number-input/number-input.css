@@ -1,0 +1,115 @@
+/* A number: one framed control, the figure in tabular sans with its unit, square steps at either end divided from it
+   by hairlines. The browser's own spinners are hidden; these are larger and keyboard-reachable. */
+.vl-number {
+  display: inline-flex;
+  align-items: stretch;
+  width: fit-content;
+  max-width: 100%;
+  height: var(--vl-control-h);
+  border: var(--vl-line-width) solid var(--vl-field-edge);
+  border-bottom-color: var(--vl-field-foot);
+  border-radius: var(--vl-radius);
+  background: var(--vl-surface);
+}
+
+/* The figure's focus shows on the frame, as a field's does: the accent foot, 2px. A step button keeps its own inset
+   ring instead, so focus never shows twice. */
+@media (hover: hover) {
+  .vl-number:hover:not([data-disabled], [data-invalid]) {
+    border-color: var(--vl-line-control);
+  }
+}
+
+.vl-number:has(.vl-number-input:focus) {
+  border-bottom-color: var(--vl-accent-edge);
+  outline: var(--vl-focus-width) solid transparent;
+  outline-offset: calc(-1 * var(--vl-focus-width));
+  box-shadow: var(--vl-ring-field);
+}
+
+.vl-number[data-invalid]:has(.vl-number-input:focus) {
+  border-color: var(--vl-fail-dot);
+  border-bottom-color: var(--vl-accent-edge);
+  box-shadow: var(--vl-ring-field);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vl-number {
+    transition:
+      border-color var(--vl-duration-1) var(--vl-ease),
+      box-shadow var(--vl-duration-1) var(--vl-ease);
+  }
+}
+
+.vl-number[data-invalid] {
+  border-color: var(--vl-fail-dot);
+}
+
+.vl-number[data-disabled] {
+  border-color: var(--vl-line);
+  background: transparent;
+  color: var(--vl-ink-disabled);
+}
+
+.vl-number-input {
+  width: var(--vl-fit-min);
+  min-width: 0;
+  padding: 0 var(--vl-space-2);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: var(--vl-type-body);
+  font-size: var(--vl-text-base);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  appearance: textfield;
+  outline: none;
+}
+
+.vl-number-input::-webkit-inner-spin-button,
+.vl-number-input::-webkit-outer-spin-button {
+  margin: 0;
+  appearance: none;
+}
+
+.vl-number-unit {
+  display: flex;
+  align-items: center;
+  padding-right: var(--vl-space-2);
+  color: var(--vl-ink-3);
+  font: var(--vl-type-body-sm);
+}
+
+.vl-number-step {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--vl-control-h);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--vl-ink-2);
+  cursor: pointer;
+}
+
+.vl-number-step:first-child {
+  border-right: var(--vl-line-width) solid var(--vl-line);
+}
+
+.vl-number-step:last-child {
+  border-left: var(--vl-line-width) solid var(--vl-line);
+}
+
+.vl-number-step:hover:not(:disabled) {
+  background: var(--vl-hover);
+  color: var(--vl-ink);
+}
+
+.vl-number-step:disabled {
+  color: var(--vl-ink-disabled);
+  cursor: not-allowed;
+}
+
+.vl-number-step:focus-visible {
+  outline-offset: calc(-1 * var(--vl-focus-width));
+}

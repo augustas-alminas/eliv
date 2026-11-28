@@ -1,0 +1,165 @@
+/* A theme-consistent custom select over the native Popover API: zero native OS dropdown mismatch in dark mode. */
+.vl-select {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+/* A fitted select keeps its content width rather than expanding across a row. */
+.vl-select[data-fit] {
+  flex: none;
+  width: auto;
+}
+
+.vl-select-control {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vl-space-2);
+  width: 100%;
+  min-width: 0;
+  height: var(--vl-control-h);
+  padding: 0 var(--vl-space-2) 0 var(--vl-space-3);
+  border: var(--vl-line-width) solid var(--vl-field-edge);
+  border-bottom-color: var(--vl-field-foot);
+  border-radius: var(--vl-radius);
+  background: var(--vl-surface);
+  color: var(--vl-ink);
+  font: var(--vl-type-body);
+  font-size: var(--vl-text-base);
+  text-align: left;
+  cursor: pointer;
+}
+
+.vl-select[data-quiet] .vl-select-control {
+  height: var(--vl-control-h-sm);
+  padding: 0 var(--vl-space-1);
+  border-color: transparent;
+  background: transparent;
+  font: var(--vl-type-mono-sm);
+}
+
+.vl-select[data-quiet] .vl-select-control:hover:not(:disabled),
+.vl-select[data-quiet] .vl-select-control[aria-expanded='true'] {
+  background: var(--vl-hover);
+  border-color: transparent;
+}
+
+.vl-select-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vl-select-control[aria-invalid='true'] {
+  border-color: var(--vl-fail-dot);
+}
+
+.vl-select-control:disabled {
+  border-color: var(--vl-line);
+  background: transparent;
+  color: var(--vl-ink-disabled);
+  cursor: not-allowed;
+}
+
+.vl-select-glyph {
+  display: inline-flex;
+  color: var(--vl-ink-3);
+  flex-shrink: 0;
+}
+
+.vl-select-list {
+  position: fixed;
+  inset: var(--vl-select-top, auto) auto auto var(--vl-select-left, auto);
+  min-width: max(var(--vl-select-min-w, var(--vl-menu-min)), var(--vl-menu-min));
+  max-width: min(var(--vl-popover-w), calc(100vw - 2 * var(--vl-float-margin)));
+  max-height: calc(100dvh - 2 * var(--vl-float-margin));
+  overflow-y: auto;
+  margin: 0;
+  padding: var(--vl-space-1);
+  border: var(--vl-line-width) solid var(--vl-line);
+  border-radius: var(--vl-radius);
+  background: var(--vl-surface);
+  color: var(--vl-ink);
+  box-shadow: var(--vl-shadow-pop);
+}
+
+.vl-select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vl-space-2);
+  width: 100%;
+  min-height: var(--vl-control-h);
+  padding: 0 var(--vl-space-2);
+  border: 0;
+  border-radius: var(--vl-radius-sm);
+  background: transparent;
+  color: var(--vl-ink-2);
+  font: var(--vl-type-body-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.vl-select-option:hover,
+.vl-select-option:focus-visible {
+  background: var(--vl-hover);
+  color: var(--vl-ink);
+  outline: none;
+}
+
+.vl-select-option[data-selected] {
+  background: var(--vl-selected);
+  color: var(--vl-ink);
+}
+
+.vl-select-option:disabled {
+  color: var(--vl-ink-disabled);
+  cursor: not-allowed;
+}
+
+.vl-select-option-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vl-select-check {
+  display: inline-flex;
+  color: var(--vl-accent-ink);
+  flex-shrink: 0;
+}
+
+@media (hover: hover) {
+  .vl-select-control:hover:not(:disabled, :focus, [aria-invalid='true']) {
+    border-color: var(--vl-line-control);
+  }
+}
+
+.vl-select-control:focus-visible {
+  border-bottom-color: var(--vl-accent-edge);
+  outline: var(--vl-focus-width) solid transparent;
+  outline-offset: calc(-1 * var(--vl-focus-width));
+  box-shadow: var(--vl-ring-field);
+}
+
+.vl-select-control[aria-invalid='true']:focus-visible {
+  border-color: var(--vl-fail-dot);
+  border-bottom-color: var(--vl-accent-edge);
+  box-shadow: var(--vl-ring-field);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vl-select-control {
+    transition:
+      border-color var(--vl-duration-1) var(--vl-ease),
+      box-shadow var(--vl-duration-1) var(--vl-ease),
+      background var(--vl-duration-1) var(--vl-ease);
+  }
+}

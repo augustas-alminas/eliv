@@ -1,0 +1,20 @@
+/* A key cap: a hint for a keyboard, never the only way to act. */
+.vl-kbd-set {
+  display: inline-flex;
+  gap: var(--vl-space-half);
+}
+
+.vl-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--vl-tag-h);
+  height: var(--vl-tag-h);
+  padding: 0 var(--vl-space-1);
+  border: var(--vl-line-width) solid var(--vl-line-strong);
+  border-bottom-width: var(--vl-kbd-rule);
+  border-radius: var(--vl-radius-sm);
+  background: var(--vl-surface);
+  color: var(--vl-ink-2);
+  font: var(--vl-type-mono-sm);
+}

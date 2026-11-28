@@ -1,0 +1,82 @@
+/* A notice on its tone's soft ground: the ground and the icon carry the tone, the words stay in ink. No frame and no
+   bar down its edge, the old alert's shape; the tinted ground is the region. The law holds every ink on every tone's
+   ground, and the icon at 3:1 on it. */
+.vl-notice {
+  --vl-notice-tone: var(--vl-info-dot);
+  --vl-notice-ground: var(--vl-info-bg);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--vl-space-1) var(--vl-space-3);
+  padding: var(--vl-space-3) var(--vl-space-4);
+  background: var(--vl-notice-ground);
+  color: var(--vl-ink-2);
+  font: var(--vl-type-body);
+}
+
+.vl-notice > .vl-icon {
+  margin-top: var(--vl-space-half);
+  color: var(--vl-notice-tone);
+}
+
+.vl-notice[data-tone='ok'] {
+  --vl-notice-tone: var(--vl-ok-dot);
+  --vl-notice-ground: var(--vl-ok-bg);
+}
+
+.vl-notice[data-tone='warn'] {
+  --vl-notice-tone: var(--vl-warn-dot);
+  --vl-notice-ground: var(--vl-warn-bg);
+}
+
+.vl-notice[data-tone='fail'] {
+  --vl-notice-tone: var(--vl-fail-dot);
+  --vl-notice-ground: var(--vl-fail-bg);
+}
+
+.vl-notice-content {
+  min-width: 0;
+}
+
+.vl-notice-title {
+  color: var(--vl-ink);
+  font-weight: var(--vl-weight-ui);
+}
+
+.vl-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vl-space-2);
+  margin-top: var(--vl-space-2);
+}
+
+.vl-notice-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--vl-control-h-sm);
+  height: var(--vl-control-h-sm);
+  margin: calc(-1 * var(--vl-space-1)) calc(-1 * var(--vl-space-2)) 0 0;
+  border: 0;
+  border-radius: var(--vl-radius-sm);
+  background: transparent;
+  color: var(--vl-ink-3);
+  cursor: pointer;
+}
+
+.vl-notice-dismiss:hover {
+  background: var(--vl-hover);
+  color: var(--vl-ink);
+}
+
+/* Forced colours drop the tinted ground that is the notice's region, so the system's text colour edges it there. They
+   draw every button with an edge; a quiet one, with none at rest, would read as loose words there. */
+@media (forced-colors: active) {
+  .vl-notice {
+    border: var(--vl-line-width) solid CanvasText;
+  }
+
+  .vl-notice-dismiss {
+    border: var(--vl-line-width) solid ButtonText;
+  }
+}

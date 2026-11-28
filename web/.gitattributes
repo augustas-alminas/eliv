@@ -1,0 +1,8 @@
+# Normalize detected text to LF in both the repository and working tree, regardless of contributor
+# configuration. Extend with explicit binary patterns as new asset types enter the repository.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.icns binary
+*.woff2 binary

@@ -1,0 +1,61 @@
+/* Toasts: short confirmations at the window's foot, on the inverse surface so they read over any page. */
+.vl-toasts {
+  position: fixed;
+  right: var(--vl-space-4);
+  bottom: var(--vl-space-4);
+  z-index: var(--vl-z-toast);
+  display: grid;
+  justify-items: end;
+  gap: var(--vl-space-2);
+  pointer-events: none;
+}
+
+.vl-toast {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  max-width: min(var(--vl-toast-max), calc(100vw - 2 * var(--vl-space-4)));
+  padding: var(--vl-space-1) var(--vl-space-1) var(--vl-space-1) var(--vl-space-4);
+  border-radius: var(--vl-radius);
+  background: var(--vl-inverse);
+  color: var(--vl-on-inverse);
+  font: var(--vl-type-body);
+  box-shadow: var(--vl-shadow-pop);
+  pointer-events: auto;
+}
+
+.vl-toast-message {
+  padding: var(--vl-space-1) 0;
+}
+
+.vl-toast-act {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--vl-control-h-sm);
+  height: var(--vl-control-h-sm);
+  padding: 0 var(--vl-space-2);
+  border: 0;
+  border-radius: var(--vl-radius-sm);
+  background: transparent;
+  color: var(--vl-on-inverse);
+  font: var(--vl-weight-ui) var(--vl-text-md) / 1 var(--vl-font-ui);
+  cursor: pointer;
+}
+
+.vl-toast-act:hover {
+  background: var(--vl-inverse-hover);
+}
+
+/* Forced colours drop the inverse surface and its shadow, which leaves the words loose over the page; the system's text
+   colour edges the toast there, and its act takes a button's edge. */
+@media (forced-colors: active) {
+  .vl-toast {
+    border: var(--vl-line-width) solid CanvasText;
+  }
+
+  .vl-toast-act {
+    border: var(--vl-line-width) solid ButtonText;
+  }
+}

@@ -1,0 +1,19 @@
+/* A chip: one figure and its name, said once in one place, in a hairline frame rather than a filled one. */
+.vl-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  height: var(--vl-chip-h);
+  padding: 0 var(--vl-space-2);
+  border: var(--vl-line-width) solid var(--vl-line);
+  border-radius: var(--vl-radius-sm);
+  color: var(--vl-ink-3);
+  font: var(--vl-type-body-sm);
+  white-space: nowrap;
+}
+
+.vl-chip-value {
+  color: var(--vl-ink);
+  font-weight: var(--vl-weight-ui);
+  font-variant-numeric: tabular-nums;
+}

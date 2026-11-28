@@ -1,0 +1,12 @@
+/* A log viewer: its toolbar over the log, one block. */
+.vl-log-viewer {
+  display: grid;
+  gap: var(--vl-space-2);
+  min-width: 0;
+}
+
+.vl-log-viewer-count {
+  color: var(--vl-ink-3);
+  font: var(--vl-type-body-sm);
+  font-variant-numeric: tabular-nums;
+}

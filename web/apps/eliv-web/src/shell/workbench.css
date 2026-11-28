@@ -1,0 +1,140 @@
+.eliv-shell {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--vl-ground);
+  color: var(--vl-ink);
+}
+
+.eliv-wb {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+  background: var(--vl-ground);
+  color: var(--vl-ink);
+}
+
+/* Explicit column pins guarantee promoting any side slot to an overlay sheet never shifts .eliv-wb-center. */
+.eliv-wb-rail {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.eliv-wb-handle-rail {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.eliv-wb-center {
+  grid-column: 3;
+  grid-row: 1;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.eliv-wb-handle-preview {
+  grid-column: 4;
+  grid-row: 1;
+}
+
+.eliv-wb-preview {
+  grid-column: 5;
+  grid-row: 1;
+}
+
+.eliv-wb-handle-session {
+  grid-column: 6;
+  grid-row: 1;
+}
+
+.eliv-wb-session {
+  grid-column: 7;
+  grid-row: 1;
+}
+
+.eliv-wb-slot {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  opacity: 1;
+}
+
+.eliv-wb-slot[data-closed] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.eliv-wb-slot[data-sheet] {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: var(--vl-z-drawer);
+  width: min(var(--eliv-sheet-w, 320px), 100%);
+  max-width: 100%;
+  box-shadow: var(--vl-shadow-pop);
+}
+
+.eliv-wb-slot[data-sheet='left'] {
+  left: 0;
+}
+
+.eliv-wb-slot[data-sheet='right'] {
+  right: 0;
+}
+
+.eliv-wb-scrim {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  position: absolute;
+  inset: 0;
+  z-index: calc(var(--vl-z-drawer) - 1);
+  padding: 0;
+  border: 0;
+  background: color-mix(in srgb, var(--vl-sunken) 62%, transparent);
+  cursor: default;
+}
+
+.eliv-wb-center > :not(.eliv-term) {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+}
+
+.eliv-wb-handle {
+  width: var(--vl-space-1);
+  margin: 0 calc(-1 * var(--vl-space-half));
+  cursor: col-resize;
+  z-index: var(--vl-z-raised);
+  background: transparent;
+}
+
+.eliv-wb-handle[data-hidden] {
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.eliv-wb-handle:hover {
+  background: var(--vl-accent-edge);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .eliv-wb-slot {
+    transition: opacity 180ms var(--vl-ease);
+  }
+
+  .eliv-wb-handle {
+    transition: background var(--vl-duration-1) var(--vl-ease);
+  }
+}

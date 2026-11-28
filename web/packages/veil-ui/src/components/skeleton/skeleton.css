@@ -1,0 +1,33 @@
+/* A skeleton: the shape of what is loading, shimmering only for a reader who did not ask for stillness. */
+.vl-skeleton {
+  display: grid;
+  gap: var(--vl-space-2);
+}
+
+.vl-skeleton-line {
+  display: block;
+  height: var(--vl-skeleton-h);
+  border-radius: var(--vl-radius-sm);
+  background: var(--vl-line);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vl-skeleton-line {
+    background: linear-gradient(90deg, var(--vl-line) 0%, var(--vl-sunken) 50%, var(--vl-line) 100%) 0 0 / 200% 100%;
+    animation: vl-skeleton-shimmer var(--vl-duration-loop) linear infinite;
+  }
+}
+
+@keyframes vl-skeleton-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* Forced colours drop the lines' fill; the system's muted colour draws them there, so loading still reads as lines. */
+@media (forced-colors: active) {
+  .vl-skeleton-line {
+    forced-color-adjust: none;
+    background: GrayText;
+  }
+}

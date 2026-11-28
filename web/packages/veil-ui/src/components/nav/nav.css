@@ -1,0 +1,50 @@
+/* The sidebar of places: the app's mark and name, its places in lists, its own state at the foot. */
+.vl-nav {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  padding: var(--vl-space-3) var(--vl-space-2);
+  overflow-y: auto;
+  background: var(--vl-nav);
+}
+
+.vl-nav-head {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  min-height: var(--vl-topbar-h);
+  margin: calc(-1 * var(--vl-space-3)) calc(-1 * var(--vl-space-2)) 0;
+  padding: 0 var(--vl-space-4);
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+}
+
+.vl-nav-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--vl-space-6);
+  height: var(--vl-space-6);
+  border-radius: var(--vl-radius-sm);
+  background: var(--vl-inverse);
+  color: var(--vl-on-inverse);
+  font: var(--vl-weight-mono-strong) var(--vl-text-xs) / 1 var(--vl-font-mono);
+}
+
+.vl-nav-title {
+  font: var(--vl-type-label);
+}
+
+.vl-nav-sub {
+  color: var(--vl-ink-3);
+  font: var(--vl-type-meta);
+}
+
+.vl-nav-foot {
+  display: grid;
+  gap: var(--vl-space-2);
+  margin-top: auto;
+  padding: var(--vl-space-3) var(--vl-space-2) var(--vl-space-1);
+  border-top: var(--vl-line-width) solid var(--vl-line);
+}

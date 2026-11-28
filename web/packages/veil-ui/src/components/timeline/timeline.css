@@ -1,0 +1,4 @@
+/* A timeline: sessions, commits and events, newest first, joined by a hairline. */
+.vl-timeline {
+  list-style: none;
+}

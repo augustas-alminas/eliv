@@ -1,0 +1,61 @@
+/* A text area: the input's frame, grown for a paragraph, resizable down the page only. Its focus is the input's. */
+.vl-textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: calc(var(--vl-control-h) * 3);
+  padding: var(--vl-space-2) var(--vl-space-3);
+  border: var(--vl-line-width) solid var(--vl-field-edge);
+  border-bottom-color: var(--vl-field-foot);
+  border-radius: var(--vl-radius);
+  background: var(--vl-surface);
+  color: var(--vl-ink);
+  font: var(--vl-type-body);
+  font-size: var(--vl-text-base);
+  resize: vertical;
+}
+
+.vl-textarea::placeholder {
+  color: var(--vl-ink-3);
+}
+
+.vl-textarea[data-mono] {
+  font: var(--vl-type-mono);
+  font-size: var(--vl-text-base);
+}
+
+.vl-textarea[aria-invalid='true'] {
+  border-color: var(--vl-fail-dot);
+}
+
+.vl-textarea:disabled {
+  border-color: var(--vl-line);
+  background: transparent;
+  color: var(--vl-ink-disabled);
+}
+
+@media (hover: hover) {
+  .vl-textarea:hover:not(:disabled, :focus, [aria-invalid='true']) {
+    border-color: var(--vl-line-control);
+  }
+}
+
+.vl-textarea:focus {
+  border-bottom-color: var(--vl-accent-edge);
+  outline: var(--vl-focus-width) solid transparent;
+  outline-offset: calc(-1 * var(--vl-focus-width));
+  box-shadow: var(--vl-ring-field);
+}
+
+.vl-textarea[aria-invalid='true']:focus {
+  border-color: var(--vl-fail-dot);
+  border-bottom-color: var(--vl-accent-edge);
+  box-shadow: var(--vl-ring-field);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vl-textarea {
+    transition:
+      border-color var(--vl-duration-1) var(--vl-ease),
+      box-shadow var(--vl-duration-1) var(--vl-ease);
+  }
+}

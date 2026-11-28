@@ -1,0 +1,46 @@
+.eliv-cw-controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vl-space-3);
+}
+
+.eliv-cw-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  font: var(--vl-type-meta);
+  color: var(--vl-ink-3);
+}
+
+.eliv-cw-lbl {
+  white-space: nowrap;
+}
+
+.eliv-cw-num {
+  width: 56px;
+  height: 28px;
+  padding: 0 var(--vl-space-2);
+  border: var(--vl-line-width) solid var(--vl-line);
+  border-radius: var(--vl-radius-sm);
+  background: var(--vl-ground);
+  color: var(--vl-ink);
+  font: var(--vl-type-mono-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.eliv-cw-num:focus {
+  border-color: var(--vl-accent-edge);
+  outline: none;
+}
+
+.eliv-cw-num:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.eliv-cw-unit {
+  font: var(--vl-type-mono-sm);
+  color: var(--vl-ink-3);
+}

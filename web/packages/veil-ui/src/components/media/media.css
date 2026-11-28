@@ -1,0 +1,13 @@
+/* A media placeholder: where a preview image, diagram or screenshot sits, at its aspect ratio. */
+.vl-media {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-width: var(--vl-media-max, var(--vl-media-w));
+  aspect-ratio: var(--vl-media-ratio);
+  border: var(--vl-line-width) dashed var(--vl-line-strong);
+  background: var(--vl-sunken);
+  color: var(--vl-ink-3);
+  font: var(--vl-type-mono-sm);
+  text-align: center;
+}

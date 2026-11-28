@@ -1,0 +1,5 @@
+/* Steps: a setup flow or a pipeline, numbered, joined by a hairline. */
+.vl-steps {
+  counter-reset: vl-step;
+  list-style: none;
+}

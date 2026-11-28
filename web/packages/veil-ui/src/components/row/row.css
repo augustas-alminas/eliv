@@ -1,0 +1,70 @@
+/* A row: its words at the start, its control at the end, one hairline under it. Narrow, the control wraps under the
+   words. */
+.vl-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vl-space-2) var(--vl-space-6);
+  min-height: var(--vl-row-min);
+  padding: var(--vl-space-3) 0;
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+}
+
+.vl-row-lead {
+  display: flex;
+  flex: none;
+  align-self: flex-start;
+  padding-top: var(--vl-space-half);
+  color: var(--vl-ink-3);
+}
+
+.vl-row-main {
+  flex: 1 1 var(--vl-wrap-main);
+  min-width: 0;
+}
+
+/* A title wraps anywhere rather than push the row sideways: a file name is one unbroken word. */
+.vl-row-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vl-space-1) var(--vl-space-2);
+  min-width: 0;
+  font: var(--vl-type-label);
+  overflow-wrap: anywhere;
+}
+
+.vl-row-desc {
+  margin-top: var(--vl-space-half);
+  color: var(--vl-ink-2);
+  font: var(--vl-type-body-sm);
+}
+
+.vl-row-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vl-space-2);
+}
+
+.vl-row-trail {
+  display: grid;
+  grid-template-columns: var(--vl-row-trail, auto);
+  align-items: center;
+  gap: var(--vl-space-4);
+  color: var(--vl-ink-3);
+  font: var(--vl-type-body-sm);
+}
+
+.vl-row-body {
+  flex-basis: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 559px) {
+  .vl-row-trail {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--vl-space-2) var(--vl-space-4);
+  }
+}

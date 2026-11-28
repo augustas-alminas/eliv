@@ -1,0 +1,16 @@
+/* An icon takes the text's colour and the size its context asks for. */
+.vl-icon {
+  flex: none;
+  width: var(--vl-icon);
+  height: var(--vl-icon);
+}
+
+.vl-icon[data-size='lg'] {
+  width: var(--vl-icon-lg);
+  height: var(--vl-icon-lg);
+}
+
+.vl-icon[data-size='xl'] {
+  width: var(--vl-icon-xl);
+  height: var(--vl-icon-xl);
+}

@@ -1,0 +1,42 @@
+/* Copy: a quiet button that says what it did, out loud for a screen reader too. */
+.vl-copy {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--vl-space-1);
+  min-width: var(--vl-control-h-sm);
+  height: var(--vl-control-h-sm);
+  padding: 0 var(--vl-space-1);
+  border: 0;
+  border-radius: var(--vl-radius-sm);
+  background: transparent;
+  color: var(--vl-ink-3);
+  font: var(--vl-type-label-sm);
+  cursor: pointer;
+}
+
+.vl-copy[data-words] {
+  padding: 0 var(--vl-space-2);
+}
+
+.vl-copy:hover {
+  background: var(--vl-hover);
+  color: var(--vl-ink);
+}
+
+.vl-copy-status {
+  position: absolute;
+  width: var(--vl-line-width);
+  height: var(--vl-line-width);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Forced colours draw every button with an edge; a quiet one, with none at rest, would read as loose words there. */
+@media (forced-colors: active) {
+  .vl-copy {
+    border: var(--vl-line-width) solid ButtonText;
+  }
+}

@@ -1,0 +1,25 @@
+/* Placeholder text: grey lines where words would go. */
+.vl-placeholder {
+  display: grid;
+  gap: var(--vl-space-2);
+  padding: var(--vl-space-1) 0;
+}
+
+.vl-placeholder + .vl-placeholder {
+  margin-top: var(--vl-space-3);
+}
+
+.vl-placeholder-line {
+  display: block;
+  height: var(--vl-greek-h);
+  border-radius: var(--vl-radius-sm);
+  background: var(--vl-line);
+}
+
+/* Forced colours drop the lines' fill; the system's muted colour draws them there, so the words' place still shows. */
+@media (forced-colors: active) {
+  .vl-placeholder-line {
+    forced-color-adjust: none;
+    background: GrayText;
+  }
+}

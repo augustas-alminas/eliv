@@ -1,0 +1,138 @@
+/* Matrix: one figure across two dimensions, build target by profile, say. Every cell writes its figure in ink, in
+   tabular figures; its fill, five accent steps from faint to strong, says only where the figure falls between the
+   lowest and the highest. Better or worse is said in the key, never by the fill. The marked cell is framed in ink. A
+   wide matrix scrolls sideways inside itself with its row names held. */
+.vl-matrix {
+  display: grid;
+  gap: var(--vl-space-2);
+  margin: 0;
+}
+
+/* A data block like a table's: framed on the surface, so the held row names always stand on the colour behind them.
+   Positioned, so the words kept for a screen reader are clipped by the scroll rather than widening the page. */
+.vl-matrix-wrap {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: var(--vl-space-2);
+  border: var(--vl-line-width) solid var(--vl-line);
+  background: var(--vl-surface);
+}
+
+.vl-matrix-wrap:focus-visible {
+  outline-offset: calc(-1 * var(--vl-focus-width));
+}
+
+.vl-matrix-table {
+  border-collapse: separate;
+  border-spacing: var(--vl-space-half);
+  font: var(--vl-type-body-sm);
+}
+
+.vl-matrix-table th {
+  padding: 0 var(--vl-space-2);
+  color: var(--vl-ink-3);
+  font: var(--vl-type-caption);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.vl-matrix-table th[scope='row'],
+.vl-matrix-corner {
+  position: sticky;
+  left: 0;
+  z-index: var(--vl-z-raised);
+  background: var(--vl-surface);
+  text-align: left;
+}
+
+.vl-matrix-table th[scope='row'] {
+  color: var(--vl-ink-2);
+  font: var(--vl-type-body-sm);
+}
+
+.vl-matrix-table[data-mono] thead th:not(.vl-matrix-corner),
+.vl-matrix-table[data-mono] th[scope='row'] {
+  font: var(--vl-type-mono-sm);
+}
+
+.vl-matrix-table td {
+  min-width: var(--vl-matrix-cell);
+  height: var(--vl-table-row);
+  padding: 0 var(--vl-space-2);
+  color: var(--vl-ink);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* With no title for the rows, the corner is an empty cell, not a header with nothing in it. */
+.vl-matrix-table td.vl-matrix-corner {
+  min-width: 0;
+}
+
+.vl-matrix [data-step='1'] {
+  background: var(--vl-matrix-1);
+}
+
+.vl-matrix [data-step='2'] {
+  background: var(--vl-matrix-2);
+}
+
+.vl-matrix [data-step='3'] {
+  background: var(--vl-matrix-3);
+}
+
+.vl-matrix [data-step='4'] {
+  background: var(--vl-matrix-4);
+}
+
+.vl-matrix [data-step='5'] {
+  background: var(--vl-matrix-5);
+}
+
+/* An outline rather than a shadow, so the frame survives forced colours. */
+.vl-matrix-table td[data-marked] {
+  outline: var(--vl-focus-width) solid var(--vl-ink);
+  outline-offset: calc(-1 * var(--vl-focus-width));
+}
+
+/* An empty cell keeps its place with a dash and no fill, and is heard as what it means. */
+.vl-matrix-none {
+  color: var(--vl-ink-3);
+}
+
+.vl-matrix-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vl-space-2);
+  color: var(--vl-ink-3);
+  font: var(--vl-type-meta);
+}
+
+.vl-matrix-key > :last-child {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.vl-matrix-ramp {
+  display: inline-flex;
+  flex: none;
+  border: var(--vl-line-width) solid var(--vl-line);
+}
+
+.vl-matrix-ramp > span {
+  width: var(--vl-matrix-swatch);
+  height: var(--vl-matrix-swatch);
+}
+
+.vl-matrix-said {
+  position: absolute;
+  width: var(--vl-line-width);
+  height: var(--vl-line-width);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

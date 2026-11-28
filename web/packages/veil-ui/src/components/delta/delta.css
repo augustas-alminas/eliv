@@ -1,0 +1,66 @@
+/* A delta: a figure's change. Its direction is its sign and a mark; whether that is good is its tone, and a word for a
+   screen reader, or on screen when asked. Better can be up or down, so colour never carries it alone. */
+.vl-delta {
+  --vl-delta-ink: var(--vl-ink-2);
+  --vl-delta-tone: var(--vl-neutral-dot);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  color: var(--vl-delta-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.vl-delta[data-verdict='better'] {
+  --vl-delta-ink: var(--vl-ok-ink);
+  --vl-delta-tone: var(--vl-ok-dot);
+}
+
+.vl-delta[data-verdict='worse'] {
+  --vl-delta-ink: var(--vl-fail-ink);
+  --vl-delta-tone: var(--vl-fail-dot);
+}
+
+.vl-delta-mark {
+  flex: none;
+  width: var(--vl-dot);
+  height: var(--vl-dot);
+  background: var(--vl-delta-tone);
+}
+
+.vl-delta[data-direction='up'] .vl-delta-mark {
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.vl-delta[data-direction='down'] .vl-delta-mark {
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+.vl-delta[data-direction='flat'] .vl-delta-mark {
+  height: var(--vl-space-half);
+}
+
+.vl-delta-figure {
+  font-weight: var(--vl-weight-ui);
+}
+
+.vl-delta-verdict:not([data-shown]) {
+  position: absolute;
+  width: var(--vl-line-width);
+  height: var(--vl-line-width);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.vl-delta-verdict[data-shown] {
+  margin-left: var(--vl-space-1);
+}
+
+/* Forced colours drop the mark's fill; the system's text colour draws it there, its shape still the direction. */
+@media (forced-colors: active) {
+  .vl-delta-mark {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}

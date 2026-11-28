@@ -1,0 +1,37 @@
+/* A confirmation: a question, what happens, and the answers. The native modal keeps focus and Escape. */
+.vl-dialog {
+  width: min(var(--vl-dialog-w), calc(100vw - 2 * var(--vl-space-4)));
+  margin: auto;
+  padding: 0;
+  border: var(--vl-line-width) solid var(--vl-line);
+  border-radius: var(--vl-radius);
+  background: var(--vl-surface);
+  color: var(--vl-ink);
+  box-shadow: var(--vl-shadow-pop);
+}
+
+.vl-dialog::backdrop {
+  background: var(--vl-scrim);
+}
+
+.vl-dialog-title {
+  padding: var(--vl-space-5) var(--vl-space-5) 0;
+  font: var(--vl-type-title-2);
+}
+
+.vl-dialog-body {
+  display: grid;
+  gap: var(--vl-space-3);
+  padding: var(--vl-space-2) var(--vl-space-5) var(--vl-space-5);
+  color: var(--vl-ink-2);
+  font: var(--vl-type-body);
+}
+
+.vl-dialog-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--vl-space-2);
+  padding: var(--vl-space-3) var(--vl-space-5);
+  border-top: var(--vl-line-width) solid var(--vl-line);
+}

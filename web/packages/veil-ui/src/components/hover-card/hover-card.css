@@ -1,0 +1,47 @@
+/* A hover card: one shared top-layer floating surface for rich hover previews beside list rows and controls. */
+.vl-hover-card {
+  position: fixed;
+  inset: var(--vl-float-top, 0) auto auto var(--vl-float-left, 0);
+  width: min(var(--vl-popover-w), calc(100vw - 2 * var(--vl-float-margin)));
+  max-height: calc(100dvh - 2 * var(--vl-float-margin));
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border: var(--vl-line-width) solid var(--vl-line-strong);
+  border-radius: var(--vl-radius-lg);
+  background: var(--vl-surface);
+  color: var(--vl-ink);
+  font: var(--vl-type-body-sm);
+  box-shadow: var(--vl-shadow-pop);
+}
+
+.vl-hover-card:popover-open:not([data-side]) {
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vl-hover-card:popover-open {
+    transition:
+      opacity var(--vl-duration-1) var(--vl-ease),
+      transform var(--vl-duration-1) var(--vl-ease);
+  }
+
+  @starting-style {
+    .vl-hover-card:popover-open {
+      opacity: 0;
+      transform: translateX(calc(-1 * var(--vl-space-1)));
+    }
+
+    .vl-hover-card:popover-open[data-side='left'] {
+      transform: translateX(var(--vl-space-1));
+    }
+
+    .vl-hover-card:popover-open[data-side='above'] {
+      transform: translateY(var(--vl-space-1));
+    }
+
+    .vl-hover-card:popover-open[data-side='below'] {
+      transform: translateY(calc(-1 * var(--vl-space-1)));
+    }
+  }
+}

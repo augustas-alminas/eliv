@@ -1,0 +1,43 @@
+/* A cell's content: its name, and a quiet second line under it. A name that opens its record reads as the name. */
+.vl-cell {
+  display: inline-grid;
+  min-width: 0;
+}
+
+.vl-cell-line {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  min-width: 0;
+}
+
+.vl-cell-line > .vl-icon {
+  color: var(--vl-ink-3);
+}
+
+.vl-cell-title {
+  overflow-wrap: anywhere;
+  color: inherit;
+  text-decoration: none;
+}
+
+.vl-cell-title:hover:is(a) {
+  text-decoration: underline;
+}
+
+.vl-cell[data-strong] .vl-cell-title {
+  font-weight: var(--vl-weight-ui);
+}
+
+.vl-cell[data-mono] .vl-cell-title {
+  font: var(--vl-type-mono);
+}
+
+.vl-cell[data-mono][data-strong] .vl-cell-title {
+  font-weight: var(--vl-weight-mono-strong);
+}
+
+.vl-cell-sub {
+  color: var(--vl-ink-3);
+  font: var(--vl-type-meta);
+}

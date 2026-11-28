@@ -1,0 +1,202 @@
+.eliv-term {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  background: var(--vl-ground);
+}
+
+/* Keep mounted WebGL terminals laid out instead of collapsing to 0x0 under display:none,
+ * which resets xterm.js viewport scrollTop and corrupts glyph atlases on return. */
+.eliv-term[data-hidden] {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.eliv-term-head {
+  position: relative;
+  z-index: var(--vl-z-raised);
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vl-space-2);
+  height: var(--vl-topbar-h);
+  padding: 0 var(--vl-space-3);
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+  background: var(--vl-surface);
+  box-shadow: var(--vl-shadow-raise);
+  flex-shrink: 0;
+}
+
+.eliv-term-meta {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.eliv-term-crumb {
+  font: var(--vl-type-body-sm);
+  color: var(--vl-ink-3);
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 1;
+}
+
+.eliv-term-sep {
+  color: var(--vl-line-strong);
+  flex-shrink: 0;
+}
+
+@container (max-width: 560px) {
+  .eliv-term-crumb,
+  .eliv-term-sep {
+    display: none;
+  }
+}
+
+@container (max-width: 460px) {
+  .eliv-term-head {
+    padding: 0 var(--vl-space-2);
+  }
+
+  .eliv-term-meta .vl-tag {
+    display: none;
+  }
+}
+
+@container (max-width: 400px) {
+  .eliv-term-acts .vl-seg-btn {
+    padding-inline: var(--vl-space-2);
+  }
+}
+
+.eliv-term-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: var(--vl-space-half) var(--vl-space-1);
+  border: 0;
+  border-radius: var(--vl-radius-sm);
+  background: transparent;
+  font: var(--vl-type-label);
+  color: var(--vl-ink);
+  cursor: text;
+}
+
+.eliv-term-title:hover {
+  background: var(--vl-hover);
+}
+
+.eliv-term-title-input {
+  width: 26ch;
+  padding: var(--vl-space-half) var(--vl-space-2);
+  border: var(--vl-line-width) solid var(--vl-accent-edge);
+  border-radius: var(--vl-radius-sm);
+  background: var(--vl-surface);
+  font: var(--vl-type-label);
+  color: var(--vl-ink);
+}
+
+.eliv-term-parent {
+  min-width: 0;
+  max-width: 28ch;
+  padding: var(--vl-space-half) var(--vl-space-1);
+  border: 0;
+  border-radius: var(--vl-radius-sm);
+  background: transparent;
+  font: var(--vl-type-body-sm);
+  color: var(--vl-accent-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 1;
+}
+
+.eliv-term-parent:hover {
+  background: var(--vl-hover);
+}
+
+.eliv-term-queued,
+.eliv-term-subagents {
+  padding: 0 var(--vl-space-1);
+  border-radius: var(--vl-radius-xs);
+  background: var(--vl-accent-soft);
+  color: var(--vl-accent-ink);
+  font: var(--vl-type-meta);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.eliv-term-subagents {
+  background: var(--vl-info-bg);
+  color: var(--vl-info-ink);
+  font: var(--vl-type-mono-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.eliv-term-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  flex-shrink: 0;
+}
+
+.eliv-term-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: var(--vl-sunken);
+  overflow: hidden;
+}
+
+.eliv-term-slot {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  visibility: hidden;
+  pointer-events: none;
+  padding: var(--vl-space-3) var(--vl-space-4);
+}
+
+.eliv-term-slot[data-active] {
+  z-index: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+/* Super-ultrawide readable solo measure: centers <=1680px (~200 cols) when Panel is closed.
+ * The offset is rounded to a whole pixel: a half-pixel origin makes the compositor resample the WebGL canvas. */
+.eliv-term-stage[data-centered] .eliv-term-slot {
+  left: max(0px, round(down, calc((100% - 1680px) / 2), 1px));
+  right: auto;
+  width: min(1680px, 100%);
+  border-left: var(--vl-line-width) solid var(--vl-line);
+  border-right: var(--vl-line-width) solid var(--vl-line);
+}
+
+.eliv-term-host {
+  width: 100%;
+  height: 100%;
+  font-weight: 400;
+  font-synthesis: weight style;
+}
+
+.eliv-term-transcript {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: var(--vl-ground);
+}

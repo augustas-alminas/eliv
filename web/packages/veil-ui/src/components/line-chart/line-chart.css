@@ -1,0 +1,224 @@
+/* Line chart: a few series over builds or days, on a scale with round ticks that starts at zero unless the key says
+   otherwise. Each line is told apart by its dash and named at its end with its latest figure, never by colour alone.
+   The plot is a slider: the pointer or the arrow keys move a cursor that reads every series at its point, and a
+   screen reader hears the same reading. Every figure is also in a table only a screen reader sees. */
+.vl-chart {
+  position: relative;
+  display: grid;
+  gap: var(--vl-space-2);
+  margin: 0;
+}
+
+/* Room above the plot for the half of the top tick's label and the top name that sit over its edge. */
+.vl-chart-body {
+  display: grid;
+  padding-block-start: var(--vl-space-2);
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  grid-template-rows: var(--vl-chart-h) auto;
+  gap: var(--vl-space-1) var(--vl-space-2);
+}
+
+/* The axis and the names stack in one cell each and move by their own offsets, so their column is as wide as the
+   widest of them. */
+.vl-chart-y,
+.vl-chart-names {
+  display: grid;
+  align-items: start;
+  color: var(--vl-ink-3);
+  font: var(--vl-type-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.vl-chart-y > span,
+.vl-chart-names > span {
+  position: relative;
+  grid-area: 1 / 1;
+  translate: 0 -50%;
+  white-space: nowrap;
+}
+
+.vl-chart-y > span {
+  top: var(--vl-chart-y);
+  text-align: right;
+}
+
+.vl-chart-names > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  color: var(--vl-ink-2);
+}
+
+.vl-chart-name-value {
+  color: var(--vl-ink);
+}
+
+.vl-chart-plot {
+  position: relative;
+  border-bottom: var(--vl-line-width) solid var(--vl-line-strong);
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.vl-chart-plot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.vl-chart-grid {
+  stroke: var(--vl-line);
+  stroke-width: var(--vl-line-width);
+}
+
+.vl-chart-rule {
+  stroke: var(--vl-line-strong);
+  stroke-width: var(--vl-line-width);
+  stroke-dasharray: var(--vl-chart-dash);
+}
+
+.vl-chart-cursor {
+  stroke: var(--vl-ink-3);
+  stroke-width: var(--vl-line-width);
+}
+
+/* Each series: its mark colour, and a dash that tells it apart without colour. */
+.vl-chart [data-series='1'] {
+  --vl-chart-ink: var(--vl-accent-edge);
+  --vl-chart-pattern: none;
+  --vl-chart-style: solid;
+}
+
+.vl-chart [data-series='2'] {
+  --vl-chart-ink: var(--vl-neutral-dot);
+  --vl-chart-pattern: var(--vl-chart-dash);
+  --vl-chart-style: dashed;
+}
+
+.vl-chart [data-series='3'] {
+  --vl-chart-ink: var(--vl-info-dot);
+  --vl-chart-pattern: var(--vl-chart-dot);
+  --vl-chart-style: dotted;
+}
+
+.vl-chart-plot polyline {
+  fill: none;
+  stroke: var(--vl-chart-ink);
+  stroke-width: var(--vl-chart-stroke);
+  stroke-dasharray: var(--vl-chart-pattern);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.vl-chart-point {
+  position: absolute;
+  top: var(--vl-chart-y);
+  left: var(--vl-chart-x);
+  width: var(--vl-chart-point);
+  height: var(--vl-chart-point);
+  background: var(--vl-chart-ink);
+  translate: -50% -50%;
+}
+
+.vl-chart-swatch {
+  flex: none;
+  width: var(--vl-chart-swatch);
+  border-top: var(--vl-chart-stroke) var(--vl-chart-style) var(--vl-chart-ink);
+}
+
+.vl-chart-note {
+  position: absolute;
+  top: 0;
+  left: var(--vl-chart-x);
+  padding: 0 var(--vl-space-1);
+  background: var(--vl-surface);
+  color: var(--vl-ink-2);
+  font: var(--vl-type-meta);
+  translate: -50% 0;
+  white-space: nowrap;
+}
+
+.vl-chart-readout {
+  position: absolute;
+  top: var(--vl-space-2);
+  left: var(--vl-chart-x);
+  z-index: var(--vl-z-raised);
+  display: grid;
+  gap: var(--vl-space-half);
+  margin-inline-start: var(--vl-space-2);
+  padding: var(--vl-space-2);
+  border: var(--vl-line-width) solid var(--vl-line-raised);
+  background: var(--vl-surface);
+  box-shadow: var(--vl-shadow-pop);
+  color: var(--vl-ink-2);
+  font: var(--vl-type-meta);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.vl-chart-readout[data-flip] {
+  right: calc(100% - var(--vl-chart-x));
+  left: auto;
+  margin-inline: 0 var(--vl-space-2);
+}
+
+.vl-chart-readout-x {
+  color: var(--vl-ink);
+  font: var(--vl-type-caption);
+}
+
+.vl-chart-readout-row {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+}
+
+.vl-chart-readout-value {
+  margin-inline-start: auto;
+  padding-inline-start: var(--vl-space-3);
+  color: var(--vl-ink);
+}
+
+.vl-chart-plot:focus-visible {
+  outline-offset: var(--vl-focus-offset);
+}
+
+.vl-chart-x {
+  position: relative;
+  grid-column: 2;
+  height: var(--vl-chart-x-h);
+  color: var(--vl-ink-3);
+  font: var(--vl-type-meta);
+}
+
+.vl-chart-x > span {
+  position: absolute;
+  left: var(--vl-chart-x);
+  translate: -50% 0;
+  white-space: nowrap;
+}
+
+.vl-chart-x > span:first-child {
+  translate: 0;
+}
+
+.vl-chart-x > span:last-child:not(:first-child) {
+  translate: -100% 0;
+}
+
+.vl-chart-key {
+  color: var(--vl-ink-3);
+  font: var(--vl-type-meta);
+}
+
+.vl-chart-said {
+  position: absolute;
+  width: var(--vl-line-width);
+  height: var(--vl-line-width);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

@@ -1,0 +1,29 @@
+/* A page in the working column: one reading width, wider for tables and list-and-detail. Its blocks stand on one
+   rhythm, so nothing between them sets its own margin. */
+.vl-page {
+  display: grid;
+  align-content: start;
+  gap: var(--vl-space-6);
+  width: 100%;
+  max-width: calc(var(--vl-column) + 2 * var(--vl-space-8));
+  padding: var(--vl-space-8) var(--vl-space-8) var(--vl-space-14);
+}
+
+.vl-page > * {
+  min-width: 0;
+}
+
+.vl-page[data-width='wide'] {
+  max-width: calc(var(--vl-column-wide) + 2 * var(--vl-space-8));
+}
+
+.vl-page[data-width='full'] {
+  max-width: none;
+}
+
+@media (max-width: 759px) {
+  .vl-page {
+    gap: var(--vl-space-5);
+    padding: var(--vl-space-5) var(--vl-space-4) var(--vl-space-10);
+  }
+}

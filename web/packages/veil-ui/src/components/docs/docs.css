@@ -1,0 +1,54 @@
+/* A document: a reading column beside an outline of its sections. Narrow, the outline goes and the column stays. */
+.vl-docs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--vl-toc-w);
+  align-items: start;
+  gap: var(--vl-space-10);
+}
+
+.vl-docs-reading {
+  min-width: 0;
+}
+
+.vl-docs-outline {
+  position: sticky;
+  top: calc(var(--vl-topbar-h) + var(--vl-space-6));
+  display: grid;
+  gap: var(--vl-space-1);
+  font: var(--vl-type-body-sm);
+}
+
+.vl-docs-outline-title {
+  margin-bottom: var(--vl-space-1);
+  color: var(--vl-ink-3);
+  font: var(--vl-type-overline);
+  letter-spacing: var(--vl-tracking-overline);
+  text-transform: var(--vl-case-overline);
+}
+
+.vl-docs-link {
+  padding: var(--vl-space-half) 0 var(--vl-space-half) var(--vl-space-3);
+  border-left: var(--vl-focus-width) solid var(--vl-line);
+  color: var(--vl-ink-2);
+  text-decoration: none;
+}
+
+.vl-docs-link:hover {
+  color: var(--vl-ink);
+}
+
+.vl-docs-link[aria-current] {
+  border-left-color: var(--vl-accent-edge);
+  color: var(--vl-ink);
+  font-weight: var(--vl-weight-ui);
+}
+
+@media (max-width: 1099px) {
+  .vl-docs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .vl-docs-outline {
+    display: none;
+  }
+}

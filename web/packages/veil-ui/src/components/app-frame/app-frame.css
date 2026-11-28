@@ -1,0 +1,70 @@
+/* The frame: a sidebar of places beside one working column (Discord's settings as the reference). Below the
+   drawer width the sidebar slides over the page instead, so a narrow window keeps its whole column. */
+.vl-app {
+  display: grid;
+  grid-template-columns: var(--vl-nav-width) minmax(0, 1fr);
+  min-height: 100dvh;
+}
+
+.vl-app-side {
+  border-right: var(--vl-line-width) solid var(--vl-line);
+  background: var(--vl-nav);
+}
+
+.vl-app-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.vl-app-scrim {
+  display: none;
+}
+
+@media (max-width: 999px) {
+  .vl-app {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .vl-app-side {
+    display: contents;
+  }
+
+  .vl-app .vl-nav {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: var(--vl-z-drawer);
+    width: var(--vl-drawer-width);
+    transform: translateX(-100%);
+    visibility: hidden;
+  }
+
+  .vl-app[data-nav-open] .vl-nav {
+    box-shadow: var(--vl-shadow-pop);
+    transform: none;
+    visibility: visible;
+  }
+
+  .vl-app[data-nav-open] .vl-app-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: var(--vl-z-scrim);
+    display: block;
+    padding: 0;
+    border: 0;
+    background: var(--vl-scrim);
+    cursor: default;
+  }
+}
+
+@media (max-width: 999px) and (prefers-reduced-motion: no-preference) {
+  .vl-app .vl-nav {
+    transition:
+      transform var(--vl-duration-2) var(--vl-ease),
+      visibility 0s linear var(--vl-duration-2);
+  }
+
+  .vl-app[data-nav-open] .vl-nav {
+    transition: transform var(--vl-duration-2) var(--vl-ease);
+  }
+}

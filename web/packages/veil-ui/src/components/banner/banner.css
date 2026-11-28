@@ -1,0 +1,101 @@
+/* A banner: one state that holds for the whole app, in a tinted strip under the top bar, the column's full width. Its
+   words line up with the page's, and it stays until the state ends. */
+.vl-banner {
+  --vl-banner-ink: var(--vl-warn-ink);
+  --vl-banner-ground: var(--vl-warn-bg);
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-3);
+  min-height: var(--vl-banner-h);
+  padding: var(--vl-space-2) var(--vl-space-8);
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+  background: var(--vl-banner-ground);
+  color: var(--vl-banner-ink);
+  font: var(--vl-type-body-sm);
+}
+
+.vl-banner[data-tone='info'] {
+  --vl-banner-ink: var(--vl-info-ink);
+  --vl-banner-ground: var(--vl-info-bg);
+}
+
+.vl-banner[data-tone='fail'] {
+  --vl-banner-ink: var(--vl-fail-ink);
+  --vl-banner-ground: var(--vl-fail-bg);
+}
+
+.vl-banner-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.vl-banner-title {
+  font-weight: var(--vl-weight-ui);
+}
+
+.vl-banner-body {
+  margin-left: var(--vl-space-2);
+}
+
+.vl-banner-actions {
+  display: flex;
+  flex: none;
+  gap: var(--vl-space-2);
+}
+
+.vl-banner-dismiss {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--vl-control-h-sm);
+  height: var(--vl-control-h-sm);
+  margin-right: calc(-1 * var(--vl-space-2));
+  border: 0;
+  border-radius: var(--vl-radius-sm);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.vl-banner-dismiss:hover {
+  background: var(--vl-hover);
+}
+
+/* Narrow, the words take their own lines and the acts drop under them, aligned with the words. */
+@media (max-width: 759px) {
+  .vl-banner {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: var(--vl-space-2) var(--vl-space-3);
+    padding: var(--vl-space-3) var(--vl-space-4);
+  }
+
+  .vl-banner > .vl-icon {
+    margin-top: var(--vl-space-half);
+  }
+
+  .vl-banner-body {
+    display: block;
+    margin-left: 0;
+  }
+
+  .vl-banner-actions {
+    grid-row: 2;
+    grid-column: 2;
+  }
+
+  .vl-banner-dismiss {
+    grid-row: 1;
+    grid-column: 3;
+    margin-top: calc(-1 * var(--vl-space-1));
+  }
+}
+
+/* Forced colours draw every button with an edge; a quiet one, with none at rest, would read as loose words there. */
+@media (forced-colors: active) {
+  .vl-banner-dismiss {
+    border: var(--vl-line-width) solid ButtonText;
+  }
+}

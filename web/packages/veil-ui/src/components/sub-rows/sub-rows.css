@@ -1,0 +1,18 @@
+/* A list nested in a row (e.g. a session's changed files). Narrow, each sub-row keeps its first and last cells on one line
+   and gives each other cell a line of its own. */
+.vl-sub-rows {
+  display: grid;
+  gap: var(--vl-space-1);
+  list-style: none;
+  container-type: inline-size;
+}
+
+.vl-sub-rows[data-indent] {
+  padding-left: calc(var(--vl-identity) + var(--vl-space-3));
+}
+
+@media (max-width: 559px) {
+  .vl-sub-rows[data-indent] {
+    padding-left: 0;
+  }
+}
