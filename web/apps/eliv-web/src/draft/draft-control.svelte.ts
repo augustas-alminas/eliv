@@ -1,9 +1,10 @@
 /* oxlint-disable prefer-readonly-parameter-types -- reads the live WorkbenchStore and drives its drafts */
 import type { IconName, MenuEntry, Toaster } from 'veil-ui';
 import {
-  EFFORT_CHOICES,
+  effortChoicesFrom,
   modelChoicesForProfile,
   pickDraftHeading,
+  type EffortChoice,
   type ModelChoice,
   type ProfilePublic,
   type ProjectRecord,
@@ -49,7 +50,10 @@ export class DraftControl {
   );
   readonly hasText = $derived(this.working.body.trim() !== '');
   readonly showCwd = $derived(this.cwdOpen || this.working.cwd !== '');
-  readonly models = $derived.by((): readonly ModelChoice[] => modelChoicesForProfile(this.profile));
+  readonly efforts = $derived.by((): readonly EffortChoice[] => effortChoicesFrom(this.#store.termPrefs.modelCatalog));
+  readonly models = $derived.by((): readonly ModelChoice[] =>
+    modelChoicesForProfile(this.profile, this.#store.termPrefs.recentModels, this.#store.termPrefs.modelCatalog),
+  );
   readonly canSend = $derived.by((): boolean => {
     const drafts = this.#store.drafts;
     return this.ready && !drafts.sending && drafts.overLimit === 0 && (this.takesPrompt || !this.hasText);
@@ -67,7 +71,7 @@ export class DraftControl {
     if (profile === undefined) return 'Choose profile';
     const picked = this.models.find((m) => m.value === this.working.model)?.label ?? this.working.model;
     const model = this.working.model === '' ? (profile.model ?? '') : picked;
-    const effort = EFFORT_CHOICES.find((e) => e.value === this.working.effort);
+    const effort = this.efforts.find((e) => e.value === this.working.effort);
     const namesProfile = model.toLowerCase().startsWith(profile.label.toLowerCase());
     const parts = namesProfile ? [model] : [profile.label, model];
     if (this.working.effort !== '' && effort !== undefined) parts.push(effort.label);

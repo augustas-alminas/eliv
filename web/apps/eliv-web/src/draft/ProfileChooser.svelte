@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, Icon, Popover } from 'veil-ui';
-  import { EFFORT_CHOICES, HarnessMark, useWorkbench, type ModelChoice } from '$core';
+  import { HarnessMark, useWorkbench, type ModelChoice } from '$core';
   import type { DraftControl } from './draft-control.svelte';
   import './draft-choosers.css';
 
@@ -164,7 +164,7 @@
         {#if ctrl.canChooseEffort}
           <div class="eliv-dr-prof-effort" role="radiogroup" aria-label="Reasoning effort">
             <div class="eliv-dr-prof-head">Reasoning</div>
-            {#each EFFORT_CHOICES as option (option.value)}
+            {#each ctrl.efforts as option (option.value)}
               {@const chosen = option.value === ctrl.working.effort}
               <button
                 type="button"

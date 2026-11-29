@@ -245,6 +245,31 @@ CREATE TABLE IF NOT EXISTS profiles (
 );
 "#;
 
+/// Rust-owned preferences, workbench layout state, per-session UI state, and session attention (`preferences.rs`).
+const MIGRATION_V12: &str = r#"
+CREATE TABLE IF NOT EXISTS kv_state (
+    key        TEXT PRIMARY KEY,
+    value_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS session_ui_state (
+    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+    state_json TEXT NOT NULL,
+    touched_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_session_ui_state_touched
+    ON session_ui_state(touched_at DESC);
+
+CREATE TABLE IF NOT EXISTS session_attention (
+    session_id                 TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+    unread_done                INTEGER NOT NULL DEFAULT 0,
+    cache_warning_dismissed_at INTEGER,
+    updated_at                 INTEGER NOT NULL
+);
+"#;
+
 /// One `session_compactions` row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SessionCompaction {
@@ -391,6 +416,13 @@ impl Db {
                 params![now_ms()],
             )?;
         }
+        if current_version < 12 {
+            conn.execute_batch(MIGRATION_V12)?;
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (12, ?1)",
+                params![now_ms()],
+            )?;
+        }
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -423,6 +455,13 @@ impl Db {
              SET state = 'failed',
                  finished_at = COALESCE(finished_at, ?1)
              WHERE state IN ('queued', 'running')",
+            params![ts],
+        )?;
+        // Only live PTY sessions carry an unread "Done" badge; clear stale flags on boot.
+        conn.execute(
+            "UPDATE session_attention
+             SET unread_done = 0, updated_at = ?1
+             WHERE unread_done != 0",
             params![ts],
         )?;
         Ok(())

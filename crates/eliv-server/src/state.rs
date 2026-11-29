@@ -2,6 +2,7 @@ use crate::delegation::DelegationCoordinator;
 use crate::watcher::FileWatcher;
 use eliv_core::config::{ElivConfig, ProfileConfig};
 use eliv_core::db::{Db, SessionCompaction};
+use eliv_core::preferences::{PreferencesView, SessionAttention, WorkbenchState, resolve_preferences};
 use eliv_core::transcript::TranscriptDocument;
 use eliv_core::types::{
     CompanionTerminalView, DelegationSummary, ProfilePublic, ProfileSource, ProjectAction,
@@ -155,6 +156,8 @@ pub struct AppState {
     /// Each session's compaction state and the transcript cursor it was read at, mirrored from SQLite
     /// (`compaction.rs`).
     pub compactions: Mutex<HashMap<String, SessionCompaction>>,
+    /// Server-owned per-session attention flags (`unread_done`, `cache_warning_dismissed_at`), mirrored from SQLite.
+    pub session_attention: Mutex<HashMap<String, SessionAttention>>,
     /// The transcript search index and its worker's queue (`search.rs`).
     pub search: crate::search::SearchService,
     /// Sessions' pull requests, fetched through `gh` (`pulls.rs`).
@@ -186,6 +189,7 @@ impl AppState {
             .filter(|s| !s.is_empty());
         let session_work = db.list_session_work().unwrap_or_default();
         let compactions = db.list_session_compactions().unwrap_or_default();
+        let session_attention = db.list_session_attention().unwrap_or_default();
         let search = crate::search::SearchService::new(&data_dir);
         Self {
             config,
@@ -207,6 +211,7 @@ impl AppState {
             project_layouts: Mutex::new(HashMap::new()),
             session_work: Mutex::new(session_work),
             compactions: Mutex::new(compactions),
+            session_attention: Mutex::new(session_attention),
             search,
             prs: crate::pulls::PullRequestCache::default(),
             launch_prompts: Arc::new(crate::drafts::LaunchPrompts::default()),
@@ -521,6 +526,11 @@ impl AppState {
             0
         };
         let compacted_at = self.compaction_of(&session.id).and_then(|c| c.compacted_at);
+        let attention = self.session_attention_of(&session.id);
+        let unread_done = attention.unread_done
+            && pty_alive
+            && session.status == eliv_core::SessionStatus::Idle
+            && session.parent_session_id.is_none();
         SessionView {
             session,
             pty_alive,
@@ -529,7 +539,82 @@ impl AppState {
             work,
             prs,
             compacted_at,
+            unread_done,
+            cache_warning_dismissed_at: attention.cache_warning_dismissed_at,
         }
+    }
+
+    pub fn preferences_view(&self) -> PreferencesView {
+        let stored = self.db.get_stored_preferences().unwrap_or_default();
+        resolve_preferences(&self.config, &stored)
+    }
+
+    pub fn workbench_state(&self) -> WorkbenchState {
+        self.db.get_workbench_state().unwrap_or_default()
+    }
+
+    pub fn session_attention_of(&self, session_id: &str) -> SessionAttention {
+        self.session_attention
+            .lock()
+            .expect("session attention mutex poisoned")
+            .get(session_id)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    pub fn set_unread_done(&self, session_id: &str, unread: bool) -> bool {
+        let mut map = self
+            .session_attention
+            .lock()
+            .expect("session attention mutex poisoned");
+        let prev = map.get(session_id).copied().unwrap_or_default();
+        if prev.unread_done == unread {
+            return false;
+        }
+        let next = SessionAttention {
+            unread_done: unread,
+            cache_warning_dismissed_at: prev.cache_warning_dismissed_at,
+        };
+        if next.unread_done || next.cache_warning_dismissed_at.is_some() {
+            map.insert(session_id.to_string(), next);
+        } else {
+            map.remove(session_id);
+        }
+        drop(map);
+        let _ = self.db.set_session_unread_done(session_id, unread);
+        true
+    }
+
+    pub fn set_cache_warning_dismissed(&self, session_id: &str, activity_at: Option<i64>) -> bool {
+        let mut map = self
+            .session_attention
+            .lock()
+            .expect("session attention mutex poisoned");
+        let prev = map.get(session_id).copied().unwrap_or_default();
+        if prev.cache_warning_dismissed_at == activity_at {
+            return false;
+        }
+        let next = SessionAttention {
+            unread_done: prev.unread_done,
+            cache_warning_dismissed_at: activity_at,
+        };
+        if next.unread_done || next.cache_warning_dismissed_at.is_some() {
+            map.insert(session_id.to_string(), next);
+        } else {
+            map.remove(session_id);
+        }
+        drop(map);
+        let _ = self
+            .db
+            .set_session_cache_warning_dismissed(session_id, activity_at);
+        true
+    }
+
+    pub fn clear_session_attention_cache(&self, session_id: &str) {
+        self.session_attention
+            .lock()
+            .expect("session attention mutex poisoned")
+            .remove(session_id);
     }
 
     pub fn compaction_of(&self, session_id: &str) -> Option<SessionCompaction> {
@@ -581,6 +666,7 @@ impl AppState {
         let state = Arc::clone(self);
         move |info| {
             state.clear_session_subagents(&info.session_id);
+            state.set_unread_done(&info.session_id, false);
             crate::drafts::on_session_exited(&state, &info.session_id);
             // Explicit user kill/settle/delete already persisted the intended status.
             if info.killed || state.delegations.is_restarting_for_resume(&info.session_id) {

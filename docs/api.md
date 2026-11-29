@@ -10,7 +10,11 @@ All endpoints live under one Axum router (default `http://127.0.0.1:7420`). Ever
 | Method & Path | Purpose |
 | --- | --- |
 | `GET /api/health` | Daemon status, version, uptime seconds, OS platform |
-| `GET /api/bootstrap` | Initial UI snapshot: `version`, `config_path`, `ui`, `profiles` (merged SQLite + `config.toml`, including `badge`, `source`, `is_batch_shim`, optional `config_dir` and `cache_warning`), `projects` (with effective `actions`), `project_hooks`, `sessions` (with runtime `pty_alive`, `active_subagents`, `work`, matched `prs`, and `compacted_at` while the session's last compaction has had no turn after it), `drafts` (every `DraftRecord` of a project that is not archived, the most recently edited first) |
+| `GET /api/bootstrap` | Initial UI snapshot: `version`, `config_path`, `ui`, `preferences` (`PreferencesView` with `config` lock map), `workbench_state` (`WorkbenchState`), `session_ui` (per-session panel/tab map, up to 200 most recent), `model_catalog` (built-in models & reasoning efforts), `profiles` (merged SQLite + `config.toml`, including `badge`, `source`, `is_batch_shim`, optional `config_dir` and `cache_warning`), `projects` (with effective `actions`), `project_hooks`, `sessions` (with runtime `pty_alive`, `active_subagents`, `work`, matched `prs`, `compacted_at`, `unread_done`, and `cache_warning_dismissed_at`), `drafts` (every `DraftRecord` of a project that is not archived, the most recently edited first) |
+| `GET /api/preferences` | Effective user preferences (`theme`, `register`, `wide_layout`, `terminal`, `cache_warnings`, `recent_models`, `last_draft_project_id`, and `config` locks) |
+| `PATCH /api/preferences` | Update user preferences in SQLite (`409` if a key is locked in `config.toml`, `400` on invalid value); broadcasts `preferences.updated` |
+| `GET /api/ui-state` | Persisted global workbench layout (`rail_mode`, `rail_width`, `rail_collapsed`, `preview_width`, `preview_ratio`, `file_tree_open`, `session_sidebar_open`, `session_width`, `sidebar_collapsed`) |
+| `PATCH /api/ui-state` | Update global workbench layout in SQLite; broadcasts `ui_state.updated` |
 | `GET /api/fs/browse?path=...` | Local directory browser for adding projects (git repos sorted first, drive/home shortcuts) |
 | `POST /api/fs/pick-folder` | Opens native OS folder picker (`rfd`) on the local host |
 | `POST /api/internal/shutdown` | Opt-in graceful daemon shutdown (`{ token }`, gated on `ELIV_SHUTDOWN_TOKEN` env var; returns `404` when unset, `403` on mismatch). Used by the desktop wrapper to stop an auto-started daemon cleanly. |
@@ -52,6 +56,9 @@ All endpoints live under one Axum router (default `http://127.0.0.1:7420`). Ever
 | `POST /api/sessions/:id/resume` | Attach or re-spawn PTY via native resume flag (`{ cols?, rows? }` optional). Returns `409 Conflict` if a `project_local` hook is not enabled/synced. Un-settles if settled without bumping `last_activity_at`. |
 | `PATCH /api/sessions/:id` | Rename (`title`) and/or settle (`settled: true\|false`; settling kills any live PTY). Passing `cascade_children: true` when settling cancels active delegated children and settles idle ones. Reopening (`settled: false`) always reopens the session's settled delegated children too (their run state is unchanged). |
 | `POST /api/sessions/:id/kill` | Terminate live PTY process (keeps session record for transcript viewing & resume; preserves `last_activity_at`) |
+| `PATCH /api/sessions/:id/ui-state` | Persist per-session panel, tab, file-tree root, and terminal/transcript mode state in SQLite (capped at 200 most recent sessions); broadcasts `session.ui_state_updated` |
+| `POST /api/sessions/:id/ack-done` | Clear the daemon-owned one-shot `unread_done` attention badge for a session; broadcasts `session.upsert` |
+| `POST /api/sessions/:id/dismiss-cache-warning` | Dismiss the prompt-cache expiry warning for the session's current `last_activity_at` idle cycle; broadcasts `session.upsert` |
 | `DELETE /api/sessions/:id` | Permanently delete the session record **and its delegated descendants** (one transaction, children first), cancelling active runs and terminating their live PTYs; emits `session.removed` for every deleted session. Harness transcript files on disk are untouched |
 | `GET /api/sessions/:id/files` | List the session's Outputs (files the agent wrote, captured by hooks, or opened with `eliv open`) |
 | `DELETE /api/sessions/:id/files` | Clear the session's Outputs list (records only; files on disk are untouched) |
@@ -120,6 +127,9 @@ JSON text frames in both directions.
 - `preview.open` — `{ type, session_id, path, line }`
 - `preview.file_changed` — `{ type, path, mtime_ms }`
 - `delegation.updated` — `{ type, session_id, parent_session_id, status, state, result_summary, queued_messages, user_stepped_in, finished_at }`
+- `preferences.updated` — `{ type, preferences: PreferencesView }`
+- `ui_state.updated` — `{ type, workbench_state: WorkbenchState }`
+- `session.ui_state_updated` — `{ type, session_id, state: SessionUiState }`
 
 **Client → Server control frames:**
 - `{ "type": "preview.watch", "path": "<path>", "session_id": "<optional>" }` — registers a ref-counted, non-recursive parent-dir `notify` watch (scope-checked; auto-cleaned on socket disconnect).

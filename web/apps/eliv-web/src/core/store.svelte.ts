@@ -14,18 +14,14 @@ import { PreviewWatchClient } from './preview-watch';
 import { SearchStore } from './search.svelte';
 import { SessionActivityStore } from './session-activity.svelte';
 import * as uiState from './session-state';
+import { DEFAULT_COLLAPSED_SECTIONS, type SidebarSectionId } from './sidebar-sections';
 import * as se from './store-events';
 import * as helpers from './store-helpers';
+import * as sp from './store-preferences';
 import { TerminalPrefsStore } from './terminal-prefs.svelte';
 import type * as t from './types';
 import { UnreadDoneStore } from './unread-done.svelte';
-import {
-  computeWorkbenchLayout,
-  PREVIEW_RATIO_MAX,
-  PREVIEW_RATIO_MIN,
-  type SheetPaneId,
-  type WorkbenchLayoutResult,
-} from './workbench-layout';
+import { computeWorkbenchLayout, type SheetPaneId, type WorkbenchLayoutResult } from './workbench-layout';
 
 export class WorkbenchStore {
   readonly api: ApiClient;
@@ -54,31 +50,26 @@ export class WorkbenchStore {
   settingsTab = $state<t.SettingsTab>('projects');
   settingsProjectId = $state<string | null>(null);
   selectedSessionId = $state<string | null>(null);
-  sessionUi = $state.raw<uiState.SessionUiMap>(uiState.readSessionUiMap());
+  sessionUi = $state.raw<uiState.SessionUiMap>({});
   resumingIds = $state<ReadonlySet<string>>(new Set());
   connected = $state(false);
   loading = $state(true);
   error = $state<string | null>(null);
 
   viewportWidth = $state(globalThis.innerWidth);
-  railWidth = $state(layout.readStoredNumber('eliv.railWidth', layout.RAIL_DEFAULT, layout.RAIL_MIN, layout.RAIL_MAX));
-  railCustomized = $state(layout.hasStoredKey('eliv.railWidth'));
-  railCollapsed = $state(layout.readStoredBool('eliv.railCollapsed', false));
-  railMode = $state<t.RailMode>(layout.readStoredString('eliv.railMode', 'flat') === 'grouped' ? 'grouped' : 'flat');
+  railWidth = $state(layout.RAIL_DEFAULT);
+  railCustomized = $state(false);
+  railCollapsed = $state(false);
+  railMode = $state<t.RailMode>('flat');
   railProjectFilter = $state<string | null>(null);
   railStateFilter = $state<helpers.RailStateFilter | null>(null);
-  sessionSidebarOpen = $state(layout.readStoredBool('eliv.sessionSidebarOpen', globalThis.innerWidth >= 1280));
-  sessionWidth = $state(
-    layout.readStoredNumber('eliv.sessionWidth', layout.SESSION_DEFAULT, layout.SESSION_MIN, layout.SESSION_MAX),
-  );
-  sessionCustomized = $state(layout.hasStoredKey('eliv.sessionWidth'));
-  fileTreeOpen = $state(layout.readStoredBool('eliv.fileTreeOpen', false));
-  defaultPreviewWidth = $state(
-    layout.readStoredNumber('eliv.previewWidth', layout.PREVIEW_DEFAULT, layout.PREVIEW_MIN, layout.previewMaxWidth()),
-  );
-  previewRatio = $state<number | null>(
-    layout.readStoredFloat('eliv.previewRatio', PREVIEW_RATIO_MIN, PREVIEW_RATIO_MAX),
-  );
+  sessionSidebarOpen = $state(globalThis.innerWidth >= 1280);
+  sessionWidth = $state(layout.SESSION_DEFAULT);
+  sessionCustomized = $state(false);
+  sidebarCollapsed = $state<readonly SidebarSectionId[]>([...DEFAULT_COLLAPSED_SECTIONS]);
+  fileTreeOpen = $state(false);
+  defaultPreviewWidth = $state(layout.PREVIEW_DEFAULT);
+  previewRatio = $state<number | null>(null);
   activeSheet = $state<SheetPaneId | null>(null);
   resizing = $state(false);
   waitingOpen = $state(true);
@@ -94,7 +85,10 @@ export class WorkbenchStore {
     this.api = api;
     this.activity = new SessionActivityStore(api);
     this.drafts = new DraftsStore(api);
+    sp.bindStorePersistence(this);
   }
+
+  readonly lastProjectId = $derived(this.termPrefs.lastDraftProjectId);
 
   readonly selectedSession = $derived(
     this.selectedSessionId === null ? undefined : this.sessions.find((s) => s.id === this.selectedSessionId),
@@ -198,7 +192,13 @@ export class WorkbenchStore {
   }
   setRailMode(mode: t.RailMode): void {
     this.railMode = mode;
-    layout.writeStored('eliv.railMode', mode);
+    this.persistUiState({ rail_mode: mode });
+  }
+  toggleSidebarSection(id: SidebarSectionId): void {
+    sp.toggleSidebarSectionIn(this, id);
+  }
+  expandSidebarSection(id: SidebarSectionId): void {
+    sp.expandSidebarSectionIn(this, id);
   }
   openNewSession(projectId: string | null = null): void {
     this.drafts.openFresh(this, projectId);
@@ -226,7 +226,7 @@ export class WorkbenchStore {
   }
   toggleFileTree(): void {
     this.fileTreeOpen = !this.fileTreeOpen;
-    layout.writeStored('eliv.fileTreeOpen', String(this.fileTreeOpen));
+    this.persistUiState({ file_tree_open: this.fileTreeOpen });
     if (this.fileTreeOpen) {
       this.#patchActive({ previewOpen: true });
       if (!this.workbenchLayout.previewCanDock) this.activeSheet = 'preview';
@@ -234,7 +234,7 @@ export class WorkbenchStore {
   }
   setFileTreeRoot(treeRoot: string | null): void {
     this.fileTreeOpen = true;
-    layout.writeStored('eliv.fileTreeOpen', 'true');
+    this.persistUiState({ file_tree_open: true });
     this.#patchActive({ previewOpen: true, treeRoot });
     if (!this.workbenchLayout.previewCanDock) this.activeSheet = 'preview';
   }
@@ -360,15 +360,13 @@ export class WorkbenchStore {
     layout.dragSessionPane(event, this);
   }
   setPreviewDragWidth(sessionId: string, width: number): void {
-    this.sessionUi = uiState.patchSessionUi(
-      this.sessionUi,
-      sessionId,
-      { previewWidth: width, previewWide: false },
-      false,
-    );
+    this.sessionUi = uiState.patchSessionUi(this.sessionUi, sessionId, { previewWidth: width, previewWide: false });
   }
-  commitSessionUi(): void {
-    uiState.writeSessionUiMap(this.sessionUi);
+  commitSessionUi(sessionId: string): void {
+    sp.commitSessionPreviewUi(this.api, this.sessionUi, sessionId);
+  }
+  persistUiState(patch: t.WorkbenchStatePatch): void {
+    void this.api.prefs.patchUiState(patch).catch(() => {});
   }
   #focusSession(id: string, mode?: t.SessionDisplayMode): void {
     this.selectedSessionId = id;
@@ -383,6 +381,7 @@ export class WorkbenchStore {
   }
   patchSessionUiState(sessionId: string, patch: uiState.SessionUiPatch): void {
     this.sessionUi = uiState.patchSessionUi(this.sessionUi, sessionId, patch);
+    sp.persistSessionUiPatch(this.api, sessionId, patch);
   }
   openPreviewFromEvent(sessionId: string, path: string, line: number | null): void {
     this.patchSessionUiState(sessionId, uiState.openFileTabPatch(this.sessionUi[sessionId], path, line));
@@ -390,7 +389,7 @@ export class WorkbenchStore {
   }
   removeSessionById(sessionId: string): void {
     se.removeSessionFromState(this, sessionId);
-    this.unread.clear(sessionId);
+    this.unread.clear(sessionId, false);
     if (this.selectedSessionId === null) this.activity.bindSession(null);
     this.sessionUi = uiState.deleteSessionUi(this.sessionUi, sessionId);
   }

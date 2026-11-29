@@ -47,15 +47,18 @@ import type {
   UpdateSessionInput,
 } from './api-inputs';
 import { defaultBaseUrl, requestJson, requestVoid, toWsBase } from './api-transport';
+import { PreferencesApi } from './preferences-api';
 
 export type * from './api-inputs';
 
 /** Transport client isolated to HTTP + WebSocket so web/PWA and a future Tauri shell share one boundary. */
 export class ApiClient {
   readonly #baseUrl: string;
+  readonly prefs: PreferencesApi;
 
   constructor(baseUrl: string = defaultBaseUrl()) {
     this.#baseUrl = baseUrl.replace(/\/+$/u, '');
+    this.prefs = new PreferencesApi(this.#baseUrl);
   }
 
   wsEventsUrl(): string {

@@ -1,9 +1,8 @@
 /* oxlint-disable typescript/prefer-readonly-parameter-types -- ReadonlyMap parameters are only read or copied */
 import { sendDesktopNotification } from './desktop';
+import type { PreferencesView } from './preferences-types';
 import type { CacheWarningRule, HarnessKind, ProfilePublic, SessionView } from './types';
 
-const RULES_STORAGE_KEY = 'eliv.cacheWarnings';
-const DISMISSED_STORAGE_KEY = 'eliv.cacheWarningsDismissed';
 const MS_PER_MIN = 60_000;
 const VALID_HARNESSES: readonly HarnessKind[] = ['claude', 'agy', 'pi'];
 
@@ -14,68 +13,6 @@ export interface ExpiringSession {
   readonly remainingMs: number;
   readonly remainingMins: number;
   readonly notify: boolean;
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null;
-}
-
-function parseRule(raw: unknown): CacheWarningRule | null {
-  if (!isRecord(raw)) return null;
-  const warn = typeof raw['warn_after_mins'] === 'number' ? Math.floor(raw['warn_after_mins']) : 0;
-  const expire = typeof raw['expire_after_mins'] === 'number' ? Math.floor(raw['expire_after_mins']) : 0;
-  const notify = raw['notify'] !== false;
-  if (!Number.isFinite(warn) || !Number.isFinite(expire) || warn < 0 || expire < 0) return null;
-  return { warn_after_mins: warn, expire_after_mins: expire, notify };
-}
-
-function readStoredRules(): HarnessCacheRules {
-  try {
-    const raw = globalThis.localStorage.getItem(RULES_STORAGE_KEY);
-    if (raw === null) return {};
-    const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed)) return {};
-    const out: Partial<Record<HarnessKind, CacheWarningRule>> = {};
-    for (const harness of VALID_HARNESSES) {
-      const rule = parseRule(parsed[harness]);
-      if (rule !== null) out[harness] = rule;
-    }
-    return out;
-  } catch {
-    return {};
-  }
-}
-
-function writeStoredRules(rules: HarnessCacheRules): void {
-  try {
-    globalThis.localStorage.setItem(RULES_STORAGE_KEY, JSON.stringify(rules));
-  } catch {
-    // Ignore storage errors.
-  }
-}
-
-function readDismissed(): ReadonlyMap<string, number> {
-  try {
-    const raw = globalThis.sessionStorage.getItem(DISMISSED_STORAGE_KEY);
-    if (raw === null) return new Map();
-    const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed)) return new Map();
-    const map = new Map<string, number>();
-    for (const [id, ts] of Object.entries(parsed)) {
-      if (typeof ts === 'number' && Number.isFinite(ts)) map.set(id, ts);
-    }
-    return map;
-  } catch {
-    return new Map();
-  }
-}
-
-function writeDismissed(map: ReadonlyMap<string, number>): void {
-  try {
-    globalThis.sessionStorage.setItem(DISMISSED_STORAGE_KEY, JSON.stringify(Object.fromEntries(map)));
-  } catch {
-    // Ignore storage errors.
-  }
 }
 
 /** Resolves the active cache warning rule for a profile: `config.toml` wins over UI settings. */
@@ -99,10 +36,7 @@ export function formatCacheRemaining(remainingMs: number): string {
 
 /**
  * Selects unsettled idle root sessions sitting inside `[warn_after_mins, expire_after_mins)` since `last_activity_at`
- * and not dismissed for the current idle cycle, ordered soonest-to-expire first. A stopped terminal counts too: the
- * prompt cache lives with the provider and stays warm across a stopped terminal or an ELIV restart, so resuming in
- * time still hits it. A session left at a compaction is skipped: what remains of its context is small, so a cold
- * cache costs little, and compacting is how a session gets set aside.
+ * and not dismissed for the current idle cycle, ordered soonest-to-expire first.
  */
 export function evaluateExpiringSessions(
   sessions: readonly SessionView[],
@@ -117,6 +51,7 @@ export function evaluateExpiringSessions(
     if (session.compacted_at !== undefined) continue;
     const rule = resolveCacheWarningRule(profilesByName.get(session.profile_name), uiRules);
     if (rule === null) continue;
+    if (session.cache_warning_dismissed_at === session.last_activity_at) continue;
     if (dismissed.get(session.id) === session.last_activity_at) continue;
     const idleMs = nowMs - session.last_activity_at;
     const warnMs = rule.warn_after_mins * MS_PER_MIN;
@@ -133,27 +68,48 @@ export function evaluateExpiringSessions(
   return out.toSorted((a, b) => a.remainingMs - b.remainingMs);
 }
 
+interface CacheWarningPersistence {
+  readonly saveRule: (harness: HarnessKind, rule: CacheWarningRule | null) => Promise<void>;
+  readonly dismissSession: (sessionId: string) => Promise<void>;
+}
+
+/** Rust-backed cache warning rules and server-synced dismissals (zero browser storage). */
 export class CacheWarningStore {
-  uiRules = $state<HarnessCacheRules>(readStoredRules());
-  dismissed = $state<ReadonlyMap<string, number>>(readDismissed());
+  uiRules = $state.raw<HarnessCacheRules>({});
+  dismissed = $state.raw<ReadonlyMap<string, number>>(new Map());
   readonly #notified = new Map<string, number>();
+  #persist: CacheWarningPersistence | null = null;
+
+  bindPersist(persist: CacheWarningPersistence): void {
+    this.#persist = persist;
+  }
+
+  hydrate(prefs: PreferencesView): void {
+    const out: Partial<Record<HarnessKind, CacheWarningRule>> = {};
+    for (const harness of VALID_HARNESSES) {
+      const rule = prefs.cache_warnings[harness];
+      if (rule !== undefined) out[harness] = rule;
+    }
+    this.uiRules = out;
+  }
 
   setHarnessRule(harness: HarnessKind, rule: CacheWarningRule | null): void {
     const next: Partial<Record<HarnessKind, CacheWarningRule>> = { ...this.uiRules };
+    let normalized: CacheWarningRule | null = null;
     if (rule === null || rule.warn_after_mins <= 0) {
       delete next[harness];
     } else {
       const expire = Math.max(rule.warn_after_mins + 1, rule.expire_after_mins);
-      next[harness] = { warn_after_mins: rule.warn_after_mins, expire_after_mins: expire, notify: rule.notify };
+      normalized = { warn_after_mins: rule.warn_after_mins, expire_after_mins: expire, notify: rule.notify };
+      next[harness] = normalized;
     }
     this.uiRules = next;
-    writeStoredRules(next);
+    void this.#persist?.saveRule(harness, normalized);
   }
 
   dismiss(sessionId: string, lastActivityAt: number): void {
-    const next = new Map([...this.dismissed, [sessionId, lastActivityAt]]);
-    this.dismissed = next;
-    writeDismissed(next);
+    this.dismissed = new Map([...this.dismissed, [sessionId, lastActivityAt]]);
+    void this.#persist?.dismissSession(sessionId);
   }
 
   evaluate(

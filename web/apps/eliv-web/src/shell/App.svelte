@@ -23,11 +23,22 @@
   import WorkbenchPalette from './WorkbenchPalette.svelte';
   import './workbench.css';
 
-  const theme = new Theme(document.documentElement, globalThis.localStorage);
-  if (globalThis.localStorage.getItem('vl-theme') === null) theme.set('dark');
-  const register = new Register(document.documentElement, globalThis.localStorage);
+  const initialTheme = document.documentElement.dataset['theme'];
+  const initialRegister = document.documentElement.dataset['register'];
+  const theme = new Theme(document.documentElement, undefined);
+  const register = new Register(document.documentElement, undefined);
   const store = provideWorkbench(new WorkbenchStore());
+  if (initialTheme === 'light' || initialTheme === 'dark') store.termPrefs.theme = initialTheme;
+  if (initialRegister === 'grid' || initialRegister === 'studio' || initialRegister === 'terminal') {
+    store.termPrefs.register = initialRegister;
+  }
 
+  $effect(() => {
+    theme.set(store.termPrefs.theme);
+  });
+  $effect(() => {
+    register.set(store.termPrefs.register);
+  });
   $effect(() => store.start());
   $effect(() => trackPointerHeld(globalThis, document.documentElement));
   $effect(() =>
@@ -123,7 +134,7 @@
           {#if store.view === 'overview'}
             <OverviewPane />
           {:else if store.view === 'settings'}
-            <SettingsPane {theme} {register} />
+            <SettingsPane />
           {:else if store.view === 'search'}
             <SearchPane />
           {:else if store.view === 'draft'}

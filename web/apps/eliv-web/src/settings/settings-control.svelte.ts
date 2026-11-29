@@ -1,6 +1,6 @@
 /* oxlint-disable prefer-readonly-parameter-types -- settings controller writing terminal preferences on the store */
 import { REGISTERS, type IconName, type RegisterChoice, type Segment, type SelectOption, type Toaster } from 'veil-ui';
-import type { HarnessKind, HookMode, SettingsTab, WorkbenchStore } from '$core';
+import type { HarnessKind, HookMode, SettingsTab, ThemePreference, WorkbenchStore } from '$core';
 
 export interface SettingsNavItem {
   readonly id: SettingsTab;
@@ -30,6 +30,24 @@ export const WIDE_LAYOUT_SEGMENTS: readonly Segment[] = [
   { value: 'center', label: 'Center' },
   { value: 'fill', label: 'Fill' },
 ];
+
+export const THEME_SEGMENTS: readonly Segment[] = [
+  { value: 'light', label: 'Light', icon: 'sun', iconOnly: true },
+  { value: 'auto', label: 'Match the system', icon: 'monitor', iconOnly: true },
+  { value: 'dark', label: 'Dark', icon: 'moon', iconOnly: true },
+];
+
+export function asThemePreference(value: string): ThemePreference {
+  return value === 'light' || value === 'auto' ? value : 'dark';
+}
+
+export function themeLabel(value: ThemePreference): string {
+  return value === 'light' ? 'Light' : value === 'auto' ? 'System' : 'Dark';
+}
+
+export function registerLabel(value: RegisterChoice): string {
+  return REGISTERS.find((r) => r.value === value)?.label ?? value;
+}
 
 export const FONT_SIZE_OPTIONS: readonly SelectOption[] = [12, 13, 14, 15, 16, 17, 18].map((n) => ({
   value: String(n),

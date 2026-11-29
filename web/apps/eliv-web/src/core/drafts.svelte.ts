@@ -8,13 +8,11 @@ import {
   draftInputOf,
   initialWorking,
   profileForProjectSwitch,
-  rememberLastDraftProject,
   removeDraft,
   upsertDraft,
   workingOfDraft,
 } from './draft-helpers';
 import type { DraftRecord, DraftServerEvent } from './draft-types';
-import { rememberProfileModel } from './model-catalog';
 import type { MainView, ServerEvent, SessionView } from './types';
 
 /** How long typing rests before a draft is saved. */
@@ -235,8 +233,6 @@ export class DraftsStore {
       });
       slot.closed = true;
       if (slot.id !== null) this.list = removeDraft(this.list, slot.id);
-      rememberLastDraftProject(draft.projectId);
-      if (draft.model !== '') rememberProfileModel(draft.profile, draft.model);
       if (this.#slot === slot) this.#load(slotFor(null, { ...draft, cwd: '', body: '' }));
     } catch (err) {
       this.error = err instanceof Error ? err.message : 'Failed to start session';

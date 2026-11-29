@@ -1,9 +1,7 @@
-import { normalizePathKey, omitKey } from './store-helpers';
+import type { SessionUiServerPatch, SessionUiServerState } from './preferences-types';
+import { omitKey } from './store-helpers';
 import type { DiffMode, SessionDisplayMode, WorkspaceTab } from './types';
-import { MAX_OPEN_TABS, parseOpenTabs } from './workspace-tabs';
-
-const STORAGE_KEY = 'eliv.sessionUi';
-const MAX_ENTRIES = 200;
+import { parseOpenTabs } from './workspace-tabs';
 
 export {
   closeFileTabPatch,
@@ -63,115 +61,47 @@ const DEFAULT_STATE: SessionUiState = {
   touchedAt: 0,
 };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
-function parseLegacyOpenFiles(raw: unknown): readonly string[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const item of raw) {
-    if (typeof item !== 'string' || item.trim() === '') continue;
-    const key = normalizePathKey(item);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(item);
-    if (out.length >= MAX_OPEN_TABS) break;
-  }
-  return out;
-}
-
-function optStr(raw: unknown): string | null | undefined {
-  return typeof raw === 'string' ? raw : raw === null ? null : undefined;
-}
-
-function optNum(raw: unknown): number | null | undefined {
-  return typeof raw === 'number' && Number.isFinite(raw) ? raw : raw === null ? null : undefined;
-}
-
-function parseOptionalFields(raw: Readonly<Record<string, unknown>>): Partial<SessionUiState> {
-  const width = optNum(raw['previewWidth']);
-  const mode = raw['mode'] === 'terminal' || raw['mode'] === 'transcript' ? raw['mode'] : undefined;
-  const treeRoot = optStr(raw['treeRoot']);
-  const activeTabId = optStr(raw['activeTabId']);
-  const openTabs = parseOpenTabs(raw['openTabs']);
-  const activeFile = optStr(raw['activeFile']);
-  const activeLine = optNum(raw['activeLine']);
-  const openFiles = parseLegacyOpenFiles(raw['openFiles']);
+export function sessionUiFromServer(raw: SessionUiServerState): SessionUiState {
+  const openTabs = parseOpenTabs(raw.open_tabs);
+  const mode = raw.mode === 'terminal' || raw.mode === 'transcript' ? raw.mode : undefined;
   return {
-    ...(typeof width === 'number' ? { previewWidth: width } : {}),
-    ...(treeRoot === undefined ? {} : { treeRoot }),
+    previewOpen: raw.preview_open,
+    previewWide: raw.preview_wide,
+    ...(typeof raw.preview_width === 'number' ? { previewWidth: raw.preview_width } : {}),
+    ...(raw.tree_root === undefined ? {} : { treeRoot: raw.tree_root }),
     ...(mode === undefined ? {} : { mode }),
-    ...(activeTabId === undefined ? {} : { activeTabId }),
+    ...(raw.active_tab_id === undefined ? {} : { activeTabId: raw.active_tab_id }),
     ...(openTabs === undefined ? {} : { openTabs }),
-    ...(activeFile === undefined ? {} : { activeFile }),
-    ...(activeLine === undefined ? {} : { activeLine }),
-    ...(openFiles === undefined ? {} : { openFiles }),
+    touchedAt: raw.touched_at,
   };
 }
 
-function parseEntry(raw: unknown): SessionUiState | null {
-  if (!isRecord(raw)) return null;
-  const previewOpen = raw['previewOpen'] === true;
-  const previewWide = raw['previewWide'] === true;
-  const touchedAt = typeof raw['touchedAt'] === 'number' && Number.isFinite(raw['touchedAt']) ? raw['touchedAt'] : 0;
-  return { previewOpen, previewWide, ...parseOptionalFields(raw), touchedAt };
+export function sessionUiMapFromServer(raw: Readonly<Record<string, SessionUiServerState>> | undefined): SessionUiMap {
+  if (raw === undefined) return {};
+  const out: Record<string, SessionUiState> = {};
+  for (const [id, entry] of Object.entries(raw)) out[id] = sessionUiFromServer(entry);
+  return out;
 }
 
-export function readSessionUiMap(): SessionUiMap {
-  try {
-    const raw = globalThis.localStorage.getItem(STORAGE_KEY);
-    if (raw === null) return {};
-    const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed)) return {};
-    const result: Record<string, SessionUiState> = {};
-    for (const [id, value] of Object.entries(parsed)) {
-      const entry = parseEntry(value);
-      if (entry !== null) result[id] = entry;
-    }
-    return result;
-  } catch {
-    return {};
-  }
+export function sessionUiPatchToServer(patch: SessionUiPatch): SessionUiServerPatch {
+  return {
+    ...(patch.previewOpen === undefined ? {} : { preview_open: patch.previewOpen }),
+    ...(patch.previewWide === undefined ? {} : { preview_wide: patch.previewWide }),
+    ...(patch.previewWidth === undefined ? {} : { preview_width: patch.previewWidth }),
+    ...(patch.treeRoot === undefined ? {} : { tree_root: patch.treeRoot }),
+    ...(patch.mode === undefined ? {} : { mode: patch.mode }),
+    ...(patch.activeTabId === undefined ? {} : { active_tab_id: patch.activeTabId }),
+    ...(patch.openTabs === undefined ? {} : { open_tabs: patch.openTabs }),
+  };
 }
 
-export function writeSessionUiMap(map: SessionUiMap): void {
-  try {
-    const entries = Object.entries(map);
-    const trimmed =
-      entries.length <= MAX_ENTRIES
-        ? map
-        : Object.fromEntries(
-            entries
-              .toSorted(
-                (a: readonly [string, SessionUiState], b: readonly [string, SessionUiState]) =>
-                  b[1].touchedAt - a[1].touchedAt,
-              )
-              .slice(0, MAX_ENTRIES),
-          );
-    globalThis.localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
-  } catch {
-    // Storage unavailable.
-  }
-}
-
-export function patchSessionUi(
-  map: SessionUiMap,
-  sessionId: string,
-  patch: SessionUiPatch,
-  persist = true,
-): SessionUiMap {
+export function patchSessionUi(map: SessionUiMap, sessionId: string, patch: SessionUiPatch): SessionUiMap {
   const prev = map[sessionId] ?? DEFAULT_STATE;
   const next: SessionUiState = { ...prev, ...patch, touchedAt: Date.now() };
-  const updated: SessionUiMap = { ...map, [sessionId]: next };
-  if (persist) writeSessionUiMap(updated);
-  return updated;
+  return { ...map, [sessionId]: next };
 }
 
 export function deleteSessionUi(map: SessionUiMap, sessionId: string): SessionUiMap {
   if (map[sessionId] === undefined) return map;
-  const next = omitKey(map, sessionId);
-  writeSessionUiMap(next);
-  return next;
+  return omitKey(map, sessionId);
 }

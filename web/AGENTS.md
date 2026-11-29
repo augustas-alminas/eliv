@@ -21,6 +21,7 @@ Applies to `web/` (`veil-tokens`, `veil-ui`, `architecture`, and `eliv-web`).
 - **Windows case-safety:** Never pair `Foo.svelte` with `foo.svelte.ts` in the same folder (breaks case-insensitive Windows type checking).
 - **Class ownership:** Each global CSS class has its base rules in a single stylesheet (`class-ownership.test.ts`).
 - **Component map parity:** Every component folder in `packages/veil-ui/src/components/` must match `spec/component-map.md` in both directions.
+- **Zero browser storage:** Apps never read or write `localStorage`, `sessionStorage`, `indexedDB`, or `document.cookie` (`browser-storage.test.ts`). Persist user preferences, workbench layout, and attention state through the Rust daemon API (`/api/preferences`, `/api/ui-state`, `/api/sessions/:id/ui-state`).
 - **Drags over iframes:** Pane-width drags go through `startDragWidth` (`core/layout.ts`); while a pointer button is held, `trackPointerHeld` sets `<html data-pointer-held>` so preview iframes disable pointer events and never swallow drags.
 
 ## Verification
