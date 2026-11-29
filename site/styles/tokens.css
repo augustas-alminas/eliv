@@ -1,0 +1,229 @@
+/* Veil design tokens for the ELIV landing page.
+   Values mirror web/packages/veil-tokens/src/tokens.css and
+   web/apps/eliv-web/src/terminal/theme.ts so the site matches ELIV in both themes. */
+
+@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url('../assets/fonts/ibm-plex-sans-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('../assets/fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('../assets/fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('../assets/fonts/ibm-plex-mono-latin-600-normal.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+
+  --vl-font-ui: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+  --vl-font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --vl-weight-body: 450;
+  --vl-weight-ui: 500;
+  --vl-weight-strong: 600;
+  --vl-weight-heading: 600;
+  --vl-weight-mono: 400;
+  --vl-weight-mono-strong: 500;
+
+  --vl-radius-xs: 1px;
+  --vl-radius-sm: 2px;
+  --vl-radius: 2px;
+  --vl-radius-lg: 3px;
+  --vl-ease: cubic-bezier(0.2, 0, 0, 1);
+  --vl-duration-1: 110ms;
+  --vl-duration-2: 180ms;
+
+  /* Veil Light */
+  --vl-ground: #fdfcff;
+  --vl-surface: #ffffff;
+  --vl-nav: #f9f8fc;
+  --vl-sunken: #f3f2f6;
+  --vl-hover: rgba(31, 29, 33, 0.045);
+  --vl-pressed: rgba(31, 29, 33, 0.08);
+  --vl-selected: #f4f1fc;
+  --vl-line: #e0dfe2;
+  --vl-line-strong: #c1c0c4;
+  --vl-line-control: #8d8b90;
+  --vl-ink: #1f1d21;
+  --vl-ink-2: #5a585d;
+  --vl-ink-3: #76757a;
+  --vl-accent-ink: #5e4f78;
+  --vl-accent-fill: #594976;
+  --vl-accent-fill-hover: #4e3e68;
+  --vl-on-accent: #ffffff;
+  --vl-accent-soft: #f4f1fc;
+  --vl-accent-edge: #6f5f8e;
+  --vl-focus: #6f5f8e;
+  --vl-ok-ink: #2b6241;
+  --vl-ok-bg: #eaf7ee;
+  --vl-ok-dot: #397852;
+  --vl-warn-ink: #724d0b;
+  --vl-warn-bg: #fbf2e5;
+  --vl-warn-dot: #8a5f18;
+  --vl-fail-ink: #87383e;
+  --vl-fail-bg: #ffefef;
+  --vl-fail-dot: #a2484e;
+  --vl-info-ink: #3b577a;
+  --vl-info-bg: #edf4fd;
+  --vl-info-dot: #4b6b94;
+  --vl-diff-add-bg: #eaf7ee;
+  --vl-diff-del-bg: #ffefef;
+  --vl-topbar-veil: rgba(253, 252, 255, 0.9);
+  --vl-shadow-raise: 0 1px 1px rgba(13, 14, 18, 0.06);
+  --vl-shadow-stage: 0 18px 48px rgba(31, 29, 33, 0.11), 0 1px 3px rgba(31, 29, 33, 0.08);
+
+  /* Harness brand marks (Veil Light, L=0.52) */
+  --hm-claude: oklch(0.52 0.14 40);
+  --hm-agy: oklch(0.52 0.145 258);
+  --hm-pi: oklch(0.52 0.115 160);
+  --hm-shell: var(--vl-ink-3);
+
+  /* Terminal ANSI palette (matches eliv-web/src/terminal/theme.ts LIGHT_ANSI) */
+  --term-bg: var(--vl-sunken);
+  --term-fg: var(--vl-ink);
+  --term-dim: #6f6d75;
+  --term-red: #a6363f;
+  --term-green: #2b6b45;
+  --term-yellow: #8a5a12;
+  --term-blue: #355c99;
+  --term-magenta: #654c8a;
+  --term-cyan: #246b70;
+  --term-prompt-bg: rgba(31, 29, 33, 0.045);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --vl-ground: #151418;
+    --vl-surface: #1d1c20;
+    --vl-nav: #100f12;
+    --vl-sunken: #100f12;
+    --vl-hover: rgba(233, 230, 238, 0.06);
+    --vl-pressed: rgba(233, 230, 238, 0.1);
+    --vl-selected: #1e1b23;
+    --vl-line: #312f34;
+    --vl-line-strong: #504f54;
+    --vl-line-control: #817f86;
+    --vl-ink: #e9e6ee;
+    --vl-ink-2: #d0cdd5;
+    --vl-ink-3: #a5a3ab;
+    --vl-accent-ink: #ded2f6;
+    --vl-accent-fill: #d6c9f0;
+    --vl-accent-fill-hover: #e3d7fc;
+    --vl-on-accent: #100f12;
+    --vl-accent-soft: #24202c;
+    --vl-accent-edge: #a094b9;
+    --vl-focus: #a094b9;
+    --vl-ok-ink: #a7e1ba;
+    --vl-ok-bg: #122017;
+    --vl-ok-dot: #6cac83;
+    --vl-warn-ink: #f4c98e;
+    --vl-warn-bg: #251a0c;
+    --vl-warn-dot: #c09250;
+    --vl-fail-ink: #ffbebe;
+    --vl-fail-bg: #2b1516;
+    --vl-fail-dot: #dc7b7f;
+    --vl-info-ink: #b4d4fd;
+    --vl-info-bg: #151d27;
+    --vl-info-dot: #7c9eca;
+    --vl-diff-add-bg: #122017;
+    --vl-diff-del-bg: #2b1516;
+    --vl-topbar-veil: rgba(16, 15, 18, 0.9);
+    --vl-shadow-raise: 0 1px 1px rgba(0, 0, 0, 0.5);
+    --vl-shadow-stage: 0 24px 64px rgba(0, 0, 0, 0.55), 0 1px 2px rgba(0, 0, 0, 0.45);
+
+    --hm-claude: oklch(0.69 0.14 40);
+    --hm-agy: oklch(0.69 0.15 258);
+    --hm-pi: oklch(0.69 0.14 160);
+    --hm-shell: var(--vl-ink-3);
+
+    --term-bg: var(--vl-sunken);
+    --term-fg: var(--vl-ink-2);
+    --term-dim: #7b7885;
+    --term-red: #ea8b92;
+    --term-green: #81ca9e;
+    --term-yellow: #e6bd7c;
+    --term-blue: #8fb7f2;
+    --term-magenta: #c3afe8;
+    --term-cyan: #80cfcf;
+    --term-prompt-bg: rgba(233, 230, 238, 0.045);
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --vl-ground: #151418;
+  --vl-surface: #1d1c20;
+  --vl-nav: #100f12;
+  --vl-sunken: #100f12;
+  --vl-hover: rgba(233, 230, 238, 0.06);
+  --vl-pressed: rgba(233, 230, 238, 0.1);
+  --vl-selected: #1e1b23;
+  --vl-line: #312f34;
+  --vl-line-strong: #504f54;
+  --vl-line-control: #817f86;
+  --vl-ink: #e9e6ee;
+  --vl-ink-2: #d0cdd5;
+  --vl-ink-3: #a5a3ab;
+  --vl-accent-ink: #ded2f6;
+  --vl-accent-fill: #d6c9f0;
+  --vl-accent-fill-hover: #e3d7fc;
+  --vl-on-accent: #100f12;
+  --vl-accent-soft: #24202c;
+  --vl-accent-edge: #a094b9;
+  --vl-focus: #a094b9;
+  --vl-ok-ink: #a7e1ba;
+  --vl-ok-bg: #122017;
+  --vl-ok-dot: #6cac83;
+  --vl-warn-ink: #f4c98e;
+  --vl-warn-bg: #251a0c;
+  --vl-warn-dot: #c09250;
+  --vl-fail-ink: #ffbebe;
+  --vl-fail-bg: #2b1516;
+  --vl-fail-dot: #dc7b7f;
+  --vl-info-ink: #b4d4fd;
+  --vl-info-bg: #151d27;
+  --vl-info-dot: #7c9eca;
+  --vl-diff-add-bg: #122017;
+  --vl-diff-del-bg: #2b1516;
+  --vl-topbar-veil: rgba(16, 15, 18, 0.9);
+  --vl-shadow-raise: 0 1px 1px rgba(0, 0, 0, 0.5);
+  --vl-shadow-stage: 0 24px 64px rgba(0, 0, 0, 0.55), 0 1px 2px rgba(0, 0, 0, 0.45);
+
+  --hm-claude: oklch(0.69 0.14 40);
+  --hm-agy: oklch(0.69 0.15 258);
+  --hm-pi: oklch(0.69 0.14 160);
+  --hm-shell: var(--vl-ink-3);
+
+  --term-bg: var(--vl-sunken);
+  --term-fg: var(--vl-ink-2);
+  --term-dim: #7b7885;
+  --term-red: #ea8b92;
+  --term-green: #81ca9e;
+  --term-yellow: #e6bd7c;
+  --term-blue: #8fb7f2;
+  --term-magenta: #c3afe8;
+  --term-cyan: #80cfcf;
+  --term-prompt-bg: rgba(233, 230, 238, 0.045);
+}
