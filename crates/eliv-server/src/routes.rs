@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
-use tower_http::services::{ServeDir, ServeFile};
+use tower_http::services::ServeDir;
 use tracing::debug;
 
 pub fn router(state: Arc<AppState>, ui_dir: Option<PathBuf>) -> Router {
@@ -35,6 +35,14 @@ pub fn router(state: Arc<AppState>, ui_dir: Option<PathBuf>) -> Router {
         .route("/api/health", get(health))
         .route("/api/internal/shutdown", post(internal_shutdown))
         .route("/api/bootstrap", get(bootstrap))
+        .route(
+            "/api/preferences",
+            get(crate::preferences::get_preferences).patch(crate::preferences::patch_preferences),
+        )
+        .route(
+            "/api/ui-state",
+            get(crate::preferences::get_ui_state).patch(crate::preferences::patch_ui_state),
+        )
         .route(
             "/api/profiles",
             get(crate::profiles::list_profiles).post(crate::profiles::create_profile),
@@ -82,6 +90,18 @@ pub fn router(state: Arc<AppState>, ui_dir: Option<PathBuf>) -> Router {
         )
         .route("/api/sessions/{id}/resume", post(resume_session))
         .route("/api/sessions/{id}/kill", post(kill_session))
+        .route(
+            "/api/sessions/{id}/ui-state",
+            patch(crate::preferences::patch_session_ui_state),
+        )
+        .route(
+            "/api/sessions/{id}/ack-done",
+            post(crate::preferences::ack_session_done),
+        )
+        .route(
+            "/api/sessions/{id}/dismiss-cache-warning",
+            post(crate::preferences::dismiss_cache_warning),
+        )
         .route("/api/sessions/{id}/prs/refresh", post(refresh_session_prs))
         .route("/api/prs/refresh", post(refresh_prs))
         .route(
@@ -134,17 +154,52 @@ pub fn router(state: Arc<AppState>, ui_dir: Option<PathBuf>) -> Router {
         .route("/api/preview/open-in-editor", post(preview::open_in_editor))
         .route("/api/preview/reveal", post(preview::reveal_in_explorer))
         .route("/ws/events", get(ws_events))
-        .route("/ws/pty/{id}", get(ws_pty))
-        .with_state(state);
+        .route("/ws/pty/{id}", get(ws_pty));
 
     let app = if let Some(dir) = ui_dir {
-        let index = dir.join("index.html");
-        api.fallback_service(ServeDir::new(dir).fallback(ServeFile::new(index)))
+        let index_path = Arc::new(dir.join("index.html"));
+        let root_index = Arc::clone(&index_path);
+        let fallback_index = Arc::clone(&index_path);
+        let fallback_state = Arc::clone(&state);
+        api.route(
+            "/",
+            get(move |State(st): State<Arc<AppState>>| {
+                let path = Arc::clone(&root_index);
+                async move { serve_disk_index(st, path).await }
+            }),
+        )
+        .fallback_service(
+            ServeDir::new(dir)
+                .append_index_html_on_directories(false)
+                .fallback(get(move || {
+                    let st = Arc::clone(&fallback_state);
+                    let path = Arc::clone(&fallback_index);
+                    async move { serve_disk_index(st, path).await }
+                })),
+        )
+        .with_state(state)
     } else {
-        api.fallback(embedded_ui::fallback_handler)
+        api.fallback(embedded_ui::fallback_handler).with_state(state)
     };
 
     app.layer(middleware::from_fn_with_state(own_hosts, same_origin_only))
+}
+
+async fn serve_disk_index(state: Arc<AppState>, index_path: Arc<PathBuf>) -> Response {
+    match tokio::fs::read(&*index_path).await {
+        Ok(bytes) => {
+            let prefs = state.preferences_view();
+            let rendered =
+                crate::preferences::inject_html_theme_attrs(bytes, &prefs.theme, &prefs.register);
+            Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+                .header(header::CACHE_CONTROL, "no-cache")
+                .body(axum::body::Body::from(rendered))
+                .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+        }
+        Err(_) => (StatusCode::NOT_FOUND, "Not found").into_response(),
+    }
 }
 
 /// `host:port` forms that name this daemon: loopback names at its port, and the address it was bound to.
@@ -333,17 +388,28 @@ async fn bootstrap(
         );
     }
 
+    let preferences = state.preferences_view();
+    let workbench_state = state.workbench_state();
+    let session_ui = state
+        .db
+        .list_session_ui_states(eliv_core::preferences::MAX_SESSION_UI_ENTRIES)
+        .unwrap_or_default();
+
     Ok(Json(BootstrapResponse {
         version: env!("CARGO_PKG_VERSION").to_string(),
         config_path: state.config_path.to_string_lossy().into_owned(),
         ui: UiPublic {
-            theme: state.config.ui.theme.clone(),
-            register: state.config.ui.register.clone(),
-            font_size: state.config.terminal.font_size,
-            font_family: state.config.terminal.font_family.clone(),
-            line_height: state.config.terminal.line_height,
-            renderer: state.config.terminal.renderer.clone(),
+            theme: preferences.theme.clone(),
+            register: preferences.register.clone(),
+            font_size: preferences.terminal.font_size,
+            font_family: preferences.terminal.font_family.clone(),
+            line_height: preferences.terminal.line_height,
+            renderer: preferences.terminal.renderer.clone(),
         },
+        preferences,
+        workbench_state,
+        session_ui,
+        model_catalog: eliv_core::preferences::default_model_catalog(),
         profiles,
         projects,
         project_hooks,
@@ -806,6 +872,12 @@ async fn create_session(
         return Err(ApiError::internal(format!("Failed to start session: {err}")));
     }
     plan.started(&state);
+    crate::preferences::record_session_launch_prefs(
+        &state,
+        &project.id,
+        &req.profile,
+        req.model.as_deref(),
+    );
 
     let view = state.session_view(record);
     state.broadcast(ServerEvent::SessionUpsert {
@@ -1401,6 +1473,7 @@ async fn update_session(
                 state.delegations.cascade_parent_settle(&state, &id).await;
             }
             state.clear_session_subagents(&id);
+            state.set_unread_done(&id, false);
             state.kill_session_companions(&id);
             state.pty.kill(&id);
         }
@@ -1511,6 +1584,7 @@ async fn resume_session(
         .pty
         .spawn(id.clone(), &spec, cols, rows, state.spawn_exit_handler())
         .map_err(|e| ApiError::internal(format!("Failed to resume session: {e}")))?;
+    state.set_unread_done(&id, false);
 
     let updated = state
         .db
@@ -1584,6 +1658,7 @@ async fn kill_session(
         state.delegations.cancel_if_active_sync(&state, &id);
     }
     state.clear_session_subagents(&id);
+    state.set_unread_done(&id, false);
     state.kill_session_companions(&id);
     state.pty.kill(&id);
     let updated = state
@@ -1612,6 +1687,7 @@ async fn delete_session(
     for sid in &tree {
         state.delegations.cancel_if_active_sync(&state, sid);
         state.clear_session_subagents(sid);
+        state.clear_session_attention_cache(sid);
         state.kill_session_companions(sid);
         state.pty.kill(sid);
     }
@@ -2403,7 +2479,8 @@ async fn ingest_hook(
         .unwrap_or("");
 
     let norm = eliv_providers::provider_for(kind).normalize_hook(event_name, &req.payload);
-    let was_working = session.status == SessionStatus::Working;
+    let prev_status = session.status;
+    let was_working = prev_status == SessionStatus::Working;
 
     let mut changed = false;
     let native_changed = norm
@@ -2507,6 +2584,22 @@ async fn ingest_hook(
     let next_status = effective_status.as_ref().map(|(status, _)| *status);
     if crate::compaction::on_hook(&state, &session, &norm, was_working, next_status) {
         changed = true;
+    }
+
+    if session.kind == SessionKind::Interactive && session.parent_session_id.is_none() {
+        let pty_alive = state.pty.is_alive(&session.id);
+        let finished_work = matches!(prev_status, SessionStatus::Working | SessionStatus::Starting)
+            && session.status == SessionStatus::Idle
+            && pty_alive;
+        if finished_work {
+            if state.set_unread_done(&session.id, true) {
+                changed = true;
+            }
+        } else if (session.status != SessionStatus::Idle || !pty_alive)
+            && state.set_unread_done(&session.id, false)
+        {
+            changed = true;
+        }
     }
 
     let hook_output = state

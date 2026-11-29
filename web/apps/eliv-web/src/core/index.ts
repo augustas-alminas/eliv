@@ -39,12 +39,12 @@ export {
   type Size2D,
 } from './image-viewport';
 export {
+  DEFAULT_COLLAPSED_SECTIONS,
+  normalizeCollapsedSections,
   parseCollapsedSections,
-  readCollapsedSections,
   serializeCollapsedSections,
   setCollapsedSection,
   toggleCollapsedSection,
-  writeCollapsedSections,
   type SidebarSectionId,
 } from './sidebar-sections';
 export { CompanionActionsStore, type ActionToastSink, type OpenSideTerminalOptions } from './companion-actions.svelte';
@@ -59,8 +59,6 @@ export {
   LAUNCH_PROMPT_MAX_CHARS,
   pickDraftHeading,
   profileForProjectSwitch,
-  readLastDraftProject,
-  rememberLastDraftProject,
   removeDraft,
   UNTITLED_DRAFT,
   upsertDraft,
@@ -142,9 +140,10 @@ export {
 } from './markdown-helpers';
 export {
   EFFORT_CHOICES,
+  effortChoicesFrom,
   modelChoicesForProfile,
-  rememberProfileModel,
   type EffortChoice,
+  type ModelCatalog,
   type ModelChoice,
 } from './model-catalog';
 export {
@@ -287,6 +286,10 @@ export type {
   OpenPreviewOptions,
   OpenPreviewResponse,
   PickFolderResponse,
+  PreferenceConfigKeys,
+  PreferencesPatch,
+  PreferencesServerEvent,
+  PreferencesView,
   PreviewFileResponse,
   PreviewKind,
   ProfileDetails,
@@ -306,6 +309,7 @@ export type {
   ProjectTreeResponse,
   PtyServerControl,
   RailMode,
+  RegisterPreference,
   SendDelegationMessageResp,
   PullRequest,
   ServerEvent,
@@ -315,11 +319,15 @@ export type {
   SessionKind,
   SessionRepoEntry,
   SessionStatus,
+  SessionUiServerPatch,
+  SessionUiServerState,
   SessionView,
   SettingsTab,
+  TerminalPreferences,
   TerminalPrefs,
   TerminalRenderer,
   TerminalWorkspaceTab,
+  ThemePreference,
   TitleSource,
   TranscriptBlock,
   TranscriptDocument,
@@ -327,6 +335,9 @@ export type {
   TranscriptRole,
   TreeEntry,
   UiPublic,
+  WideLayoutPreference,
+  WorkbenchState,
+  WorkbenchStatePatch,
   WorkspaceLayout,
   WorkspaceTab,
 } from './types';

@@ -5,12 +5,8 @@
     normalizePathKey,
     pathBaseName,
     pathParentDir,
-    readCollapsedSections,
-    setCollapsedSection,
-    toggleCollapsedSection,
     trailingDir,
     useWorkbench,
-    writeCollapsedSections,
     type SidebarSectionId,
   } from '$core';
   import ChildRunsSection from './ChildRunsSection.svelte';
@@ -25,7 +21,7 @@
 
   const store = useWorkbench();
 
-  let collapsed = $state<readonly SidebarSectionId[]>(readCollapsedSections());
+  const collapsed = $derived(store.sidebarCollapsed);
 
   const session = $derived(store.selectedSession);
   const project = $derived(session === undefined ? undefined : store.projectById.get(session.project_id));
@@ -35,15 +31,11 @@
   const infoOpen = $derived(!collapsed.includes('details'));
 
   function toggleSection(id: SidebarSectionId): void {
-    collapsed = toggleCollapsedSection(collapsed, id);
-    writeCollapsedSections(collapsed);
+    store.toggleSidebarSection(id);
   }
 
   function expandSection(id: SidebarSectionId): void {
-    const next = setCollapsedSection(collapsed, id, false);
-    if (next === collapsed) return;
-    collapsed = next;
-    writeCollapsedSections(collapsed);
+    store.expandSidebarSection(id);
   }
 </script>
 

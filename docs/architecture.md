@@ -220,6 +220,26 @@ CREATE TABLE profiles (
     updated_at       INTEGER NOT NULL
 );
 
+-- Migration V12: Rust-owned preferences, workbench UI state, per-session UI state, and attention flags
+CREATE TABLE kv_state (
+    key        TEXT PRIMARY KEY,     -- 'preferences' | 'workbench_state'
+    value_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE session_ui_state (
+    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+    state_json TEXT NOT NULL,
+    touched_at INTEGER NOT NULL
+);
+
+CREATE TABLE session_attention (
+    session_id                 TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+    unread_done                INTEGER NOT NULL DEFAULT 0,
+    cache_warning_dismissed_at INTEGER,
+    updated_at                 INTEGER NOT NULL
+);
+
 -- Migration V4: a wrapper-workspace session's own work summary (docs/workspaces.md)
 CREATE TABLE session_work (
     session_id  TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,

@@ -197,7 +197,7 @@ pub fn profile_to_details(
         model: profile.model.clone(),
         models: profile.models.clone(),
         effort: profile.effort.clone(),
-        cache_warning: profile.cache_warning.clone(),
+        cache_warning: profile.cache_warning,
         effective_cache_warning: config.cache_warning_for(profile),
         config_dir,
         available,

@@ -1,4 +1,11 @@
 import type { DraftRecord, DraftServerEvent } from './draft-types';
+import type {
+  ModelCatalog,
+  PreferencesServerEvent,
+  PreferencesView,
+  SessionUiServerState,
+  WorkbenchState,
+} from './preferences-types';
 import type { ProjectAction } from './preview-types';
 import type { ProfilePublic } from './profile-types';
 
@@ -141,6 +148,10 @@ export interface SessionView {
   readonly work?: SessionWork;
   /** The session's pull requests, open ones first, once fetched. */
   readonly prs?: readonly PullRequest[];
+  /** Server-owned one-shot "Done" attention badge. */
+  readonly unread_done?: boolean;
+  /** `last_activity_at` timestamp for which the prompt-cache expiry warning was dismissed. */
+  readonly cache_warning_dismissed_at?: number | null;
 }
 
 /** A pull request read through `gh`. */
@@ -244,6 +255,10 @@ export interface BootstrapResponse {
   readonly version: string;
   readonly config_path: string;
   readonly ui: UiPublic;
+  readonly preferences?: PreferencesView;
+  readonly workbench_state?: WorkbenchState;
+  readonly session_ui?: Readonly<Record<string, SessionUiServerState>>;
+  readonly model_catalog?: ModelCatalog;
   readonly profiles: readonly ProfilePublic[];
   readonly projects: readonly ProjectRecord[];
   readonly project_hooks: Readonly<Record<string, readonly ProjectProviderStatus[]>>;
@@ -253,6 +268,7 @@ export interface BootstrapResponse {
 
 export type ServerEvent =
   | DraftServerEvent
+  | PreferencesServerEvent
   | { readonly type: 'session.upsert'; readonly session: SessionView }
   | { readonly type: 'sessions.refresh' }
   | { readonly type: 'session.removed'; readonly session_id: string }
@@ -300,6 +316,24 @@ export interface TerminalPrefs {
 }
 
 export type { DraftInput, DraftRecord, DraftServerEvent } from './draft-types';
+export type {
+  EffortChoice,
+  ModelCatalog,
+  ModelChoice,
+  PreferenceConfigKeys,
+  PreferencesPatch,
+  PreferencesServerEvent,
+  PreferencesView,
+  RegisterPreference,
+  SessionUiServerPatch,
+  SessionUiServerState,
+  TerminalPreferences,
+  TerminalRendererPreference,
+  ThemePreference,
+  WideLayoutPreference,
+  WorkbenchState,
+  WorkbenchStatePatch,
+} from './preferences-types';
 export type {
   CacheWarningRule,
   CheckBinaryResponse,

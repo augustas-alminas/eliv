@@ -65,14 +65,15 @@ describe('nextUnreadOnUpsert', () => {
 });
 
 describe('reconcileUnreadIds', () => {
-  it('prunes stale IDs on bootstrap without marking untouched idle sessions', () => {
+  it('prunes stale IDs and adopts server-owned unread_done flags on bootstrap', () => {
     const stored = new Set(['s-keep', 's-working', 's-dead', 's-gone']);
     const sessions = [
       makeSession({ id: 's-keep', status: 'idle', pty_alive: true }),
-      makeSession({ id: 's-other-idle', status: 'idle', pty_alive: true }),
-      makeSession({ id: 's-working', status: 'working', pty_alive: true }),
-      makeSession({ id: 's-dead', status: 'idle', pty_alive: false }),
+      makeSession({ id: 's-server-done', status: 'idle', pty_alive: true, unread_done: true }),
+      makeSession({ id: 's-other-idle', status: 'idle', pty_alive: true, unread_done: false }),
+      makeSession({ id: 's-working', status: 'working', pty_alive: true, unread_done: true }),
+      makeSession({ id: 's-dead', status: 'idle', pty_alive: false, unread_done: true }),
     ];
-    expect([...reconcileUnreadIds(stored, sessions)]).toEqual(['s-keep']);
+    expect([...reconcileUnreadIds(stored, sessions)]).toEqual(['s-keep', 's-server-done']);
   });
 });

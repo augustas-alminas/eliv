@@ -2,6 +2,7 @@
 import type { ApiClient, CreateProjectInput, CreateSessionInput, ImportBatchInput, ImportSessionInput } from './api';
 import { openEventSocket } from './events';
 import type { PreviewWatchClient } from './preview-watch';
+import { applyPreferencesEvent, hydrateBootstrapPreferences, type PreferencesHost } from './store-preferences';
 import {
   mergeSessions,
   normalizePathKey,
@@ -160,15 +161,9 @@ export function applyWorkbenchEvent(state: EventStoreState, event: ServerEvent, 
   }
 }
 
-export interface LifecycleHost extends BootstrapStoreState, Omit<EventStoreState, 'selectedSessionId'> {
-  readonly api: ApiClient;
+export interface LifecycleHost
+  extends BootstrapStoreState, Omit<EventStoreState, 'selectedSessionId'>, PreferencesHost {
   readonly drafts: { reset(list: readonly DraftRecord[]): void; applyEvent(event: ServerEvent): boolean };
-  readonly unread: {
-    reconcileBootstrap(sessions: readonly SessionView[]): void;
-    bindFocusClear(getActiveId: () => string | null): () => void;
-    onUpsert(prev: SessionView | undefined, next: SessionView, viewed: boolean): void;
-  };
-  readonly termPrefs: { seedDefaults(ui: UiPublic): void };
   connected: boolean;
   loading: boolean;
   refresh(): Promise<void>;
@@ -185,6 +180,7 @@ export function startWorkbenchLifecycle(host: LifecycleHost, watch: PreviewWatch
     },
     onEvent: (event) => {
       if (host.drafts.applyEvent(event)) return;
+      if (applyPreferencesEvent(host, event)) return;
       applyWorkbenchEvent(host, event, {
         removeSession: (id) => {
           host.removeSessionById(id);
@@ -221,7 +217,7 @@ export async function refreshWorkbenchSnapshot(host: LifecycleHost): Promise<voi
     applyBootstrapSnapshot(host, data);
     host.drafts.reset(data.drafts ?? []);
     host.unread.reconcileBootstrap(data.sessions);
-    host.termPrefs.seedDefaults(data.ui);
+    hydrateBootstrapPreferences(host, data);
   } catch (err) {
     host.error = err instanceof Error ? err.message : 'Failed to connect to daemon';
   } finally {

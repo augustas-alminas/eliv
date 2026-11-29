@@ -1,3 +1,14 @@
+import {
+  DEFAULT_PREFERENCES_VIEW,
+  EMPTY_PREFERENCE_LOCKS,
+  type ModelCatalog,
+  type PreferenceConfigKeys,
+  type PreferencesPatch,
+  type PreferencesView,
+  type RegisterPreference,
+  type ThemePreference,
+  type WideLayoutPreference,
+} from './preferences-types';
 import type { TerminalPrefs, TerminalRenderer, UiPublic } from './types';
 
 export const TERMINAL_FONT_PRESETS: readonly { readonly value: string; readonly label: string }[] = [
@@ -19,54 +30,34 @@ export const TERMINAL_LINE_HEIGHTS: readonly { readonly value: string; readonly 
   { value: '1.2', label: '1.2 (relaxed)' },
 ];
 
-const KEY_FAMILY = 'eliv.term.fontFamily';
-const KEY_SIZE = 'eliv.term.fontSize';
-const KEY_LINE = 'eliv.term.lineHeight';
-const KEY_RENDERER = 'eliv.term.renderer';
-const KEY_WIDE_LAYOUT = 'eliv.term.wideLayout';
-
 /** A solo Terminal on a very wide window: a centered reading column, or the full width. */
-export type TerminalWideLayout = 'center' | 'fill';
-
-function readString(key: string, fallback: string): string {
-  try {
-    const val = globalThis.localStorage.getItem(key);
-    return val !== null && val.trim() !== '' ? val : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function readNum(key: string, fallback: number, min: number, max: number): number {
-  try {
-    const raw = globalThis.localStorage.getItem(key);
-    const num = raw === null ? Number.NaN : Number(raw);
-    if (Number.isFinite(num)) return Math.min(max, Math.max(min, num));
-  } catch {
-    // Ignore storage error.
-  }
-  return fallback;
-}
-
-function writeKey(key: string, value: string): void {
-  try {
-    globalThis.localStorage.setItem(key, value);
-  } catch {
-    // Ignore storage error.
-  }
-}
+export type TerminalWideLayout = WideLayoutPreference;
 
 export function terminalFontStack(primary: string): string {
   const clean = primary.trim() === '' ? 'Cascadia Mono' : primary.trim();
   return `'${clean}', 'CaskaydiaMono Nerd Font', 'Hack Nerd Font Mono', 'JetBrainsMono Nerd Font', 'Symbols Nerd Font Mono', 'Cascadia Mono', 'JetBrains Mono', Consolas, ui-monospace, monospace`;
 }
 
+type PersistFn = (patch: PreferencesPatch) => Promise<void>;
+
+/**
+ * Reactive view over Rust-owned user preferences (`GET/PATCH /api/preferences`).
+ * Uses zero browser storage; writes optimistically and reconciles with server responses/events.
+ */
 export class TerminalPrefsStore {
-  fontFamily = $state(readString(KEY_FAMILY, 'Cascadia Mono'));
-  fontSize = $state(readNum(KEY_SIZE, 14, 11, 22));
-  lineHeight = $state(readNum(KEY_LINE, 1, 1, 1.4));
-  renderer = $state<TerminalRenderer>(readString(KEY_RENDERER, 'webgl') === 'dom' ? 'dom' : 'webgl');
-  wideLayout = $state<TerminalWideLayout>(readString(KEY_WIDE_LAYOUT, 'center') === 'fill' ? 'fill' : 'center');
+  theme = $state<ThemePreference>(DEFAULT_PREFERENCES_VIEW.theme);
+  register = $state<RegisterPreference>(DEFAULT_PREFERENCES_VIEW.register);
+  wideLayout = $state<TerminalWideLayout>(DEFAULT_PREFERENCES_VIEW.wide_layout);
+  fontFamily = $state(DEFAULT_PREFERENCES_VIEW.terminal.font_family);
+  fontSize = $state(DEFAULT_PREFERENCES_VIEW.terminal.font_size);
+  lineHeight = $state(DEFAULT_PREFERENCES_VIEW.terminal.line_height);
+  renderer = $state<TerminalRenderer>(DEFAULT_PREFERENCES_VIEW.terminal.renderer);
+  configLocks = $state.raw<PreferenceConfigKeys>(EMPTY_PREFERENCE_LOCKS);
+  recentModels = $state.raw<Readonly<Record<string, readonly string[]>>>({});
+  lastDraftProjectId = $state<string | null>(null);
+  modelCatalog = $state.raw<ModelCatalog | null>(null);
+
+  #persist: PersistFn | null = null;
 
   readonly value = $derived<TerminalPrefs>({
     fontFamily: this.fontFamily,
@@ -75,49 +66,77 @@ export class TerminalPrefsStore {
     renderer: this.renderer,
   });
 
+  bindPersist(fn: PersistFn): void {
+    this.#persist = fn;
+  }
+
+  hydrate(prefs: PreferencesView, catalog?: ModelCatalog): void {
+    this.theme = prefs.theme;
+    this.register = prefs.register;
+    this.wideLayout = prefs.wide_layout;
+    this.fontFamily = prefs.terminal.font_family;
+    this.fontSize = prefs.terminal.font_size;
+    this.lineHeight = prefs.terminal.line_height;
+    this.renderer = prefs.terminal.renderer === 'dom' ? 'dom' : 'webgl';
+    this.configLocks = prefs.config;
+    this.recentModels = prefs.recent_models;
+    this.lastDraftProjectId = prefs.last_draft_project_id ?? null;
+    if (catalog !== undefined) this.modelCatalog = catalog;
+  }
+
   seedDefaults(ui: UiPublic): void {
-    try {
-      if (globalThis.localStorage.getItem(KEY_FAMILY) === null && ui.font_family !== '') {
-        this.fontFamily = ui.font_family;
-      }
-      if (globalThis.localStorage.getItem(KEY_SIZE) === null && ui.font_size >= 11) {
-        this.fontSize = Math.max(14, ui.font_size);
-      }
-      if (globalThis.localStorage.getItem(KEY_LINE) === null && ui.line_height >= 1) {
-        this.lineHeight = ui.line_height;
-      }
-      if (globalThis.localStorage.getItem(KEY_RENDERER) === null) {
-        this.renderer = ui.renderer === 'dom' ? 'dom' : 'webgl';
-      }
-    } catch {
-      // Ignore storage error.
-    }
+    if (ui.font_family !== '') this.fontFamily = ui.font_family;
+    if (ui.font_size >= 11) this.fontSize = Math.min(22, Math.max(11, Math.round(ui.font_size)));
+    if (ui.line_height >= 1) this.lineHeight = Math.min(1.4, Math.max(1, ui.line_height));
+    this.renderer = ui.renderer === 'dom' ? 'dom' : 'webgl';
+  }
+
+  setTheme(theme: ThemePreference): void {
+    if (this.configLocks.theme) return;
+    this.theme = theme;
+    this.#save({ theme });
+  }
+
+  setRegister(register: RegisterPreference): void {
+    if (this.configLocks.register) return;
+    this.register = register;
+    this.#save({ register });
   }
 
   setFontFamily(family: string): void {
-    this.fontFamily = family;
-    writeKey(KEY_FAMILY, family);
+    const trimmed = family.trim();
+    if (this.configLocks.font_family || trimmed === '') return;
+    this.fontFamily = trimmed;
+    this.#save({ font_family: trimmed });
   }
 
   setFontSize(size: number): void {
+    if (this.configLocks.font_size) return;
     const clamped = Math.min(22, Math.max(11, Math.round(size)));
     this.fontSize = clamped;
-    writeKey(KEY_SIZE, String(clamped));
+    this.#save({ font_size: clamped });
   }
 
   setLineHeight(height: number): void {
+    if (this.configLocks.line_height) return;
     const clamped = Math.min(1.4, Math.max(1, height));
     this.lineHeight = clamped;
-    writeKey(KEY_LINE, String(clamped));
+    this.#save({ line_height: clamped });
   }
 
   setRenderer(renderer: TerminalRenderer): void {
+    if (this.configLocks.renderer) return;
     this.renderer = renderer;
-    writeKey(KEY_RENDERER, renderer);
+    this.#save({ renderer });
   }
 
   setWideLayout(layout: TerminalWideLayout): void {
+    if (this.configLocks.wide_layout) return;
     this.wideLayout = layout;
-    writeKey(KEY_WIDE_LAYOUT, layout);
+    this.#save({ wide_layout: layout });
+  }
+
+  #save(patch: PreferencesPatch): void {
+    void this.#persist?.(patch);
   }
 }

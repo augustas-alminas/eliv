@@ -49,10 +49,12 @@ impl Default for ServerConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UiConfig {
-    #[serde(default = "default_theme")]
-    pub theme: String,
-    #[serde(default = "default_register")]
-    pub register: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub register: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wide_layout: Option<String>,
     #[serde(default = "default_editor_command")]
     pub editor_command: String,
 }
@@ -60,8 +62,9 @@ pub struct UiConfig {
 impl Default for UiConfig {
     fn default() -> Self {
         Self {
-            theme: default_theme(),
-            register: default_register(),
+            theme: None,
+            register: None,
+            wide_layout: None,
             editor_command: default_editor_command(),
         }
     }
@@ -71,24 +74,24 @@ impl Default for UiConfig {
 pub struct TerminalConfig {
     #[serde(default = "default_scrollback_bytes")]
     pub scrollback_bytes: usize,
-    #[serde(default = "default_font_size")]
-    pub font_size: u16,
-    #[serde(default = "default_font_family")]
-    pub font_family: String,
-    #[serde(default = "default_line_height")]
-    pub line_height: f32,
-    #[serde(default = "default_renderer")]
-    pub renderer: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_size: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_family: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_height: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub renderer: Option<String>,
 }
 
 impl Default for TerminalConfig {
     fn default() -> Self {
         Self {
             scrollback_bytes: default_scrollback_bytes(),
-            font_size: default_font_size(),
-            font_family: default_font_family(),
-            line_height: default_line_height(),
-            renderer: default_renderer(),
+            font_size: None,
+            font_family: None,
+            line_height: None,
+            renderer: None,
         }
     }
 }
@@ -274,29 +277,11 @@ fn default_host() -> String {
 fn default_port() -> u16 {
     7420
 }
-fn default_theme() -> String {
-    "dark".to_string()
-}
-fn default_register() -> String {
-    "default".to_string()
-}
 fn default_editor_command() -> String {
     "code -g {path}:{line}".to_string()
 }
 fn default_scrollback_bytes() -> usize {
     262_144
-}
-fn default_font_size() -> u16 {
-    14
-}
-fn default_font_family() -> String {
-    "Cascadia Mono".to_string()
-}
-fn default_line_height() -> f32 {
-    1.0
-}
-fn default_renderer() -> String {
-    "webgl".to_string()
 }
 fn default_hook_timeout_ms() -> u64 {
     300
@@ -475,6 +460,56 @@ impl ElivConfig {
         })
     }
 
+    /// Preference keys explicitly set in `config.toml` (locked read-only in the UI).
+    pub fn preference_config_keys(&self) -> crate::preferences::PreferenceConfigKeys {
+        use crate::preferences::{
+            normalize_cache_warning_rule, normalize_font_family, normalize_register,
+            normalize_renderer, normalize_theme, normalize_wide_layout,
+        };
+        let mut cache_warnings = Vec::new();
+        for harness in ["claude", "agy", "pi"] {
+            if self
+                .cache_warnings
+                .get(harness)
+                .copied()
+                .and_then(normalize_cache_warning_rule)
+                .is_some()
+            {
+                cache_warnings.push(harness.to_string());
+            }
+        }
+        crate::preferences::PreferenceConfigKeys {
+            theme: self.ui.theme.as_deref().and_then(normalize_theme).is_some(),
+            register: self
+                .ui
+                .register
+                .as_deref()
+                .and_then(normalize_register)
+                .is_some(),
+            wide_layout: self
+                .ui
+                .wide_layout
+                .as_deref()
+                .and_then(normalize_wide_layout)
+                .is_some(),
+            font_family: self
+                .terminal
+                .font_family
+                .as_deref()
+                .and_then(normalize_font_family)
+                .is_some(),
+            font_size: self.terminal.font_size.is_some(),
+            line_height: self.terminal.line_height.is_some_and(f32::is_finite),
+            renderer: self
+                .terminal
+                .renderer
+                .as_deref()
+                .and_then(normalize_renderer)
+                .is_some(),
+            cache_warnings,
+        }
+    }
+
     pub fn public_profiles(&self) -> Vec<ProfilePublic> {
         self.profiles
             .iter()
@@ -491,14 +526,14 @@ impl ElivConfig {
 
     /// Resolves the prompt-cache warning policy from `config.toml`: profile override wins over `[cache_warnings.<harness>]`.
     pub fn cache_warning_for(&self, profile: &ProfileConfig) -> Option<CacheWarningConfig> {
-        if let Some(override_cfg) = &profile.cache_warning {
-            return Some(override_cfg.clone());
+        if let Some(override_cfg) = profile.cache_warning {
+            return Some(override_cfg);
         }
         let harness = profile.harness.as_str();
         self.cache_warnings
             .iter()
             .find(|(k, _)| k.eq_ignore_ascii_case(harness))
-            .map(|(_, v)| v.clone())
+            .map(|(_, v)| *v)
     }
 
     /// Returns `(expanded_dir, profile_names)` for any `CLAUDE_CONFIG_DIR` shared by two or more Claude profiles.

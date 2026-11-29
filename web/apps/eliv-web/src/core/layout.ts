@@ -1,4 +1,5 @@
 /* oxlint-disable prefer-readonly-parameter-types -- attaches PointerEvent listeners on globalThis */
+import type { WorkbenchStatePatch } from './preferences-types';
 import {
   computeWorkbenchLayout,
   PREVIEW_DEFAULT,
@@ -56,65 +57,6 @@ export function computeWorkbenchWidths(opts: WorkbenchWidthsInput): WorkbenchWid
   return { left: res.left, right: res.right, session: res.session };
 }
 
-export function hasStoredKey(key: string): boolean {
-  try {
-    return globalThis.localStorage.getItem(key) !== null;
-  } catch {
-    return false;
-  }
-}
-
-export function readStoredNumber(key: string, fallback: number, min: number, max: number): number {
-  try {
-    const raw = globalThis.localStorage.getItem(key);
-    const parsed = raw === null ? Number.NaN : Number(raw);
-    if (Number.isFinite(parsed)) return Math.min(max, Math.max(min, Math.round(parsed)));
-  } catch {
-    // Storage unavailable.
-  }
-  return fallback;
-}
-
-export function readStoredFloat(key: string, min: number, max: number): number | null {
-  try {
-    const raw = globalThis.localStorage.getItem(key);
-    const parsed = raw === null ? Number.NaN : Number(raw);
-    if (Number.isFinite(parsed)) return Math.min(max, Math.max(min, parsed));
-  } catch {
-    // Storage unavailable.
-  }
-  return null;
-}
-
-export function readStoredBool(key: string, fallback: boolean): boolean {
-  try {
-    const raw = globalThis.localStorage.getItem(key);
-    if (raw === 'true') return true;
-    if (raw === 'false') return false;
-  } catch {
-    // Storage unavailable.
-  }
-  return fallback;
-}
-
-export function readStoredString(key: string, fallback: string): string {
-  try {
-    const raw = globalThis.localStorage.getItem(key);
-    if (raw !== null && raw !== '') return raw;
-  } catch {
-    // Storage unavailable.
-  }
-  return fallback;
-}
-
-export function writeStored(key: string, value: string): void {
-  try {
-    globalThis.localStorage.setItem(key, value);
-  } catch {
-    // Storage unavailable.
-  }
-}
-
 /** The press that starts a width drag: where it began, which pointer, and the handle it landed on. */
 export interface DragStart {
   readonly clientX: number;
@@ -139,7 +81,6 @@ export function startDragWidth(
   direction: 1 | -1,
   bounds: { readonly min: number; readonly max: number },
   onUpdate: (next: number) => void,
-  storageKey: string,
   onDone?: (finalWidth: number) => void,
   win: EventTarget = globalThis,
 ): void {
@@ -165,7 +106,6 @@ export function startDragWidth(
     for (const type of ['pointerup', 'pointercancel', 'blur']) win.removeEventListener(type, finish);
     handle?.removeEventListener('lostpointercapture', finish);
     if (handle?.hasPointerCapture?.(id) === true) handle.releasePointerCapture?.(id);
-    writeStored(storageKey, String(latest));
     onDone?.(latest);
   };
   win.addEventListener('pointermove', onMove);
@@ -189,7 +129,8 @@ export interface ResizableWorkbenchTarget {
   sessionCustomized: boolean;
   resizing: boolean;
   setPreviewDragWidth: (sessionId: string, width: number) => void;
-  commitSessionUi: () => void;
+  commitSessionUi: (sessionId: string) => void;
+  persistUiState: (patch: WorkbenchStatePatch) => void;
 }
 
 function liveLayoutInput(target: ResizableWorkbenchTarget): WorkbenchLayoutInput {
@@ -230,9 +171,9 @@ export function dragRailPane(event: PointerEvent, target: ResizableWorkbenchTarg
       target.railCustomized = true;
       target.railWidth = w;
     },
-    'eliv.railWidth',
-    () => {
+    (finalW) => {
       target.resizing = false;
+      target.persistUiState({ rail_width: finalW });
     },
   );
 }
@@ -257,13 +198,12 @@ export function dragPreviewPane(event: PointerEvent, target: ResizableWorkbenchT
       target.previewRatio = Math.min(PREVIEW_RATIO_MAX, Math.max(PREVIEW_RATIO_MIN, w / remaining));
       target.setPreviewDragWidth(sid, w);
     },
-    'eliv.previewWidth',
     (finalW) => {
       const ratio = Math.min(PREVIEW_RATIO_MAX, Math.max(PREVIEW_RATIO_MIN, finalW / remaining));
       target.previewRatio = ratio;
-      writeStored('eliv.previewRatio', ratio.toFixed(4));
       target.resizing = false;
-      target.commitSessionUi();
+      target.persistUiState({ preview_width: finalW, preview_ratio: Number(ratio.toFixed(4)) });
+      target.commitSessionUi(sid);
     },
   );
 }
@@ -288,9 +228,9 @@ export function dragSessionPane(event: PointerEvent, target: ResizableWorkbenchT
       target.sessionCustomized = true;
       target.sessionWidth = w;
     },
-    'eliv.sessionWidth',
-    () => {
+    (finalW) => {
       target.resizing = false;
+      target.persistUiState({ session_width: finalW });
     },
   );
 }
@@ -323,7 +263,7 @@ export function toggleRailPane(target: SheetToggleTarget): void {
   }
   target.railCollapsed = !target.railCollapsed;
   if (target.activeSheet === 'rail') target.activeSheet = null;
-  writeStored('eliv.railCollapsed', String(target.railCollapsed));
+  target.persistUiState({ rail_collapsed: target.railCollapsed });
 }
 
 export function toggleSessionPane(target: SheetToggleTarget): void {
@@ -338,7 +278,7 @@ export function toggleSessionPane(target: SheetToggleTarget): void {
   }
   target.sessionSidebarOpen = !target.sessionSidebarOpen;
   if (target.activeSheet === 'session') target.activeSheet = null;
-  writeStored('eliv.sessionSidebarOpen', String(target.sessionSidebarOpen));
+  target.persistUiState({ session_sidebar_open: target.sessionSidebarOpen });
 }
 
 export function togglePreviewPane(target: SheetToggleTarget): void {

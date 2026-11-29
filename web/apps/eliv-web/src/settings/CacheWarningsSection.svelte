@@ -23,8 +23,9 @@
     HARNESS_META.map((meta) => {
       const profiles = store.profiles.filter((p) => p.harness === meta.harness);
       const fromConfig = profiles.map((p) => p.cache_warning).filter((r): r is CacheWarningRule => r !== undefined);
-      const allLocked = profiles.length > 0 && fromConfig.length === profiles.length;
-      const lockedRule = allLocked ? (fromConfig[0] ?? null) : null;
+      const harnessLocked = store.termPrefs.configLocks.cache_warnings.includes(meta.harness);
+      const allLocked = harnessLocked || (profiles.length > 0 && fromConfig.length === profiles.length);
+      const lockedRule = allLocked ? (fromConfig[0] ?? store.cacheWarnings.uiRules[meta.harness] ?? null) : null;
       const uiRule = store.cacheWarnings.uiRules[meta.harness];
       const effective = lockedRule ?? uiRule;
       return {

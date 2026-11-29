@@ -85,6 +85,11 @@ describe('evaluateExpiringSessions', () => {
       makeSession({ id: 'settled', status: 'settled', pty_alive: false, last_activity_at: now - 55 * MIN }),
       makeSession({ id: 'child', parent_session_id: 'soon', last_activity_at: now - 55 * MIN }),
       makeSession({ id: 'dismissed', last_activity_at: now - 54 * MIN }),
+      makeSession({
+        id: 'server-dismissed',
+        last_activity_at: now - 52 * MIN,
+        cache_warning_dismissed_at: now - 52 * MIN,
+      }),
     ];
     const dismissed = new Map([['dismissed', now - 54 * MIN]]);
     const result = evaluateExpiringSessions(sessions, profiles, ui, dismissed, now);

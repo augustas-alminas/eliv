@@ -80,32 +80,9 @@ export interface DraftHostData {
   readonly profiles: readonly ProfilePublic[];
   readonly selectedSession: SessionView | undefined;
   readonly sessions?: readonly SessionView[] | undefined;
-  /** Overrides `localStorage` lookup for the last used project (primarily for tests). */
+  /** The project most recently launched from the composer (stored in daemon preferences). */
   readonly lastProjectId?: string | null | undefined;
   readonly isProfileReadyForProject: (projectId: string, profile: ProfilePublic) => boolean;
-}
-
-const LAST_DRAFT_PROJECT_KEY = 'eliv.lastDraftProject';
-
-/** The project most recently launched from the composer, or `null` when none was recorded. */
-export function readLastDraftProject(): string | null {
-  try {
-    const raw = globalThis.localStorage.getItem(LAST_DRAFT_PROJECT_KEY)?.trim() ?? '';
-    return raw === '' ? null : raw;
-  } catch {
-    return null;
-  }
-}
-
-/** Remembers the project a session was launched in so `New session` returns to it when no session is selected. */
-export function rememberLastDraftProject(projectId: string): void {
-  const trimmed = projectId.trim();
-  if (trimmed === '') return;
-  try {
-    globalThis.localStorage.setItem(LAST_DRAFT_PROJECT_KEY, trimmed);
-  } catch {
-    // Storage unavailable.
-  }
 }
 
 function mostRecentSessionProject(sessions: readonly SessionView[] | undefined): string | null {
@@ -147,11 +124,10 @@ export function profileForProjectSwitch(
  */
 export function initialWorking(host: DraftHostData, projectId: string | null): DraftWorking {
   const byId = (id: string | null | undefined): ProjectRecord | undefined => host.projects.find((p) => p.id === id);
-  const lastProjectId = host.lastProjectId === undefined ? readLastDraftProject() : host.lastProjectId;
   const project =
     byId(projectId) ??
     byId(host.selectedSession?.project_id) ??
-    byId(lastProjectId) ??
+    byId(host.lastProjectId) ??
     byId(mostRecentSessionProject(host.sessions)) ??
     host.projects[0];
   return { ...EMPTY_WORKING, projectId: project?.id ?? null, profile: defaultProfileFor(host, project) };

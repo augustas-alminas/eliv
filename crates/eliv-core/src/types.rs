@@ -345,6 +345,10 @@ fn is_zero_u32(v: &u32) -> bool {
     *v == 0
 }
 
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionView {
     #[serde(flatten)]
@@ -364,6 +368,12 @@ pub struct SessionView {
     /// When the harness last compacted the conversation, while nothing has been asked or answered since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compacted_at: Option<i64>,
+    /// One-shot "done / needs input" attention flag owned by the daemon across all connected UIs.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub unread_done: bool,
+    /// `last_activity_at` timestamp for which the prompt-cache expiry warning was dismissed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_warning_dismissed_at: Option<i64>,
 }
 
 /// A pull request as ELIV shows it, read through `gh`.
@@ -565,7 +575,7 @@ fn default_true() -> bool {
 }
 
 /// Prompt-cache expiry warning policy for a harness or profile (`warn_after_mins = 0` disables).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CacheWarningConfig {
     /// Minutes of idle inactivity before promoting a live idle session with a warning (`0` = disabled).
     #[serde(default)]
@@ -684,6 +694,11 @@ pub struct BootstrapResponse {
     pub version: String,
     pub config_path: String,
     pub ui: UiPublic,
+    pub preferences: crate::preferences::PreferencesView,
+    pub workbench_state: crate::preferences::WorkbenchState,
+    #[serde(default)]
+    pub session_ui: std::collections::BTreeMap<String, crate::preferences::SessionUiState>,
+    pub model_catalog: crate::preferences::ModelCatalog,
     pub profiles: Vec<ProfilePublic>,
     pub projects: Vec<ProjectRecord>,
     pub project_hooks: std::collections::BTreeMap<String, Vec<ProjectProviderStatus>>,
@@ -760,5 +775,18 @@ pub enum ServerEvent {
         queued_messages: usize,
         user_stepped_in: bool,
         finished_at: Option<i64>,
+    },
+    #[serde(rename = "preferences.updated")]
+    PreferencesUpdated {
+        preferences: crate::preferences::PreferencesView,
+    },
+    #[serde(rename = "ui_state.updated")]
+    UiStateUpdated {
+        workbench_state: crate::preferences::WorkbenchState,
+    },
+    #[serde(rename = "session.ui_state_updated")]
+    SessionUiStateUpdated {
+        session_id: String,
+        state: crate::preferences::SessionUiState,
     },
 }

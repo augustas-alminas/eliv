@@ -74,7 +74,6 @@ function drag(handle: FakeHandle, direction: 1 | -1 = 1) {
     (w) => {
       widths.push(w);
     },
-    'eliv.test',
     () => {
       done += 1;
     },

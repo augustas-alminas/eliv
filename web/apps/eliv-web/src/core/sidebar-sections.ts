@@ -1,9 +1,6 @@
-import { writeStored } from './layout';
-
 export type SidebarSectionId = 'actions' | 'outputs' | 'prs' | 'changes' | 'details';
 
-const STORAGE_KEY = 'eliv.sidebarCollapsed';
-const DEFAULT_COLLAPSED: readonly SidebarSectionId[] = ['details'];
+export const DEFAULT_COLLAPSED_SECTIONS: readonly SidebarSectionId[] = ['details'];
 const VALID_SECTIONS: ReadonlySet<string> = new Set<SidebarSectionId>([
   'actions',
   'outputs',
@@ -12,21 +9,25 @@ const VALID_SECTIONS: ReadonlySet<string> = new Set<SidebarSectionId>([
   'details',
 ]);
 
+export function normalizeCollapsedSections(items: readonly string[]): readonly SidebarSectionId[] {
+  const seen = new Set<SidebarSectionId>();
+  for (const item of items) {
+    if (VALID_SECTIONS.has(item)) {
+      /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- guarded by VALID_SECTIONS */
+      seen.add(item as SidebarSectionId);
+    }
+  }
+  return [...seen].toSorted();
+}
+
 export function parseCollapsedSections(raw: string | null): readonly SidebarSectionId[] {
-  if (raw === null) return [...DEFAULT_COLLAPSED];
+  if (raw === null) return [...DEFAULT_COLLAPSED_SECTIONS];
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [...DEFAULT_COLLAPSED];
-    const seen = new Set<SidebarSectionId>();
-    for (const item of parsed) {
-      if (typeof item === 'string' && VALID_SECTIONS.has(item)) {
-        /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- guarded by VALID_SECTIONS */
-        seen.add(item as SidebarSectionId);
-      }
-    }
-    return [...seen].toSorted();
+    if (!Array.isArray(parsed)) return [...DEFAULT_COLLAPSED_SECTIONS];
+    return normalizeCollapsedSections(parsed.filter((item): item is string => typeof item === 'string'));
   } catch {
-    return [...DEFAULT_COLLAPSED];
+    return [...DEFAULT_COLLAPSED_SECTIONS];
   }
 }
 
@@ -50,16 +51,4 @@ export function setCollapsedSection(
   const present = collapsed.includes(id);
   if (present === isCollapsed) return collapsed;
   return isCollapsed ? [...collapsed, id].toSorted() : collapsed.filter((item) => item !== id);
-}
-
-export function readCollapsedSections(): readonly SidebarSectionId[] {
-  try {
-    return parseCollapsedSections(globalThis.localStorage.getItem(STORAGE_KEY));
-  } catch {
-    return [...DEFAULT_COLLAPSED];
-  }
-}
-
-export function writeCollapsedSections(collapsed: readonly SidebarSectionId[]): void {
-  writeStored(STORAGE_KEY, serializeCollapsedSections(collapsed));
 }

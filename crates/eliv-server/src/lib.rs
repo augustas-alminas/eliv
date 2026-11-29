@@ -4,6 +4,7 @@ pub mod delegation;
 pub mod drafts;
 pub mod embedded_ui;
 pub mod git_probes;
+pub mod preferences;
 pub mod preview;
 pub mod profiles;
 pub mod projects;
