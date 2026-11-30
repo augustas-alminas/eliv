@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub fn now_ms() -> i64 {
@@ -8,7 +9,7 @@ pub fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum HarnessKind {
     Claude,
@@ -195,6 +196,17 @@ pub struct ProjectActionRunResult {
     pub output: String,
 }
 
+/// Extra CLI arguments a project attaches per harness (`claude`, `agy`, `pi`).
+pub type ProjectLaunchArgs = BTreeMap<HarnessKind, Vec<String>>;
+
+/// Extra arguments a project sets for `harness`; shells take none.
+pub fn project_args_for(args: &ProjectLaunchArgs, harness: HarnessKind) -> &[String] {
+    if harness == HarnessKind::Shell {
+        return &[];
+    }
+    args.get(&harness).map(Vec::as_slice).unwrap_or(&[])
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProjectRecord {
     pub id: String,
@@ -213,6 +225,12 @@ pub struct ProjectRecord {
     /// Runnable project actions.
     #[serde(default)]
     pub actions: Vec<ProjectAction>,
+    /// Extra launch arguments per harness; omitted from broadcast records and served by `ProjectSettingsView`.
+    #[serde(default, skip_serializing)]
+    pub launch_args: ProjectLaunchArgs,
+    /// Project environment variables; omitted from broadcast records and served by `ProjectSettingsView`.
+    #[serde(default, skip_serializing)]
+    pub env: BTreeMap<String, String>,
 }
 
 /// A change to a project's settings; `None` leaves a field as it is.
@@ -225,6 +243,8 @@ pub struct ProjectPatch {
     pub layout: Option<Option<String>>,
     pub base_branches: Option<Vec<String>>,
     pub actions: Option<Vec<ProjectAction>>,
+    pub launch_args: Option<ProjectLaunchArgs>,
+    pub env: Option<BTreeMap<String, String>>,
 }
 
 /// Tells a missing field (`None`) from an explicit `null` (`Some(None)`).
@@ -247,6 +267,10 @@ pub struct ProjectSettingsView {
     pub base_branches: Vec<String>,
     /// The runnable actions for this project.
     pub actions: Vec<ProjectAction>,
+    /// Extra CLI arguments per harness (`claude`, `agy`, `pi`).
+    pub launch_args: ProjectLaunchArgs,
+    /// Project environment variables applied over profile env.
+    pub env: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
