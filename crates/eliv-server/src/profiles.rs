@@ -1,8 +1,7 @@
 //! User-managed harness profiles (`GET/POST /api/profiles`, `GET/PATCH/DELETE /api/profiles/{name}`,
 //! `GET /api/profiles/presets`, `GET /api/profiles/check-binary`).
 //!
-//! UI-managed profiles persist in SQLite and broadcast live over `/ws/events`. Profiles declared under
-//! `[profiles.<id>]` in `config.toml` overlay on top (winning on ID collision) and are read-only here.
+//! Profiles persist in SQLite and broadcast live over `/ws/events`.
 
 use crate::routes::ApiError;
 use crate::state::AppState;
@@ -16,8 +15,7 @@ use eliv_core::profiles::{
     profile_to_details, profile_to_public, resolve_binary_availability, validate_profile_id,
 };
 use eliv_core::types::{
-    CacheWarningConfig, HarnessKind, ProfileDetails, ProfilePreset, ProfilePublic, ProfileSource,
-    ServerEvent,
+    CacheWarningConfig, HarnessKind, ProfileDetails, ProfilePreset, ProfilePublic, ServerEvent,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -98,8 +96,8 @@ pub(crate) async fn list_profiles(
 pub(crate) async fn list_profile_presets(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Vec<ProfilePreset>>, ApiError> {
-    let merged = state.merged_profiles();
-    let presets = tokio::task::spawn_blocking(move || detect_presets(&merged))
+    let profiles = state.profiles_map();
+    let presets = tokio::task::spawn_blocking(move || detect_presets(&profiles))
         .await
         .map_err(|e| ApiError::internal(format!("Preset detection failed: {e}")))?;
     Ok(Json(presets))
@@ -132,10 +130,10 @@ pub(crate) async fn get_profile(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
 ) -> Result<Json<ProfileDetails>, ApiError> {
-    let Some((profile, source)) = state.profile_entry(&name) else {
+    let Some(profile) = state.profile_config(&name) else {
         return Err(ApiError::not_found(format!("Profile '{name}' not found")));
     };
-    Ok(Json(profile_to_details(&state.config, &name, &profile, source)))
+    Ok(Json(profile_to_details(&name, &profile)))
 }
 
 pub(crate) async fn create_profile(
@@ -146,12 +144,12 @@ pub(crate) async fn create_profile(
     let binary = clean_binary(&req.binary)?;
     let badge = clean_badge(req.badge.as_deref()).map_err(|e| ApiError::bad_request(e.to_string()))?;
 
-    let merged = state.merged_profiles();
+    let existing = state.profiles_map();
     let id = match req.name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(explicit) => {
             let valid = validate_profile_id(explicit)
                 .map_err(|e| ApiError::bad_request(e.to_string()))?;
-            if merged.contains_key(&valid) {
+            if existing.contains_key(&valid) {
                 return Err(ApiError::conflict(format!(
                     "Profile '{valid}' already exists"
                 )));
@@ -164,7 +162,7 @@ pub(crate) async fn create_profile(
                 .unwrap_or_else(|_| req.harness.as_str().to_string());
             let mut candidate = base.clone();
             let mut suffix = 2u32;
-            while merged.contains_key(&candidate) {
+            while existing.contains_key(&candidate) {
                 candidate = format!("{base}-{suffix}");
                 suffix += 1;
             }
@@ -210,9 +208,8 @@ pub(crate) async fn create_profile(
         .db
         .create_profile(&id, &config)
         .map_err(|e| ApiError::internal(e.to_string()))?;
-    let public = profile_to_public(&state.config, &created.name, &created.config, ProfileSource::Db);
-    let details =
-        profile_to_details(&state.config, &created.name, &created.config, ProfileSource::Db);
+    let public = profile_to_public(&created.name, &created.config);
+    let details = profile_to_details(&created.name, &created.config);
     state.broadcast(ServerEvent::ProfileUpsert { profile: public });
     Ok((StatusCode::CREATED, Json(details)))
 }
@@ -222,11 +219,6 @@ pub(crate) async fn update_profile(
     Path(name): Path<String>,
     Json(req): Json<UpdateProfileReq>,
 ) -> Result<Json<ProfileDetails>, ApiError> {
-    if state.config.profiles.contains_key(&name) {
-        return Err(ApiError::conflict(format!(
-            "Profile '{name}' is set in config.toml"
-        )));
-    }
     let Some(existing) = state
         .db
         .get_profile(&name)
@@ -292,9 +284,8 @@ pub(crate) async fn update_profile(
         .update_profile(&name, &cfg)
         .map_err(|e| ApiError::internal(e.to_string()))?
         .ok_or_else(|| ApiError::not_found(format!("Profile '{name}' not found")))?;
-    let public = profile_to_public(&state.config, &updated.name, &updated.config, ProfileSource::Db);
-    let details =
-        profile_to_details(&state.config, &updated.name, &updated.config, ProfileSource::Db);
+    let public = profile_to_public(&updated.name, &updated.config);
+    let details = profile_to_details(&updated.name, &updated.config);
     state.broadcast(ServerEvent::ProfileUpsert { profile: public });
     Ok(Json(details))
 }
@@ -303,11 +294,6 @@ pub(crate) async fn delete_profile(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    if state.config.profiles.contains_key(&name) {
-        return Err(ApiError::conflict(format!(
-            "Profile '{name}' is set in config.toml"
-        )));
-    }
     if state
         .db
         .get_profile(&name)
@@ -357,9 +343,7 @@ pub(crate) async fn delete_profile(
 
     for project_id in affected_projects {
         if let Ok(Some(project)) = state.db.get_project(&project_id) {
-            state.broadcast(ServerEvent::ProjectUpsert {
-                project: state.with_effective_project(project),
-            });
+            state.broadcast(ServerEvent::ProjectUpsert { project });
         }
     }
     state.broadcast(ServerEvent::ProfileRemoved { name });
@@ -482,7 +466,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn profile_crud_config_lock_and_delegation_guard() {
+    async fn profile_crud_and_delegation_guard() {
         let state = empty_state();
         assert!(state.public_profiles().is_empty());
 
@@ -491,10 +475,10 @@ mod tests {
             Json(CreateProfileReq {
                 name: None,
                 harness: HarnessKind::Claude,
-                label: "Claude Alt".to_string(),
+                label: "Claude API".to_string(),
                 binary: "claude".to_string(),
                 badge: Some("b".to_string()),
-                config_dir: Some("~/.claude-alt".to_string()),
+                config_dir: Some("~/.claude-api".to_string()),
                 allow_delegation: Some(true),
                 model: Some("opus".to_string()),
                 models: vec!["opus".to_string()],
@@ -508,18 +492,17 @@ mod tests {
         .await
         .expect("create");
         assert_eq!(status, StatusCode::CREATED);
-        assert_eq!(created.name, "claude-alt");
+        assert_eq!(created.name, "claude-api");
         assert_eq!(created.badge.as_deref(), Some("B"));
-        assert_eq!(created.config_dir.as_deref(), Some("~/.claude-alt"));
+        assert_eq!(created.config_dir.as_deref(), Some("~/.claude-api"));
         assert!(created.effective_allow_delegation);
-        assert_eq!(created.source, ProfileSource::Db);
         // Claude starter delegate_args filled when omitted on create.
         assert_eq!(created.delegate_args, vec!["--permission-mode", "acceptEdits"]);
 
         // Update badge + clear config_dir.
         let Json(updated) = update_profile(
             State(Arc::clone(&state)),
-            Path("claude-alt".to_string()),
+            Path("claude-api".to_string()),
             Json(UpdateProfileReq {
                 badge: Some(Some("K2".to_string())),
                 config_dir: Some(None),
@@ -534,7 +517,7 @@ mod tests {
         // Project default_profile gets cleared on delete.
         state
             .db
-            .upsert_project("p1", "Demo", "/tmp/demo", Some("claude-alt"))
+            .upsert_project("p1", "Demo", "/tmp/demo", Some("claude-api"))
             .expect("project");
 
         // Active delegation blocks delete with 409.
@@ -543,7 +526,7 @@ mod tests {
             .create_session(eliv_core::db::NewSession {
                 id: "s1",
                 project_id: "p1",
-                profile_name: "claude-alt",
+                profile_name: "claude-api",
                 harness: HarnessKind::Claude,
                 kind: eliv_core::SessionKind::Delegated,
                 parent_session_id: None,
@@ -575,7 +558,7 @@ mod tests {
             })
             .expect("run");
 
-        let blocked = delete_profile(State(Arc::clone(&state)), Path("claude-alt".to_string())).await;
+        let blocked = delete_profile(State(Arc::clone(&state)), Path("claude-api".to_string())).await;
         assert!(blocked.is_err(), "active delegation must block deletion");
 
         state
@@ -583,7 +566,7 @@ mod tests {
             .update_delegation_run("s1", eliv_core::DelegationState::Replied, Some("ok"), None, Some(0), Some(100))
             .expect("finish run");
 
-        let status = delete_profile(State(Arc::clone(&state)), Path("claude-alt".to_string()))
+        let status = delete_profile(State(Arc::clone(&state)), Path("claude-api".to_string()))
             .await
             .expect("delete");
         assert_eq!(status, StatusCode::NO_CONTENT);

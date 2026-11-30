@@ -1,5 +1,4 @@
-//! Per-project settings (`docs/workspaces.md` §6): stored in SQLite, with any key a project's `config.toml` entry sets
-//! winning and refused here, so ELIV never rewrites a hand-edited file and nothing syncs two ways.
+//! Per-project settings (`docs/workspaces.md` §6), stored in SQLite.
 
 use crate::routes::ApiError;
 use crate::state::AppState;
@@ -39,7 +38,7 @@ pub(crate) async fn get_project_settings(
     Ok(Json(state.project_settings(project)))
 }
 
-/// Applies a settings change. Keys `config.toml` sets are refused; base refs must look like refs, since they reach git
+/// Applies a settings change; base refs must look like plain git refs, since they reach git
 /// command lines.
 pub(crate) async fn update_project(
     State(state): State<Arc<AppState>>,
@@ -47,7 +46,7 @@ pub(crate) async fn update_project(
     Json(patch): Json<ProjectPatch>,
 ) -> Result<Json<ProjectSettingsView>, ApiError> {
     let before = load(&state, &id)?;
-    let patch = validate(&state, &before, patch)?;
+    let patch = validate(&state, patch)?;
     let after = state
         .db
         .update_project(&id, &patch)
@@ -59,7 +58,7 @@ pub(crate) async fn update_project(
         state.refresh_project_layout(&after).await;
     }
     state.broadcast(ServerEvent::ProjectUpsert {
-        project: state.with_effective_project(after.clone()),
+        project: after.clone(),
     });
     if layout_changed || after.base_branches != before.base_branches {
         reprobe_sessions(&state, &after.id);
@@ -73,24 +72,8 @@ pub(crate) async fn update_project(
     Ok(Json(state.project_settings(after)))
 }
 
-fn validate(
-    state: &AppState,
-    project: &ProjectRecord,
-    mut patch: ProjectPatch,
-) -> Result<ProjectPatch, ApiError> {
-    let config = state
-        .config
-        .project_config_keys(&project.id, &project.root_path)
-        .unwrap_or_default();
-    let locked = |set: bool, key: &str| {
-        if set {
-            Err(ApiError::conflict(format!("{key} is set in config.toml")))
-        } else {
-            Ok(())
-        }
-    };
+fn validate(state: &AppState, mut patch: ProjectPatch) -> Result<ProjectPatch, ApiError> {
     if let Some(name) = patch.name.take() {
-        locked(config.name.is_some(), "name")?;
         let name = name.trim().to_string();
         if name.is_empty() || name.chars().count() > MAX_NAME_CHARS {
             return Err(ApiError::bad_request(format!(
@@ -99,16 +82,13 @@ fn validate(
         }
         patch.name = Some(name);
     }
-    if let Some(profile) = &patch.default_profile {
-        locked(config.default_profile.is_some(), "default_profile")?;
-        if let Some(name) = profile
-            && !state.has_profile(name)
-        {
-            return Err(ApiError::bad_request(format!("Unknown profile: {name}")));
-        }
+    if let Some(profile) = &patch.default_profile
+        && let Some(name) = profile
+        && !state.has_profile(name)
+    {
+        return Err(ApiError::bad_request(format!("Unknown profile: {name}")));
     }
     if let Some(layout) = patch.layout.take() {
-        locked(config.layout.is_some(), "layout")?;
         let parsed = match layout.as_deref() {
             None => None,
             Some(raw) => Some(
@@ -119,11 +99,9 @@ fn validate(
         patch.layout = Some(parsed.map(|layout| layout.as_str().to_string()));
     }
     if let Some(refs) = patch.base_branches.take() {
-        locked(config.base_branches.is_some(), "base_branches")?;
         patch.base_branches = Some(clean_base_branches(refs)?);
     }
     if let Some(actions) = patch.actions.take() {
-        locked(config.actions.is_some(), "actions")?;
         patch.actions = Some(clean_actions(actions)?);
     }
     Ok(patch)

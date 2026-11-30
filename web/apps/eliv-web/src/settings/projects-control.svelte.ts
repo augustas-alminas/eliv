@@ -35,10 +35,6 @@ export function layoutOptions(detected: WorkspaceLayout): readonly SelectOption[
   ];
 }
 
-export function layoutLabel(layout: WorkspaceLayout): string {
-  return LAYOUT_LABELS[layout];
-}
-
 export function asLayoutChoice(value: string): WorkspaceLayout | null {
   return value === 'single' || value === 'wrapper' ? value : null;
 }

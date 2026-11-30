@@ -16,7 +16,7 @@ All repo-wide hard constraints (official binaries only, zero global config write
 
 ### Delegation Target Policy (ToS-Safe Defaults)
 - **`pi` (BYOK / API-key):** allowed as a delegation target by default (`allow_delegation` defaults to `true`; can be set to `false` per profile).
-- **`claude`:** disabled as a delegation target by default (`allow_delegation` defaults to `false`). Explicitly opt a profile in with `allow_delegation = true` in machine-local `config.toml` (recommended with an `ANTHROPIC_API_KEY` profile).
+- **`claude`:** disabled as a delegation target by default (`allow_delegation` defaults to `false`). Explicitly opt a profile in via **Settings → Profiles** (`Allow delegation`, recommended with an `ANTHROPIC_API_KEY` profile).
 - **`agy` (Antigravity):** disabled as a delegation target for now (`supports_delegation = false`; returns `400 Bad Request`). Antigravity remains a first-class interactive terminal and delegation **parent**; target support will be revisited if upstream policy changes.
 - **`shell`:** never a delegation target (`supports_delegation = false`).
 

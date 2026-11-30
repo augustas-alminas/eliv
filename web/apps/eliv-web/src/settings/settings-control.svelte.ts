@@ -11,7 +11,7 @@ export interface SettingsNavItem {
 
 export const SETTINGS_NAV: readonly SettingsNavItem[] = [
   { id: 'projects', label: 'Projects', desc: 'Folders, layout & hooks', icon: 'folder' },
-  { id: 'profiles', label: 'Profiles', desc: 'CLIs, accounts & delegation', icon: 'sliders' },
+  { id: 'profiles', label: 'Profiles', desc: 'CLIs, presets & delegation', icon: 'sliders' },
   { id: 'terminal', label: 'Terminal', desc: 'Fonts, glyphs & renderer', icon: 'terminal' },
   { id: 'general', label: 'General', desc: 'Theme & style', icon: 'layers' },
 ];
@@ -39,14 +39,6 @@ export const THEME_SEGMENTS: readonly Segment[] = [
 
 export function asThemePreference(value: string): ThemePreference {
   return value === 'light' || value === 'auto' ? value : 'dark';
-}
-
-export function themeLabel(value: ThemePreference): string {
-  return value === 'light' ? 'Light' : value === 'auto' ? 'System' : 'Dark';
-}
-
-export function registerLabel(value: RegisterChoice): string {
-  return REGISTERS.find((r) => r.value === value)?.label ?? value;
 }
 
 export const FONT_SIZE_OPTIONS: readonly SelectOption[] = [12, 13, 14, 15, 16, 17, 18].map((n) => ({

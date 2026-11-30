@@ -1,11 +1,10 @@
 <script lang="ts">
-  import { Button, Checkbox, Row, Rows, Tag, useToaster } from 'veil-ui';
+  import { Button, Checkbox, Row, Rows, useToaster } from 'veil-ui';
   import {
     HarnessMark,
     requestNotificationPermission,
     sendDesktopNotification,
     useWorkbench,
-    type CacheWarningRule,
     type HarnessKind,
   } from '$core';
   import './cache-warnings.css';
@@ -22,24 +21,27 @@
   const rows = $derived(
     HARNESS_META.map((meta) => {
       const profiles = store.profiles.filter((p) => p.harness === meta.harness);
-      const fromConfig = profiles.map((p) => p.cache_warning).filter((r): r is CacheWarningRule => r !== undefined);
-      const harnessLocked = store.termPrefs.configLocks.cache_warnings.includes(meta.harness);
-      const allLocked = harnessLocked || (profiles.length > 0 && fromConfig.length === profiles.length);
-      const lockedRule = allLocked ? (fromConfig[0] ?? store.cacheWarnings.uiRules[meta.harness] ?? null) : null;
+      const hasProfileOverrides = profiles.some((p) => p.cache_warning !== undefined);
       const uiRule = store.cacheWarnings.uiRules[meta.harness];
-      const effective = lockedRule ?? uiRule;
       return {
         harness: meta.harness,
         label: meta.label,
         present: profiles.length > 0,
-        locked: allLocked,
-        partialConfig: fromConfig.length > 0 && !allLocked,
-        warnMins: effective?.warn_after_mins ?? 0,
-        expireMins: effective?.expire_after_mins ?? 60,
-        notify: effective?.notify ?? true,
+        hasProfileOverrides,
+        warnMins: uiRule?.warn_after_mins ?? 0,
+        expireMins: uiRule?.expire_after_mins ?? 60,
+        notify: uiRule?.notify ?? true,
       };
     }).filter((row) => row.present),
   );
+
+  function rowDesc(warnMins: number, expireMins: number, hasOverrides: boolean): string {
+    const base =
+      warnMins > 0
+        ? `Warns at ${String(warnMins)}m idle, clears at ${String(expireMins)}m.`
+        : 'Off for idle sessions.';
+    return hasOverrides ? `${base} Some profiles override this.` : base;
+  }
 
   function clampMinutes(raw: string): number {
     const parsed = Math.trunc(Number(raw));
@@ -86,21 +88,9 @@
   <div class="eliv-set-card-body">
     <Rows>
       {#each rows as row (row.harness)}
-        <Row
-          title={row.label}
-          desc={row.locked
-            ? 'Configured in config.toml.'
-            : row.partialConfig
-              ? 'Some profiles override this in config.toml.'
-              : row.warnMins > 0
-                ? `Warns at ${String(row.warnMins)}m idle, clears at ${String(row.expireMins)}m.`
-                : 'Off for idle sessions.'}
-        >
+        <Row title={row.label} desc={rowDesc(row.warnMins, row.expireMins, row.hasProfileOverrides)}>
           {#snippet aside()}
             <HarnessMark harness={row.harness} size="md" />
-            {#if row.locked}
-              <Tag face="mono">config.toml</Tag>
-            {/if}
           {/snippet}
           {#snippet control()}
             <div class="eliv-cw-controls">
@@ -111,7 +101,6 @@
                   type="number"
                   min="0"
                   max="1440"
-                  disabled={row.locked}
                   value={row.warnMins}
                   aria-label={`${row.label} warn after minutes`}
                   onchange={(e) => {
@@ -129,7 +118,7 @@
                   type="number"
                   min="1"
                   max="1440"
-                  disabled={row.locked || row.warnMins <= 0}
+                  disabled={row.warnMins <= 0}
                   value={row.expireMins}
                   aria-label={`${row.label} cache expires after minutes`}
                   onchange={(e) => {
@@ -141,7 +130,7 @@
               </label>
               <Checkbox
                 checked={row.notify}
-                disabled={row.locked || row.warnMins <= 0}
+                disabled={row.warnMins <= 0}
                 onchange={(e) => {
                   const target = e.currentTarget as HTMLInputElement;
                   updateRule(row.harness, row.warnMins, row.expireMins, target.checked);

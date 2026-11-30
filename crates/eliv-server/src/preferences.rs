@@ -7,8 +7,8 @@ use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
 use eliv_core::preferences::{
-    PreferencePatchError, PreferencesPatch, PreferencesView, SessionUiPatch, SessionUiState,
-    WorkbenchState, WorkbenchStatePatch, apply_preferences_patch, apply_session_ui_patch,
+    PreferencesPatch, PreferencesView, SessionUiPatch, SessionUiState, WorkbenchState,
+    WorkbenchStatePatch, apply_preferences_patch, apply_session_ui_patch,
     apply_workbench_state_patch, record_last_draft_project, record_recent_model,
 };
 use eliv_core::types::{ServerEvent, SessionView, now_ms};
@@ -28,17 +28,12 @@ pub(crate) async fn patch_preferences(
         .db
         .get_stored_preferences()
         .map_err(|e| ApiError::internal(e.to_string()))?;
-    if let Err(err) = apply_preferences_patch(&state.config, &mut stored, patch) {
-        return Err(match err {
-            PreferencePatchError::Locked(msg) => ApiError::conflict(msg),
-            PreferencePatchError::Invalid(msg) => ApiError::bad_request(msg),
-        });
-    }
+    apply_preferences_patch(&mut stored, patch).map_err(ApiError::bad_request)?;
     state
         .db
         .save_stored_preferences(&stored)
         .map_err(|e| ApiError::internal(e.to_string()))?;
-    let view = eliv_core::preferences::resolve_preferences(&state.config, &stored);
+    let view = eliv_core::preferences::resolve_preferences(&stored);
     state.broadcast(ServerEvent::PreferencesUpdated {
         preferences: view.clone(),
     });
@@ -156,7 +151,7 @@ pub(crate) fn record_session_launch_prefs(
         changed = true;
     }
     if changed && state.db.save_stored_preferences(&stored).is_ok() {
-        let view = eliv_core::preferences::resolve_preferences(&state.config, &stored);
+        let view = eliv_core::preferences::resolve_preferences(&stored);
         state.broadcast(ServerEvent::PreferencesUpdated { preferences: view });
     }
 }
@@ -233,10 +228,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn preferences_ui_state_and_attention_handlers_round_trip_and_enforce_config_locks() {
-        let mut cfg = eliv_core::ElivConfig::default();
-        cfg.ui.theme = Some("light".to_string());
-        let state = test_state(cfg);
+    async fn preferences_ui_state_and_attention_handlers_round_trip() {
+        let state = test_state(eliv_core::ElivConfig::default());
         state
             .db
             .upsert_project("p1", "Demo", "/tmp/demo", None)
@@ -262,22 +255,23 @@ mod tests {
             })
             .expect("session");
 
-        // Config-locked `theme` refuses UI patch with 409 Conflict.
-        let locked = patch_preferences(
+        // Invalid theme is refused with 400 Bad Request.
+        let invalid = patch_preferences(
             State(Arc::clone(&state)),
             Json(PreferencesPatch {
-                theme: Some("dark".to_string()),
+                theme: Some("neon".to_string()),
                 ..PreferencesPatch::default()
             }),
         )
         .await
-        .expect_err("theme is locked");
-        assert_eq!(locked.into_response().status(), StatusCode::CONFLICT);
+        .expect_err("invalid theme");
+        assert_eq!(invalid.into_response().status(), StatusCode::BAD_REQUEST);
 
         // Editable fields succeed, clamp, and persist.
         let Json(updated) = patch_preferences(
             State(Arc::clone(&state)),
             Json(PreferencesPatch {
+                theme: Some("light".to_string()),
                 register: Some("studio".to_string()),
                 wide_layout: Some("fill".to_string()),
                 font_size: Some(16),
@@ -288,7 +282,6 @@ mod tests {
         .await
         .expect("patch prefs");
         assert_eq!(updated.theme, "light");
-        assert!(updated.config.theme);
         assert_eq!(updated.register, "studio");
         assert_eq!(updated.wide_layout, "fill");
         assert_eq!(updated.terminal.font_size, 16);

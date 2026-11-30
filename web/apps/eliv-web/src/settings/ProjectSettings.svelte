@@ -12,9 +12,7 @@
   import BaseBranchesEditor from './BaseBranchesEditor.svelte';
   import ProjectActionsEditor from './ProjectActionsEditor.svelte';
   import {
-    actionModeLabel,
     asLayoutChoice,
-    layoutLabel,
     layoutOptions,
     profileOptions,
     ProjectSettingsControl,
@@ -25,7 +23,6 @@
   const store = useWorkbench();
   const toaster = useToaster();
   const ctrl = new ProjectSettingsControl();
-  const CONFIG_NOTE = 'Set in config.toml';
   const LAYOUT_NOTE = 'Single git repo, or folder of nested repos.';
   const BASES_NOTE = 'Compare Branch diffs against these refs first.';
 
@@ -34,22 +31,11 @@
   });
 
   const view = $derived(ctrl.settings);
-  const config = $derived(view?.config ?? null);
-  const cfgName = $derived(config?.name ?? null);
-  const cfgProfile = $derived(config?.default_profile ?? null);
-  const cfgLayout = $derived(config?.layout ?? null);
-  const cfgBases = $derived(config?.base_branches ?? null);
-  const cfgActions = $derived(config?.actions ?? null);
   const count = $derived(
     projectSessionCounts(store.rootSessions).get(projectId) ?? { total: 0, live: 0, lastActivity: 0 },
   );
   const canImport = $derived(store.profiles.some((p) => p.supports_import));
   const countLabel = $derived(sessionCountLabel(count));
-
-  function profileLabel(name: string | null): string {
-    if (name === null) return 'None';
-    return store.profiles.find((p) => p.name === name)?.label ?? name;
-  }
 
   function harnessDesc(profile: ProfilePublic, projectRoot: string): string | undefined {
     if (!profile.available) return `${profile.binary} not found on PATH`;
@@ -59,10 +45,6 @@
     return projectRelativePath(raw, projectRoot) ?? raw;
   }
 </script>
-
-{#snippet fromConfig(value: string)}
-  <span class="eliv-proj-locked" title={CONFIG_NOTE}><Icon name="lock" />{value}</span>
-{/snippet}
 
 {#snippet harnessControl(profile: ProfilePublic)}
   {@const hook = store.providerStatusForProject(projectId, profile.harness)}
@@ -118,68 +100,45 @@
     </header>
     <div class="eliv-set-card-body">
       <Rows>
-        {#if cfgName === null}
-          <Row title="Name">
-            {#snippet control()}
-              <div class="eliv-proj-name-field">
-                <Input
-                  bind:value={ctrl.nameDraft}
-                  label="Project name"
-                  disabled={ctrl.saving === 'name'}
-                  onchange={() => ctrl.rename(store, toaster)}
-                />
-              </div>
-            {/snippet}
-          </Row>
-        {/if}
+        <Row title="Name">
+          {#snippet control()}
+            <div class="eliv-proj-name-field">
+              <Input
+                bind:value={ctrl.nameDraft}
+                label="Project name"
+                disabled={ctrl.saving === 'name'}
+                onchange={() => ctrl.rename(store, toaster)}
+              />
+            </div>
+          {/snippet}
+        </Row>
         <Row title="Default profile">
           {#snippet control()}
-            {#if cfgProfile !== null}
-              {@render fromConfig(profileLabel(cfgProfile))}
-            {:else}
-              <Select
-                label="Default profile"
-                value={project.default_profile ?? ''}
-                options={profileOptions(store.profiles)}
-                fit
-                disabled={ctrl.saving === 'profile'}
-                onchange={(val) => void ctrl.save(store, 'profile', { default_profile: val === '' ? null : val }, toaster)}
-              />
-            {/if}
+            <Select
+              label="Default profile"
+              value={project.default_profile ?? ''}
+              options={profileOptions(store.profiles)}
+              fit
+              disabled={ctrl.saving === 'profile'}
+              onchange={(val) => void ctrl.save(store, 'profile', { default_profile: val === '' ? null : val }, toaster)}
+            />
           {/snippet}
         </Row>
         <Row title="Layout" desc={LAYOUT_NOTE}>
           {#snippet control()}
-            {#if cfgLayout !== null}
-              {@render fromConfig(layoutLabel(cfgLayout))}
-            {:else}
-              <Select
-                label="Layout"
-                value={project.layout ?? 'auto'}
-                options={layoutOptions(view.layout_detected)}
-                fit
-                disabled={ctrl.saving === 'layout'}
-                onchange={(val) => void ctrl.save(store, 'layout', { layout: asLayoutChoice(val) }, toaster)}
-              />
-            {/if}
+            <Select
+              label="Layout"
+              value={project.layout ?? 'auto'}
+              options={layoutOptions(view.layout_detected)}
+              fit
+              disabled={ctrl.saving === 'layout'}
+              onchange={(val) => void ctrl.save(store, 'layout', { layout: asLayoutChoice(val) }, toaster)}
+            />
           {/snippet}
         </Row>
         <Row title="Base branches" desc={BASES_NOTE}>
-          {#snippet control()}
-            {#if cfgBases !== null}
-              {@render fromConfig('config.toml')}
-            {/if}
-          {/snippet}
           {#snippet body()}
-            {#if cfgBases !== null}
-              <ol class="eliv-proj-base-list">
-                {#each cfgBases as ref (ref)}
-                  <li class="eliv-proj-base"><span class="eliv-proj-base-ref">{ref}</span></li>
-                {/each}
-              </ol>
-            {:else}
-              <BaseBranchesEditor {ctrl} />
-            {/if}
+            <BaseBranchesEditor {ctrl} />
           {/snippet}
         </Row>
       </Rows>
@@ -194,31 +153,9 @@
           Custom buttons shown in Activity and Command Palette for this project.
         </p>
       </div>
-      {#if cfgActions !== null}
-        {@render fromConfig('config.toml')}
-      {/if}
     </header>
     <div class="eliv-set-card-pad">
-      {#if cfgActions !== null}
-        <ol class="eliv-proj-action-list">
-          {#each cfgActions as action (action.id)}
-            <li class="eliv-proj-action">
-              <div class="eliv-proj-action-info">
-                <div class="eliv-proj-action-top">
-                  <span class="eliv-proj-action-label">{action.label}</span>
-                  <span class="eliv-proj-action-mode" data-mode={action.mode}>{actionModeLabel(action.mode)}</span>
-                </div>
-                <div class="eliv-proj-action-cmd">{action.command}</div>
-                {#if action.cwd !== null}
-                  <div class="eliv-proj-action-cwd">in {action.cwd}</div>
-                {/if}
-              </div>
-            </li>
-          {/each}
-        </ol>
-      {:else}
-        <ProjectActionsEditor {ctrl} />
-      {/if}
+      <ProjectActionsEditor {ctrl} />
     </div>
   </section>
 
@@ -290,9 +227,6 @@
 
   <Dialog bind:open={ctrl.confirmRemove} title={`Remove ${project.name}?`}>
     Its sessions and transcripts stay. Adding the folder again brings it back.
-    {#if config !== null}
-      It is listed in config.toml, so it also returns when ELIV restarts.
-    {/if}
     {#snippet foot()}
       <Button variant="secondary" onclick={() => (ctrl.confirmRemove = false)}>Cancel</Button>
       <Button variant="danger" onclick={() => void ctrl.remove(store, toaster)}>Remove</Button>

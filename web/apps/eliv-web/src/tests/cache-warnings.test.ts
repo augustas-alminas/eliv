@@ -58,7 +58,7 @@ function makeSession(overrides: Partial<SessionView> = {}): SessionView {
 }
 
 describe('resolveCacheWarningRule', () => {
-  it('prefers config.toml rule over UI rule and ignores disabled or invalid windows', () => {
+  it('prefers per-profile override over harness default and ignores disabled or invalid windows', () => {
     const ui: HarnessCacheRules = { claude: { warn_after_mins: 50, expire_after_mins: 60, notify: true } };
     expect(resolveCacheWarningRule(makeProfile(), ui)?.warn_after_mins).toBe(50);
 

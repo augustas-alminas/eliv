@@ -1,14 +1,12 @@
-//! User-managed harness profiles stored in SQLite and overlaid by `config.toml` (`config.toml` wins on ID collision).
+//! User-managed harness profiles stored in SQLite.
 
 use crate::config::{
-    ElivConfig, ProfileConfig, default_shell_binary, expand_tilde, normalize_match_key,
-    profile_config_dir_raw,
+    ProfileConfig, default_shell_binary, expand_tilde, normalize_match_key, profile_config_dir_raw,
 };
 use crate::db::Db;
 use crate::error::{CoreError, Result};
 use crate::types::{
-    CacheWarningConfig, HarnessKind, HookMode, ProfileDetails, ProfilePreset, ProfilePublic,
-    ProfileSource, now_ms,
+    CacheWarningConfig, HarnessKind, HookMode, ProfileDetails, ProfilePreset, ProfilePublic, now_ms,
 };
 use rusqlite::{OptionalExtension, Row, params};
 use std::collections::BTreeMap;
@@ -113,27 +111,15 @@ pub fn config_dir_env_key(harness: HarnessKind) -> Option<&'static str> {
     }
 }
 
-/// Merges SQLite-stored profiles with `config.toml` profiles (`config.toml` wins on ID collision).
-pub fn merge_profiles(
-    config: &ElivConfig,
-    db_profiles: &[ProfileRecord],
-) -> BTreeMap<String, (ProfileConfig, ProfileSource)> {
-    let mut merged = BTreeMap::new();
-    for rec in db_profiles {
-        merged.insert(rec.name.clone(), (rec.config.clone(), ProfileSource::Db));
-    }
-    for (name, prof) in &config.profiles {
-        merged.insert(name.clone(), (prof.clone(), ProfileSource::Config));
-    }
-    merged
+/// Converts SQLite profile records into a sorted map keyed by profile name.
+pub fn profiles_map(db_profiles: &[ProfileRecord]) -> BTreeMap<String, ProfileConfig> {
+    db_profiles
+        .iter()
+        .map(|rec| (rec.name.clone(), rec.config.clone()))
+        .collect()
 }
 
-pub fn profile_to_public(
-    config: &ElivConfig,
-    name: &str,
-    profile: &ProfileConfig,
-    source: ProfileSource,
-) -> ProfilePublic {
+pub fn profile_to_public(name: &str, profile: &ProfileConfig) -> ProfilePublic {
     let (available, _) = resolve_binary_availability(&profile.binary);
     let is_batch_shim = is_batch_shim_binary(&profile.binary);
     let hook_mode = hook_mode_for(profile.harness);
@@ -141,7 +127,6 @@ pub fn profile_to_public(
     let supports_delegation = profile.harness_supports_delegation();
     let allow_delegation = profile.allows_delegation();
     let config_dir = profile_config_dir_raw(profile).map(str::to_string);
-    let cache_warning = config.cache_warning_for(profile);
     let badge = clean_badge(profile.badge.as_deref()).ok().flatten();
     ProfilePublic {
         name: name.to_string(),
@@ -163,17 +148,11 @@ pub fn profile_to_public(
         models: profile.models.clone(),
         effort: profile.effort.clone(),
         config_dir,
-        cache_warning,
-        source,
+        cache_warning: profile.cache_warning,
     }
 }
 
-pub fn profile_to_details(
-    config: &ElivConfig,
-    name: &str,
-    profile: &ProfileConfig,
-    source: ProfileSource,
-) -> ProfileDetails {
+pub fn profile_to_details(name: &str, profile: &ProfileConfig) -> ProfileDetails {
     let (available, _) = resolve_binary_availability(&profile.binary);
     let is_batch_shim = is_batch_shim_binary(&profile.binary);
     let config_dir = profile_config_dir_raw(profile).map(str::to_string);
@@ -198,28 +177,23 @@ pub fn profile_to_details(
         models: profile.models.clone(),
         effort: profile.effort.clone(),
         cache_warning: profile.cache_warning,
-        effective_cache_warning: config.cache_warning_for(profile),
         config_dir,
         available,
         is_batch_shim,
         hook_mode: hook_mode_for(profile.harness),
-        source,
     }
 }
 
-pub fn public_profiles_from(
-    config: &ElivConfig,
-    merged: &BTreeMap<String, (ProfileConfig, ProfileSource)>,
-) -> Vec<ProfilePublic> {
-    merged
+pub fn public_profiles_from(profiles: &BTreeMap<String, ProfileConfig>) -> Vec<ProfilePublic> {
+    profiles
         .iter()
-        .map(|(name, (prof, source))| profile_to_public(config, name, prof, *source))
+        .map(|(name, prof)| profile_to_public(name, prof))
         .collect()
 }
 
 /// Returns `(harness, expanded_dir, profile_names)` for any harness where 2+ profiles share the same config directory.
 pub fn config_dir_collisions_for(
-    merged: &BTreeMap<String, (ProfileConfig, ProfileSource)>,
+    profiles: &BTreeMap<String, ProfileConfig>,
 ) -> Vec<(HarnessKind, String, Vec<String>)> {
     let default_dir_for = |harness: HarnessKind| -> Option<String> {
         let home = dirs::home_dir();
@@ -241,7 +215,7 @@ pub fn config_dir_collisions_for(
     };
 
     let mut by_key: BTreeMap<(u8, String), (HarnessKind, String, Vec<String>)> = BTreeMap::new();
-    for (name, (profile, _)) in merged {
+    for (name, profile) in profiles {
         let Some(env_key) = config_dir_env_key(profile.harness) else {
             continue;
         };
@@ -273,9 +247,7 @@ pub fn config_dir_collisions_for(
 }
 
 /// Probes `PATH` for known first-party harnesses and local shell binaries to offer 1-click starter presets.
-pub fn detect_presets(
-    merged: &BTreeMap<String, (ProfileConfig, ProfileSource)>,
-) -> Vec<ProfilePreset> {
+pub fn detect_presets(profiles: &BTreeMap<String, ProfileConfig>) -> Vec<ProfilePreset> {
     let shell_binary = default_shell_binary();
     let shell_label = if shell_binary.eq_ignore_ascii_case("pwsh") {
         "PowerShell"
@@ -297,9 +269,9 @@ pub fn detect_presets(
         .map(|(harness, id, label, binary)| {
             let (detected, resolved_path) = resolve_binary_availability(&binary);
             let starter = ProfileConfig::starter_for(harness);
-            let already_configured = merged
+            let already_configured = profiles
                 .iter()
-                .any(|(name, (prof, _))| name == id || prof.harness == harness);
+                .any(|(name, prof)| name == id || prof.harness == harness);
             ProfilePreset {
                 id: id.to_string(),
                 harness,
@@ -521,59 +493,48 @@ mod tests {
     }
 
     #[test]
-    fn sqlite_profiles_crud_overlay_and_project_cleanup() {
+    fn sqlite_profiles_crud_and_project_cleanup() {
         let db = Db::open_in_memory().expect("db");
         let mut prof = ProfileConfig::starter_for(HarnessKind::Claude);
-        prof.label = Some("Claude Alt".to_string());
+        prof.label = Some("Claude API".to_string());
         prof.badge = Some("B".to_string());
         prof.env
-            .insert("CLAUDE_CONFIG_DIR".to_string(), "~/.claude-alt".to_string());
+            .insert("CLAUDE_CONFIG_DIR".to_string(), "~/.claude-api".to_string());
 
-        let created = db.create_profile("claude-alt", &prof).expect("create");
-        assert_eq!(created.name, "claude-alt");
+        let created = db.create_profile("claude-api", &prof).expect("create");
+        assert_eq!(created.name, "claude-api");
         assert_eq!(created.config.badge.as_deref(), Some("B"));
         assert_eq!(
             created.config.env.get("CLAUDE_CONFIG_DIR").map(String::as_str),
-            Some("~/.claude-alt")
+            Some("~/.claude-api")
         );
 
-        let mut cfg = ElivConfig::default();
-        assert!(cfg.profiles.is_empty(), "default config starts at 0 profiles");
-        cfg.profiles.insert(
-            "claude-alt".to_string(),
-            ProfileConfig {
-                label: Some("Locked From Toml".to_string()),
-                ..ProfileConfig::starter_for(HarnessKind::Claude)
-            },
-        );
-        let merged = merge_profiles(&cfg, &db.list_profiles().expect("list"));
-        assert_eq!(merged["claude-alt"].1, ProfileSource::Config);
-        assert_eq!(
-            merged["claude-alt"].0.label.as_deref(),
-            Some("Locked From Toml")
-        );
+        let profiles = profiles_map(&db.list_profiles().expect("list"));
+        assert_eq!(profiles.len(), 1);
+        let public = public_profiles_from(&profiles);
+        assert_eq!(public[0].config_dir.as_deref(), Some("~/.claude-api"));
 
-        db.upsert_project("p1", "Demo", "/tmp/demo", Some("claude-alt"))
+        db.upsert_project("p1", "Demo", "/tmp/demo", Some("claude-api"))
             .expect("project");
-        let affected = db.delete_profile("claude-alt").expect("delete").expect("existed");
+        let affected = db.delete_profile("claude-api").expect("delete").expect("existed");
         assert_eq!(affected, vec!["p1"]);
         assert_eq!(
             db.get_project("p1").expect("get").expect("proj").default_profile,
             None
         );
-        assert!(db.get_profile("claude-alt").expect("get").is_none());
+        assert!(db.get_profile("claude-api").expect("get").is_none());
     }
 
     #[test]
     fn detects_collisions_across_harnesses() {
-        let mut merged = BTreeMap::new();
-        merged.insert(
+        let mut profiles = BTreeMap::new();
+        profiles.insert(
             "claude".to_string(),
-            (ProfileConfig::starter_for(HarnessKind::Claude), ProfileSource::Db),
+            ProfileConfig::starter_for(HarnessKind::Claude),
         );
-        merged.insert(
+        profiles.insert(
             "claude-2".to_string(),
-            (ProfileConfig::starter_for(HarnessKind::Claude), ProfileSource::Db),
+            ProfileConfig::starter_for(HarnessKind::Claude),
         );
         let mut pi_a = ProfileConfig::starter_for(HarnessKind::Pi);
         pi_a.env
@@ -581,10 +542,10 @@ mod tests {
         let mut pi_b = ProfileConfig::starter_for(HarnessKind::Pi);
         pi_b.env
             .insert("PI_CODING_AGENT_DIR".to_string(), "~/.pi-shared".to_string());
-        merged.insert("pi-a".to_string(), (pi_a, ProfileSource::Db));
-        merged.insert("pi-b".to_string(), (pi_b, ProfileSource::Db));
+        profiles.insert("pi-a".to_string(), pi_a);
+        profiles.insert("pi-b".to_string(), pi_b);
 
-        let collisions = config_dir_collisions_for(&merged);
+        let collisions = config_dir_collisions_for(&profiles);
         assert_eq!(collisions.len(), 2);
         assert_eq!(collisions[0].0, HarnessKind::Claude);
         assert_eq!(collisions[0].2, vec!["claude", "claude-2"]);

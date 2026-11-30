@@ -43,7 +43,7 @@ Sessions start at the root and typically touch a small subset of nested reposito
 A project is a **wrapper** when its root repo has other git repos inside it, found by a bounded `stat`-only walk of
 the root's children and grandchildren (skipping `.git`, `node_modules`, `target` and dot-folders, and ignoring
 submodules listed in `.gitmodules`). It runs once per project per daemon start and is cached. Every other project is
-a **single repo**. `layout = "single" | "wrapper"` on a `[[projects]]` entry overrides the detection.
+a **single repo**. Setting `Layout` in **Settings → Projects** (`single` or `wrapper`) overrides the detection.
 
 ## 4. Change Attribution
 
@@ -155,10 +155,7 @@ merges or comments on a PR.
 The wrapper rules need no project-specific names: "default branch = shared, branch checkout = own" and "the folder
 holding a worktree names its task" hold for any wrapper laid out this way.
 
-**Where they live.** Projects are rows in SQLite today (name, path, default profile, archived), and projects declared
-in `config.toml` are copied in at startup. Settings edited in the UI are stored in SQLite (Migration V5 adds `layout` and
-`base_branches`). A key set on a `[[projects]]` entry in `config.toml` still wins, and the UI shows it read-only as
-"Set in config.toml", so ELIV never rewrites a hand-edited file and nothing syncs two ways.
+**Where they live.** Projects and all of their settings (`name`, `default_profile`, `layout`, `base_branches`, `actions`) live in SQLite and are edited live in **Settings → Projects** (or added/removed via `eliv projects`).
 
 ## 7. The Projects Screen
 

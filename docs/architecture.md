@@ -201,7 +201,7 @@ CREATE TABLE session_drafts (
     updated_at   INTEGER NOT NULL
 );
 
--- Migration V11: user-managed CLI profiles; `[profiles.<id>]` in config.toml overlays on top (read-only in UI)
+-- Migration V11: user-managed CLI profiles stored in SQLite
 CREATE TABLE profiles (
     name             TEXT PRIMARY KEY,
     harness          TEXT NOT NULL,   -- claude | agy | pi | shell
@@ -255,8 +255,8 @@ CREATE TABLE session_work (
 In a **wrapper** project ([`workspaces.md`](workspaces.md)) a session view clears the stored `git_*` fields (they
 describe the wrapper root) and carries `work` from `session_work` instead; `spawn_git_refresh` recomputes it, and
 recomputes it again when the base branch of a pull request from one of its repos changes (`reprobe_if_pr_bases_changed`).
-A project's `layout`, `base_branches`, and `actions` in effect come from its `config.toml` entry first, then the columns above, then
-detection (layout) or empty (bases/actions); `AppState::project_layouts` caches the detected and effective layout per project.
+A project's `layout`, `base_branches`, and `actions` come from the SQLite columns above, falling back to detection
+(layout) or empty (bases/actions); `AppState::project_layouts` caches the detected and effective layout per project.
 
 ### Session Drafts
 - **A draft is not a session.** `New session` opens a composer, not a terminal. What is written there is a row in `session_drafts` (`eliv-core/src/drafts.rs`), never a `sessions` row, so search, cache warnings, git probes, filters and settling never meet a session that is not real yet.
@@ -305,7 +305,7 @@ detection (layout) or empty (bases/actions); `AppState::project_layouts` caches 
 - **Non-blocking PTY input & lossless output:** each PTY has its own writer thread fed by a channel, so keystrokes, pastes and ConPTY's startup DSR reply never block an async task, even when the child stops reading input. A WebSocket client that lags the 512-chunk output queue is resynced from a fresh ring-buffer snapshot (`replay_start` … `replay_end`) rather than silently missing bytes.
 - **Zero framework overhead on PTY bytes:** Binary WebSocket frames bypass Svelte reactivity and stream straight from `ws_pty` (64 KiB reads + `try_recv()` batching) through `SyncOutputBuffer` (DEC Mode 2026 + `requestAnimationFrame` coalescing) into `xterm.js`.
 - **Stable, bounded terminal instances:** `TerminalPane.svelte` keys `<TerminalInstance>` on plain string IDs from `selectMountedTerminals` (`$core`): the on-screen session plus the most recently shown live sessions, 8 in total, in `store.liveSessionIds` order. Frequent `session.upsert` events never remount live `xterm.js` terminals, and unopened sessions get no browser terminal (no WebGL context or WebSocket). Reopening an evicted session replays the daemon's 256 KiB ring buffer.
-- **Flat reactivity & bounded caches:** Transcript turns and session lists use `$state.raw`, paired with a 24-entry backend transcript LRU cache, 500-entry frontend markdown LRU cache, and 200-entry LRU per-session UI state in `localStorage`.
+- **Flat reactivity & bounded caches:** Transcript turns and session lists use `$state.raw`, paired with a 24-entry backend transcript LRU cache, 500-entry frontend markdown LRU cache, and 200-entry SQLite-backed per-session UI state (`session_ui_state`).
 
 ---
 
@@ -316,10 +316,10 @@ Built on `veil-tokens` (OKLCH scales, APCA text contrast, WCAG 2.2 3:1 non-text 
 | Surface | Path | Responsibility |
 | --- | --- | --- |
 | **Shell** | `src/shell/` | Full-viewport (`100dvh`) layout: rail, center pane, Activity sidebar and Panel with drag split handles; `TitleBar` (`>_ ELIV` Overview button, left sessions toggle, right Panel / Activity toggles, window captions in the desktop app); command palette (`WorkbenchPalette`: `Ctrl/Cmd+Shift+P` anywhere, `Ctrl/Cmd+K` outside a terminal) with `RenameSessionDialog` and project actions; global shortcuts (`Ctrl/Cmd+B`, `Ctrl/Cmd+N`, `Ctrl/Cmd+\``, `Ctrl/Cmd+Shift+F`, `Ctrl/Cmd+Shift+I`) |
-| **Core** | `src/core/` | `WorkbenchStore`, `CompanionActionsStore`, `UnreadDoneStore`, `CacheWarningStore`, `ApiClient`, `EventSocketHandle`, `PreviewWatchClient`, per-session `localStorage` UI & workspace tab state, `HarnessMark` glyphs, `link-parser.ts`, `sync-output.ts` |
+| **Core** | `src/core/` | `WorkbenchStore`, `CompanionActionsStore`, `UnreadDoneStore`, `CacheWarningStore`, `ApiClient`, `EventSocketHandle`, `PreviewWatchClient`, SQLite-backed preferences and workspace tab state, `HarnessMark` glyphs, `link-parser.ts`, `sync-output.ts` |
 | **Session Rail** | `src/rail/` | Single-row toolbar (search, filter popover with a `Compacted` state filter above the project list, Flat / Grouped toggle, compose `Ctrl+N`), collapsible `Waiting`, `Cache expiring` & `Drafts` strips (a `DraftCard` opens its draft in the composer; discard has an Undo), flat or project-grouped list with sticky `Working` + `Settled` drawers, compact `SessionCard` (harness glyph, unread `✓ Done` badge, violet fold mark (`CompactedMark`) for a session left at a compaction, subagent count, shared 30s tick), context menu, `F2` rename, `↑`/`↓`/`Home`/`End` card navigation, `SessionHoverPreview` |
 | **Overview** | `src/overview/` | Centered `1320px` operational dashboard: KPI cards, attention strip, filterable/sortable sessions table, recent Projects & `Sessions with open PRs` panels |
-| **Settings** | `src/settings/` | Centered `1080px` 2-column settings shell (`Projects` + per-project `Actions` editor, `Profiles` CRUD with `PATH` presets, icon badges, `config.toml` lock-overlay & prompt-cache warning settings, `Terminal` with live font preview & Nerd Font presets, `General` theme/register) |
+| **Settings** | `src/settings/` | Centered `1080px` 2-column settings shell (`Projects` + per-project `Actions` editor, `Profiles` CRUD with `PATH` presets, icon badges & prompt-cache warning settings, `Terminal` with live font preview & Nerd Font presets, `General` theme/register) |
 | **Terminal** | `src/terminal/` | `TerminalControl` (`xterm.js`, FitAddon, WebGL renderer with DOM fallback & non-collapsing layered visibility, Unicode 11 widths, OSC color handler, link provider, Pi ConPTY wheel bridge, `Shift+Enter` / `` Ctrl+` `` key bridge) |
 | **Transcript** | `src/transcript/` | Centered `760px` read-only history reader with collapsed thoughts, grouped tool calls, clickable file links, paginated loading, and bottom Resume dock |
 | **Panel** | `src/preview/` | Collapsible file tree (`FilesExplorerPane`), unified File, Diff, and companion shell Terminal tabs (transient preview tabs pinned on double-click or interaction; middle-click closes), sandboxed `.html`, GFM + lazy Mermaid `.md`, zoom/fit images, `highlight.js` code with `:line` highlight, diffs, open-in-editor, live reload |

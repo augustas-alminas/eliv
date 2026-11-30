@@ -234,16 +234,13 @@ async fn run_async(cli: Cli) -> Result<i32> {
             .await?;
         }
         Commands::Profiles => {
-            let config = ElivConfig::load_or_create(&config_path)?;
             let db_profiles = Db::open(&ElivConfig::db_path(&data_dir))
                 .and_then(|db| db.list_profiles())
                 .unwrap_or_default();
-            let merged = eliv_core::profiles::merge_profiles(&config, &db_profiles);
-            let public = eliv_core::profiles::public_profiles_from(&config, &merged);
+            let profiles = eliv_core::profiles::profiles_map(&db_profiles);
+            let public = eliv_core::profiles::public_profiles_from(&profiles);
             if public.is_empty() {
-                println!(
-                    "No profiles configured yet. Add one in Settings → Profiles or under [profiles.<id>] in config.toml."
-                );
+                println!("No profiles configured yet. Add one in Settings → Profiles.");
             }
             for p in public {
                 let state = if p.available { "ready" } else { "missing" };
@@ -254,25 +251,18 @@ async fn run_async(cli: Cli) -> Result<i32> {
                 } else {
                     "delegate=off"
                 };
-                let src = match p.source {
-                    eliv_core::ProfileSource::Config => "config",
-                    eliv_core::ProfileSource::Db => "ui",
-                };
                 println!(
-                    "{:<14} {:<8} {:<8} {:<16} {:<7} binary={}",
+                    "{:<14} {:<8} {:<8} {:<16} binary={}",
                     p.name,
                     p.harness.as_str(),
                     state,
                     del,
-                    src,
                     p.binary
                 );
             }
         }
         Commands::Projects { action } => {
-            let config = ElivConfig::load_or_create(&config_path)?;
             let db = Db::open(&ElivConfig::db_path(&data_dir))?;
-            db.sync_config_projects(&config)?;
             match action {
                 ProjectAction::List => {
                     for proj in db.list_projects(false)? {
@@ -395,7 +385,7 @@ async fn run_async(cli: Cli) -> Result<i32> {
         }
         Commands::Doctor => {
             let exists = config_path.exists();
-            let config = ElivConfig::load_or_create(&config_path)?;
+            let _ = ElivConfig::load_or_create(&config_path)?;
             let exe = std::env::current_exe().ok();
             println!(
                 "Config:   {} ({})",
@@ -409,12 +399,10 @@ async fn run_async(cli: Cli) -> Result<i32> {
             let db_profiles = Db::open(&ElivConfig::db_path(&data_dir))
                 .and_then(|db| db.list_profiles())
                 .unwrap_or_default();
-            let merged = eliv_core::profiles::merge_profiles(&config, &db_profiles);
-            let public = eliv_core::profiles::public_profiles_from(&config, &merged);
+            let profiles = eliv_core::profiles::profiles_map(&db_profiles);
+            let public = eliv_core::profiles::public_profiles_from(&profiles);
             if public.is_empty() {
-                println!(
-                    "  (none configured — add profiles in Settings → Profiles or [profiles.<id>] in config.toml)"
-                );
+                println!("  (none configured — add profiles in Settings → Profiles)");
             }
             for p in public {
                 let state = if p.available { "OK" } else { "NOT FOUND" };
@@ -432,7 +420,7 @@ async fn run_async(cli: Cli) -> Result<i32> {
                         let suffix = if std::path::Path::new(&expanded).is_dir() {
                             ""
                         } else {
-                            " (new — sign in on first launch)"
+                            " (new — initialize on first launch)"
                         };
                         Some(format!(" {key}={expanded}{suffix}"))
                     })
@@ -444,26 +432,21 @@ async fn run_async(cli: Cli) -> Result<i32> {
                 } else {
                     "off"
                 };
-                let src = match p.source {
-                    eliv_core::ProfileSource::Config => "config",
-                    eliv_core::ProfileSource::Db => "ui",
-                };
                 println!(
-                    "  {:<12} [{:<6}] {:<9} hooks={:<11} delegate={:<6} source={:<6} ({}){}",
+                    "  {:<12} [{:<6}] {:<9} hooks={:<11} delegate={:<6} ({}){}",
                     p.name,
                     p.harness.as_str(),
                     state,
                     mode,
                     del,
-                    src,
                     p.binary,
                     cfg_dir
                 );
             }
-            for (harness, dir, names) in eliv_core::profiles::config_dir_collisions_for(&merged) {
+            for (harness, dir, names) in eliv_core::profiles::config_dir_collisions_for(&profiles) {
                 let key = eliv_core::profiles::config_dir_env_key(harness).unwrap_or("config_dir");
                 println!(
-                    "  WARNING: {} profiles {} share {key}={} — set distinct config directories to isolate accounts",
+                    "  NOTE: {} profiles {} share {key}={} (fine for flag/model presets; set distinct directories to keep config and transcripts separate)",
                     harness.as_str(),
                     names.join(", "),
                     dir

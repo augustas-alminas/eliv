@@ -55,7 +55,7 @@
 
   function resumeDisabledReason(item: ImportableSession): string | undefined {
     const profile = profileMap.get(item.profile_name);
-    if (profile === undefined) return 'Profile is missing from config.toml';
+    if (profile === undefined) return 'Profile is no longer configured';
     if (!profile.available) return `${profile.label} binary is not available on PATH`;
     if (store.importProjectId !== null && !store.isProfileReadyForProject(store.importProjectId, profile)) {
       return `Enable ${profile.label} hooks for this project in Settings → Projects to resume`;

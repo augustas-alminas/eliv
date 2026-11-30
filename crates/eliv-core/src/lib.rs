@@ -18,9 +18,9 @@ pub use db::Db;
 pub use drafts::{DraftPatch, DraftRecord, NewDraft};
 pub use error::{CoreError, Result};
 pub use preferences::{
-    EffortChoice, ExpiringSessionInfo, ModelCatalog, ModelChoice, PreferenceConfigKeys,
-    PreferencePatchError, PreferencesPatch, PreferencesView, SessionAttention, SessionUiPatch,
-    SessionUiState, StoredPreferences, TerminalPreferences, WorkbenchState, WorkbenchStatePatch,
+    EffortChoice, ExpiringSessionInfo, ModelCatalog, ModelChoice, PreferencesPatch, PreferencesView,
+    SessionAttention, SessionUiPatch, SessionUiState, StoredPreferences, TerminalPreferences,
+    WorkbenchState, WorkbenchStatePatch,
 };
 pub use profiles::ProfileRecord;
 pub use transcript::{

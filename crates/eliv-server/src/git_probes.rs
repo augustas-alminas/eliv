@@ -165,12 +165,10 @@ pub async fn session_changes(
     since: Instant,
 ) -> SessionChanges {
     let project = state.db.get_project(&session.project_id).ok().flatten();
-    let bases = match &project {
-        Some(project) => state.base_branches_for(project),
-        None => state
-            .config
-            .base_branches_for_project(&session.project_id, &session.cwd),
-    };
+    let bases = project
+        .as_ref()
+        .map(|p| p.base_branches.clone())
+        .unwrap_or_default();
     let layout = state.layout_of(&session.project_id);
     let project_root = match layout {
         WorkspaceLayout::Wrapper => Some(

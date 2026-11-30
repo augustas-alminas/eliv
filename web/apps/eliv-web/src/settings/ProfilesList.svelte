@@ -26,7 +26,8 @@
     <div class="eliv-set-card-copy">
       <h2 class="eliv-set-card-title">Profiles</h2>
       <p class="eliv-set-card-desc">
-        CLI accounts ELIV can launch. ELIV never modifies global configs (~/.claude, ~/.gemini, ~/.pi).
+        Configured CLI instances and presets ELIV can launch. ELIV never modifies global configs (~/.claude, ~/.gemini,
+        ~/.pi).
       </p>
     </div>
     <Button variant="primary" size="sm" icon="plus" onclick={() => ctrl.startCreate(store)}>Add profile</Button>
@@ -35,7 +36,8 @@
   {#if store.profiles.length === 0}
     <div class="eliv-set-card-pad">
       <Empty icon="sliders" title="No profiles yet" compact>
-        Add a detected CLI below, or create a custom profile for another account or binary path.
+        Add a detected CLI below, or create a custom profile for an API-key setup, flag preset, or alternate binary
+        path.
       </Empty>
     </div>
   {:else}
@@ -59,11 +61,6 @@
                   <Tag face="mono">delegate</Tag>
                 {:else if profile.supports_delegation}
                   <Tag face="mono">opt-in</Tag>
-                {/if}
-                {#if profile.source === 'config'}
-                  <span class="eliv-proj-locked" title="Set in config.toml">
-                    <Icon name="lock" />config.toml
-                  </span>
                 {/if}
               </span>
               <span class="eliv-prof-row-sub">{profileSubtitle(profile)}</span>

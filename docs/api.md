@@ -10,9 +10,9 @@ All endpoints live under one Axum router (default `http://127.0.0.1:7420`). Ever
 | Method & Path | Purpose |
 | --- | --- |
 | `GET /api/health` | Daemon status, version, uptime seconds, OS platform |
-| `GET /api/bootstrap` | Initial UI snapshot: `version`, `config_path`, `ui`, `preferences` (`PreferencesView` with `config` lock map), `workbench_state` (`WorkbenchState`), `session_ui` (per-session panel/tab map, up to 200 most recent), `model_catalog` (built-in models & reasoning efforts), `profiles` (merged SQLite + `config.toml`, including `badge`, `source`, `is_batch_shim`, optional `config_dir` and `cache_warning`), `projects` (with effective `actions`), `project_hooks`, `sessions` (with runtime `pty_alive`, `active_subagents`, `work`, matched `prs`, `compacted_at`, `unread_done`, and `cache_warning_dismissed_at`), `drafts` (every `DraftRecord` of a project that is not archived, the most recently edited first) |
-| `GET /api/preferences` | Effective user preferences (`theme`, `register`, `wide_layout`, `terminal`, `cache_warnings`, `recent_models`, `last_draft_project_id`, and `config` locks) |
-| `PATCH /api/preferences` | Update user preferences in SQLite (`409` if a key is locked in `config.toml`, `400` on invalid value); broadcasts `preferences.updated` |
+| `GET /api/bootstrap` | Initial UI snapshot: `version`, `config_path`, `ui`, `preferences` (`PreferencesView`), `workbench_state` (`WorkbenchState`), `session_ui` (per-session panel/tab map, up to 200 most recent), `model_catalog` (built-in models & reasoning efforts), `profiles` (SQLite profiles, including `badge`, `is_batch_shim`, optional `config_dir` and per-profile `cache_warning`), `projects` (with `actions`), `project_hooks`, `sessions` (with runtime `pty_alive`, `active_subagents`, `work`, matched `prs`, `compacted_at`, `unread_done`, and `cache_warning_dismissed_at`), `drafts` (every `DraftRecord` of a project that is not archived, the most recently edited first) |
+| `GET /api/preferences` | Effective user preferences (`theme`, `register`, `wide_layout`, `terminal`, `cache_warnings`, `recent_models`, `last_draft_project_id`) |
+| `PATCH /api/preferences` | Update user preferences in SQLite (`400` on invalid value); broadcasts `preferences.updated` |
 | `GET /api/ui-state` | Persisted global workbench layout (`rail_mode`, `rail_width`, `rail_collapsed`, `preview_width`, `preview_ratio`, `file_tree_open`, `session_sidebar_open`, `session_width`, `sidebar_collapsed`) |
 | `PATCH /api/ui-state` | Update global workbench layout in SQLite; broadcasts `ui_state.updated` |
 | `GET /api/fs/browse?path=...` | Local directory browser for adding projects (git repos sorted first, drive/home shortcuts) |
@@ -22,21 +22,21 @@ All endpoints live under one Axum router (default `http://127.0.0.1:7420`). Ever
 ### Profiles
 | Method & Path | Purpose |
 | --- | --- |
-| `GET /api/profiles` | List merged SQLite + `config.toml` profiles (`ProfilePublic[]`, `source`: `db` \| `config`) |
+| `GET /api/profiles` | List configured SQLite profiles (`ProfilePublic[]`) |
 | `GET /api/profiles/presets` | Probe `PATH` for official harnesses (`claude`, `agy`, `pi`, OS shell) and return starter presets with `detected`, `resolved_path`, and `already_configured` |
 | `GET /api/profiles/check-binary?binary=...` | Live binary availability and `.cmd`/`.bat` batch-shim check → `{ available, resolved_path?, is_batch_shim }` |
 | `POST /api/profiles` | Create a SQLite-backed profile `{ name?, harness, label, binary, badge?, config_dir?, allow_delegation?, model?, models?, effort?, interactive_args?, delegate_args?, env?, cache_warning? }` → `201` + `ProfileDetails`; broadcasts `profile.upsert` (`409` on ID collision) |
 | `GET /api/profiles/:name` | Full editable profile view (`ProfileDetails`, including `env`, args, and raw overrides) |
-| `PATCH /api/profiles/:name` | Update a SQLite-backed profile (`409` if defined in `config.toml`); broadcasts `profile.upsert` |
-| `DELETE /api/profiles/:name` | Delete a SQLite-backed profile (`409` if defined in `config.toml` or if live sessions / active delegations use it). Clears matching `projects.default_profile` references (broadcasting `project.upsert`), keeps historical sessions/transcripts intact, and broadcasts `profile.removed` |
+| `PATCH /api/profiles/:name` | Update a profile in SQLite; broadcasts `profile.upsert` |
+| `DELETE /api/profiles/:name` | Delete a profile from SQLite (`409` if live sessions / active delegations use it). Clears matching `projects.default_profile` references (broadcasting `project.upsert`), keeps historical sessions/transcripts intact, and broadcasts `profile.removed` |
 
 ### Projects & Per-Project Hooks
 | Method & Path | Purpose |
 | --- | --- |
-| `GET /api/projects[?include_archived=true]` | List registered projects (archived ones only when asked). Each carries `layout` (`single` / `wrapper` / `null` = detected), `base_branches`, and effective `actions` |
+| `GET /api/projects[?include_archived=true]` | List registered projects (archived ones only when asked). Each carries `layout` (`single` / `wrapper` / `null` = detected), `base_branches`, and `actions` |
 | `POST /api/projects` | Register project `{ path, name?, default_profile? }`; registering an archived project's folder again restores it with its settings |
-| `GET /api/projects/:id/settings` | The project's settings as the Projects screen shows them: `project`, the `layout` in effect, `layout_detected`, the `base_branches` and `actions` in effect, and `config` (what `config.toml` sets, or `null` when it does not list the project) |
-| `PATCH /api/projects/:id` | Change `{ name?, default_profile?, layout?, base_branches?, actions? }` (`null` clears a choice) → the settings view. A key `config.toml` sets is refused with `409`; base refs must be plain ref names (`400` otherwise); actions are capped at 16 with unique slugged IDs. A layout change re-detects, reprobes the project's unsettled sessions and broadcasts `sessions.refresh` ([`workspaces.md`](workspaces.md) §6) |
+| `GET /api/projects/:id/settings` | The project's settings as the Projects screen shows them: `project`, the `layout` in effect, `layout_detected`, `base_branches`, and `actions` |
+| `PATCH /api/projects/:id` | Change `{ name?, default_profile?, layout?, base_branches?, actions? }` (`null` clears a choice) → the settings view. Base refs must be plain ref names (`400` otherwise); actions are capped at 16 with unique slugged IDs. A layout change re-detects, reprobes the project's unsettled sessions and broadcasts `sessions.refresh` ([`workspaces.md`](workspaces.md) §6) |
 | `POST /api/projects/:id/actions/:action_id/run` | Execute a configured project action in background/one-shot mode `{ session_id? }` (resolving relative folders, `{project_root}`, and `{session_cwd}`; 120 s timeout; 32 KiB output tail cap) → `{ action_id, label, exit_code, ok, output }` |
 | `DELETE /api/projects/:id` | Archive the project (its sessions and transcripts stay) |
 | `GET /api/projects/:id/importable[?profile=&all_dirs=&limit=]` | Read-only discovery of existing native sessions (`claude`, `agy`, `pi`) on disk for this project (returns `total_available` + sessions; default `limit=500` scoped / `100` for `all_dirs=true`, max `2000`), deduplicated against sessions already tracked in ELIV |

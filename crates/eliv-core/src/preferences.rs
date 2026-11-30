@@ -4,7 +4,6 @@
 //! Storing preferences and UI state in SQLite via `eliv-server` keeps web, desktop, and future
 //! native UIs in sync with zero browser `localStorage` / `sessionStorage` dependencies.
 
-use crate::config::ElivConfig;
 use crate::db::Db;
 use crate::error::Result as CoreResult;
 use crate::types::{CacheWarningConfig, HarnessKind, ProfilePublic, SessionStatus, SessionView, now_ms};
@@ -238,27 +237,6 @@ impl Default for TerminalPreferences {
     }
 }
 
-/// Which preference fields are explicitly locked by `config.toml` (read-only in the UI).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PreferenceConfigKeys {
-    #[serde(default)]
-    pub theme: bool,
-    #[serde(default)]
-    pub register: bool,
-    #[serde(default)]
-    pub wide_layout: bool,
-    #[serde(default)]
-    pub font_family: bool,
-    #[serde(default)]
-    pub font_size: bool,
-    #[serde(default)]
-    pub line_height: bool,
-    #[serde(default)]
-    pub renderer: bool,
-    #[serde(default)]
-    pub cache_warnings: Vec<String>,
-}
-
 /// Raw user preferences persisted in SQLite (`kv_state["preferences"]`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct StoredPreferences {
@@ -284,7 +262,7 @@ pub struct StoredPreferences {
     pub last_draft_project_id: Option<String>,
 }
 
-/// Effective preferences delivered to clients (`config.toml` wins over SQLite, then built-in defaults).
+/// Effective preferences delivered to clients (SQLite preferences with built-in defaults).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PreferencesView {
     pub theme: String,
@@ -295,7 +273,6 @@ pub struct PreferencesView {
     pub recent_models: BTreeMap<String, Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_draft_project_id: Option<String>,
-    pub config: PreferenceConfigKeys,
 }
 
 /// Partial update body for `PATCH /api/preferences`.
@@ -314,93 +291,56 @@ pub struct PreferencesPatch {
     pub last_draft_project_id: Option<Option<String>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PreferencePatchError {
-    Locked(String),
-    Invalid(String),
-}
-
-impl std::fmt::Display for PreferencePatchError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Locked(msg) | Self::Invalid(msg) => f.write_str(msg),
-        }
-    }
-}
-
-/// Merges `config.toml` overrides over SQLite preferences and built-in defaults.
-pub fn resolve_preferences(config: &ElivConfig, stored: &StoredPreferences) -> PreferencesView {
-    let config_keys = config.preference_config_keys();
-
-    let theme = config
-        .ui
+/// Resolves SQLite preferences against built-in defaults.
+pub fn resolve_preferences(stored: &StoredPreferences) -> PreferencesView {
+    let theme = stored
         .theme
         .as_deref()
         .and_then(normalize_theme)
-        .or_else(|| stored.theme.as_deref().and_then(normalize_theme))
         .unwrap_or(DEFAULT_THEME)
         .to_string();
 
-    let register = config
-        .ui
+    let register = stored
         .register
         .as_deref()
         .and_then(normalize_register)
-        .or_else(|| stored.register.as_deref().and_then(normalize_register))
         .unwrap_or(DEFAULT_REGISTER)
         .to_string();
 
-    let wide_layout = config
-        .ui
+    let wide_layout = stored
         .wide_layout
         .as_deref()
         .and_then(normalize_wide_layout)
-        .or_else(|| stored.wide_layout.as_deref().and_then(normalize_wide_layout))
         .unwrap_or(DEFAULT_WIDE_LAYOUT)
         .to_string();
 
-    let font_family = config
-        .terminal
+    let font_family = stored
         .font_family
         .as_deref()
         .and_then(normalize_font_family)
-        .or_else(|| stored.font_family.as_deref().and_then(normalize_font_family))
         .unwrap_or_else(|| DEFAULT_FONT_FAMILY.to_string());
 
-    let font_size = config
-        .terminal
+    let font_size = stored
         .font_size
-        .or(stored.font_size)
         .map(clamp_font_size)
         .unwrap_or(DEFAULT_FONT_SIZE);
 
-    let line_height = config
-        .terminal
+    let line_height = stored
         .line_height
         .filter(|v| v.is_finite())
-        .or_else(|| stored.line_height.filter(|v| v.is_finite()))
         .map(clamp_line_height)
         .unwrap_or(DEFAULT_LINE_HEIGHT);
 
-    let renderer = config
-        .terminal
+    let renderer = stored
         .renderer
         .as_deref()
         .and_then(normalize_renderer)
-        .or_else(|| stored.renderer.as_deref().and_then(normalize_renderer))
         .unwrap_or(DEFAULT_RENDERER)
         .to_string();
 
     let mut cache_warnings = BTreeMap::new();
     for &harness in VALID_CACHE_HARNESSES {
-        if let Some(rule) = config
-            .cache_warnings
-            .get(harness)
-            .copied()
-            .and_then(normalize_cache_warning_rule)
-        {
-            cache_warnings.insert(harness.to_string(), rule);
-        } else if let Some(rule) = stored
+        if let Some(rule) = stored
             .cache_warnings
             .get(harness)
             .copied()
@@ -423,100 +363,50 @@ pub fn resolve_preferences(config: &ElivConfig, stored: &StoredPreferences) -> P
         cache_warnings,
         recent_models: stored.recent_models.clone(),
         last_draft_project_id: stored.last_draft_project_id.clone(),
-        config: config_keys,
     }
 }
 
-/// Validates and applies a `PreferencesPatch` onto `stored`, refusing any key locked by `config.toml`.
+/// Validates and applies a `PreferencesPatch` onto `stored`.
 pub fn apply_preferences_patch(
-    config: &ElivConfig,
     stored: &mut StoredPreferences,
     patch: PreferencesPatch,
-) -> Result<(), PreferencePatchError> {
-    let locks = config.preference_config_keys();
-
+) -> Result<(), String> {
     if let Some(raw) = patch.theme {
-        if locks.theme {
-            return Err(PreferencePatchError::Locked("theme is set in config.toml".to_string()));
-        }
-        let val = normalize_theme(&raw)
-            .ok_or_else(|| PreferencePatchError::Invalid(format!("Invalid theme: {raw}")))?;
+        let val = normalize_theme(&raw).ok_or_else(|| format!("Invalid theme: {raw}"))?;
         stored.theme = Some(val.to_string());
     }
     if let Some(raw) = patch.register {
-        if locks.register {
-            return Err(PreferencePatchError::Locked(
-                "register is set in config.toml".to_string(),
-            ));
-        }
-        let val = normalize_register(&raw)
-            .ok_or_else(|| PreferencePatchError::Invalid(format!("Invalid register: {raw}")))?;
+        let val = normalize_register(&raw).ok_or_else(|| format!("Invalid register: {raw}"))?;
         stored.register = Some(val.to_string());
     }
     if let Some(raw) = patch.wide_layout {
-        if locks.wide_layout {
-            return Err(PreferencePatchError::Locked(
-                "wide_layout is set in config.toml".to_string(),
-            ));
-        }
-        let val = normalize_wide_layout(&raw)
-            .ok_or_else(|| PreferencePatchError::Invalid(format!("Invalid wide_layout: {raw}")))?;
+        let val =
+            normalize_wide_layout(&raw).ok_or_else(|| format!("Invalid wide_layout: {raw}"))?;
         stored.wide_layout = Some(val.to_string());
     }
     if let Some(raw) = patch.font_family {
-        if locks.font_family {
-            return Err(PreferencePatchError::Locked(
-                "font_family is set in config.toml".to_string(),
-            ));
-        }
-        let val = normalize_font_family(&raw).ok_or_else(|| {
-            PreferencePatchError::Invalid(format!(
-                "font_family needs 1 to {MAX_FONT_FAMILY_CHARS} characters"
-            ))
-        })?;
+        let val = normalize_font_family(&raw)
+            .ok_or_else(|| format!("font_family needs 1 to {MAX_FONT_FAMILY_CHARS} characters"))?;
         stored.font_family = Some(val);
     }
     if let Some(size) = patch.font_size {
-        if locks.font_size {
-            return Err(PreferencePatchError::Locked(
-                "font_size is set in config.toml".to_string(),
-            ));
-        }
         stored.font_size = Some(clamp_font_size(size));
     }
     if let Some(height) = patch.line_height {
-        if locks.line_height {
-            return Err(PreferencePatchError::Locked(
-                "line_height is set in config.toml".to_string(),
-            ));
-        }
         if !height.is_finite() {
-            return Err(PreferencePatchError::Invalid("Invalid line_height".to_string()));
+            return Err("Invalid line_height".to_string());
         }
         stored.line_height = Some(clamp_line_height(height));
     }
     if let Some(raw) = patch.renderer {
-        if locks.renderer {
-            return Err(PreferencePatchError::Locked(
-                "renderer is set in config.toml".to_string(),
-            ));
-        }
-        let val = normalize_renderer(&raw)
-            .ok_or_else(|| PreferencePatchError::Invalid(format!("Invalid renderer: {raw}")))?;
+        let val = normalize_renderer(&raw).ok_or_else(|| format!("Invalid renderer: {raw}"))?;
         stored.renderer = Some(val.to_string());
     }
     if let Some(rules) = patch.cache_warnings {
         for (harness_raw, maybe_rule) in rules {
             let harness = harness_raw.trim().to_ascii_lowercase();
             if !VALID_CACHE_HARNESSES.contains(&harness.as_str()) {
-                return Err(PreferencePatchError::Invalid(format!(
-                    "Invalid cache warning harness: {harness_raw}"
-                )));
-            }
-            if locks.cache_warnings.iter().any(|h| h == &harness) {
-                return Err(PreferencePatchError::Locked(format!(
-                    "cache_warnings.{harness} is set in config.toml"
-                )));
+                return Err(format!("Invalid cache warning harness: {harness_raw}"));
             }
             match maybe_rule.and_then(normalize_cache_warning_rule) {
                 Some(rule) => {
@@ -784,7 +674,7 @@ pub struct ExpiringSessionInfo {
     pub notify: bool,
 }
 
-/// Resolves the active prompt-cache warning rule for a profile (`config.toml` / profile override wins over UI rules).
+/// Resolves the active prompt-cache warning rule for a profile (per-profile override wins over harness defaults).
 pub fn resolve_cache_warning_rule(
     profile: &ProfilePublic,
     ui_rules: &BTreeMap<String, CacheWarningConfig>,
@@ -1007,7 +897,7 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::{ProfileSource, SessionKind, SessionRecord, TitleSource};
+    use crate::types::{SessionKind, SessionRecord, TitleSource};
 
     fn sample_profile(name: &str, harness: HarnessKind, cache_warning: Option<CacheWarningConfig>) -> ProfilePublic {
         ProfilePublic {
@@ -1016,7 +906,6 @@ mod tests {
             label: name.to_string(),
             binary: harness.as_str().to_string(),
             badge: None,
-            source: ProfileSource::Db,
             available: true,
             is_batch_shim: false,
             hook_mode: crate::types::HookMode::EphemeralCli,
@@ -1069,25 +958,22 @@ mod tests {
     }
 
     #[test]
-    fn config_overrides_lock_matching_preferences_and_defaults_stay_editable() {
-        let mut cfg = ElivConfig::default();
+    fn preferences_resolve_defaults_and_validate_patches() {
         let mut stored = StoredPreferences::default();
 
-        // Fresh config locks nothing; defaults resolve cleanly.
-        let view = resolve_preferences(&cfg, &stored);
+        // Fresh preferences resolve built-in defaults cleanly.
+        let view = resolve_preferences(&stored);
         assert_eq!(view.theme, "dark");
         assert_eq!(view.register, "current");
         assert_eq!(view.wide_layout, "center");
         assert_eq!(view.terminal.renderer, "webgl");
-        assert!(!view.config.theme);
-        assert!(!view.config.renderer);
 
         // UI edits persist in stored preferences and clamp values.
         apply_preferences_patch(
-            &cfg,
             &mut stored,
             PreferencesPatch {
                 theme: Some("light".to_string()),
+                register: Some("default".to_string()),
                 font_size: Some(99),
                 line_height: Some(1.15),
                 renderer: Some("dom".to_string()),
@@ -1095,31 +981,23 @@ mod tests {
             },
         )
         .expect("patch succeeds");
-        let view = resolve_preferences(&cfg, &stored);
+        let view = resolve_preferences(&stored);
         assert_eq!(view.theme, "light");
+        assert_eq!(view.register, "current");
         assert_eq!(view.terminal.font_size, MAX_FONT_SIZE);
         assert_eq!(view.terminal.line_height, 1.15);
         assert_eq!(view.terminal.renderer, "dom");
 
-        // Explicit config.toml field wins and refuses UI edits with Locked.
-        cfg.ui.theme = Some("dark".to_string());
-        cfg.ui.register = Some("default".to_string());
-        let view = resolve_preferences(&cfg, &stored);
-        assert_eq!(view.theme, "dark");
-        assert_eq!(view.register, "current");
-        assert!(view.config.theme);
-        assert!(view.config.register);
-
+        // Invalid values are rejected.
         let err = apply_preferences_patch(
-            &cfg,
             &mut stored,
             PreferencesPatch {
-                theme: Some("light".to_string()),
+                theme: Some("neon".to_string()),
                 ..PreferencesPatch::default()
             },
         )
         .unwrap_err();
-        assert!(matches!(err, PreferencePatchError::Locked(_)));
+        assert!(err.contains("Invalid theme"));
     }
 
     #[test]

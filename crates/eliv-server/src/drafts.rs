@@ -385,13 +385,22 @@ mod tests {
     use eliv_providers::provider_for;
     use eliv_pty::PtyManager;
 
-    /// The default profiles (`claude`, `agy`, `pi`, `shell`) and one project, `p1`.
+    /// Starter profiles (`claude`, `agy`, `pi`, `shell`) and one project, `p1`.
     fn setup() -> Arc<AppState> {
         let base = std::env::temp_dir().join(format!("eliv-draft-test-{}", ulid::Ulid::new()));
         let db = Db::open_in_memory().expect("db");
+        for (name, harness) in [
+            ("claude", HarnessKind::Claude),
+            ("agy", HarnessKind::Agy),
+            ("pi", HarnessKind::Pi),
+            ("shell", HarnessKind::Shell),
+        ] {
+            db.create_profile(name, &eliv_core::config::ProfileConfig::starter_for(harness))
+                .expect("profile");
+        }
         db.upsert_project("p1", "proj", "/tmp/eliv-draft-proj", None).expect("project");
         Arc::new(AppState::new(
-            ElivConfig::with_starter_profiles(),
+            ElivConfig::default(),
             base.join("config.toml"),
             base,
             None,

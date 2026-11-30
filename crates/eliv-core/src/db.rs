@@ -1,4 +1,3 @@
-use crate::config::{ElivConfig, expand_tilde, normalize_path, slugify_id};
 use crate::error::{CoreError, Result};
 use crate::git::GitSnapshot;
 use crate::types::{
@@ -151,7 +150,7 @@ CREATE TABLE IF NOT EXISTS session_work (
 );
 "#;
 
-/// Per-project settings chosen in the UI (`docs/workspaces.md` §6); `config.toml` still wins.
+/// Per-project settings (`docs/workspaces.md` §6).
 const MIGRATION_V5: &str = r#"
 ALTER TABLE projects ADD COLUMN layout TEXT;
 ALTER TABLE projects ADD COLUMN base_branches TEXT;
@@ -187,7 +186,7 @@ DELETE FROM session_pr_links;
 DELETE FROM session_transcript_scans;
 "#;
 
-/// User-configured runnable actions per project (JSON array; `config.toml` wins when non-empty).
+/// User-configured runnable actions per project (JSON array).
 const MIGRATION_V8: &str = r#"
 ALTER TABLE projects ADD COLUMN actions TEXT;
 "#;
@@ -224,7 +223,7 @@ CREATE INDEX IF NOT EXISTS idx_session_drafts_updated
     ON session_drafts(updated_at DESC);
 "#;
 
-/// User-managed harness profiles stored in SQLite (`profiles.rs`); `[profiles.*]` in `config.toml` overlays on top.
+/// User-managed harness profiles stored in SQLite (`profiles.rs`).
 const MIGRATION_V11: &str = r#"
 CREATE TABLE IF NOT EXISTS profiles (
     name             TEXT PRIMARY KEY,
@@ -465,27 +464,6 @@ impl Db {
             params![ts],
         )?;
         Ok(())
-    }
-
-    /// Ensures every project listed in `config.toml` exists in the `projects` table.
-    pub fn sync_config_projects(&self, config: &ElivConfig) -> Result<Vec<ProjectRecord>> {
-        let mut synced = Vec::new();
-        for proj in &config.projects {
-            let expanded = expand_tilde(&proj.path);
-            let root_path = normalize_path(Path::new(&expanded));
-            let id = proj
-                .id
-                .clone()
-                .unwrap_or_else(|| slugify_id(&proj.name));
-            let record = self.upsert_project(
-                &id,
-                &proj.name,
-                &root_path,
-                proj.default_profile.as_deref(),
-            )?;
-            synced.push(record);
-        }
-        Ok(synced)
     }
 
     pub fn upsert_project(
