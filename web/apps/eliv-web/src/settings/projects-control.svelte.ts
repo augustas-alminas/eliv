@@ -5,6 +5,7 @@ import type {
   ProfilePublic,
   ProjectAction,
   ProjectActionMode,
+  ProjectLaunchArgs,
   ProjectPatchInput,
   ProjectSettingsView,
   WorkbenchStore,
@@ -101,6 +102,14 @@ export class ProjectSettingsControl {
 
   setActions(store: WorkbenchStore, actions: readonly ProjectAction[], toaster: Toaster): void {
     void this.save(store, 'actions', { actions }, toaster);
+  }
+
+  setLaunchArgs(store: WorkbenchStore, launchArgs: ProjectLaunchArgs, toaster: Toaster): void {
+    void this.save(store, 'launch_args', { launch_args: launchArgs }, toaster);
+  }
+
+  setEnv(store: WorkbenchStore, env: Readonly<Record<string, string>>, toaster: Toaster): void {
+    void this.save(store, 'env', { env }, toaster);
   }
 
   addAction(store: WorkbenchStore, toaster: Toaster): void {

@@ -1,15 +1,40 @@
 <script lang="ts">
-  import { Checkbox, Input, Row, Rows, Select } from 'veil-ui';
-  import { EFFORT_SELECT_OPTIONS, type ProfilesControl } from './profiles-control.svelte';
+  import { Checkbox, Input, Row, Rows, Select, useToaster } from 'veil-ui';
+  import { firstShimUnsafeChar, useWorkbench } from '$core';
+  import ArgListEditor from './ArgListEditor.svelte';
+  import EnvVarsEditor from './EnvVarsEditor.svelte';
+  import { CONFIG_DIR_ENV_KEY, EFFORT_SELECT_OPTIONS, type ProfilesControl } from './profiles-control.svelte';
 
   let { ctrl }: { ctrl: ProfilesControl } = $props();
 
+  const store = useWorkbench();
+  const toaster = useToaster();
+
   const hasModelControls = $derived(ctrl.harness !== 'shell');
   const hasEffort = $derived(ctrl.harness === 'claude' || ctrl.harness === 'agy');
+  const configDirKey = $derived(CONFIG_DIR_ENV_KEY[ctrl.harness]);
+  const isBatchShim = $derived(ctrl.binaryCheck?.is_batch_shim === true);
 
   function clampMins(raw: string): number {
     const n = Math.trunc(Number(raw));
     return Number.isFinite(n) && n >= 0 ? Math.min(1440, n) : 0;
+  }
+
+  function shimWarningFor(args: readonly string[]): string | null {
+    if (!isBatchShim) return null;
+    const ch = firstShimUnsafeChar(args);
+    if (ch === null) return null;
+    return `This profile's binary resolves to a .cmd/.bat shim and will reject arguments containing "${ch}". Point Binary at the executable directly or remove the character.`;
+  }
+
+  async function pickFolder(): Promise<string | null> {
+    try {
+      const res = await store.api.pickFolder();
+      return res.path;
+    } catch {
+      toaster.show('Folder picker unavailable');
+      return null;
+    }
   }
 </script>
 
@@ -47,13 +72,15 @@
     {/if}
 
     <Row title="Interactive args" desc="Extra CLI flags passed on interactive launches.">
-      {#snippet control()}
-        <div class="eliv-prof-field">
-          <Input
-            bind:value={ctrl.interactiveArgsText}
+      {#snippet body()}
+        <div class="eliv-prof-field-body">
+          <ArgListEditor
+            args={ctrl.interactiveArgs}
+            onchange={(next) => (ctrl.interactiveArgs = next)}
             label="Interactive arguments"
             placeholder="e.g. --verbose"
-            mono
+            shimWarning={shimWarningFor(ctrl.interactiveArgs)}
+            onPickFolder={pickFolder}
           />
         </div>
       {/snippet}
@@ -61,13 +88,15 @@
 
     {#if ctrl.supportsDelegation}
       <Row title="Delegation args" desc="Extra CLI flags passed when spawning a delegated child.">
-        {#snippet control()}
-          <div class="eliv-prof-field">
-            <Input
-              bind:value={ctrl.delegateArgsText}
+        {#snippet body()}
+          <div class="eliv-prof-field-body">
+            <ArgListEditor
+              args={ctrl.delegateArgs}
+              onchange={(next) => (ctrl.delegateArgs = next)}
               label="Delegation arguments"
-              placeholder="--permission-mode acceptEdits"
-              mono
+              placeholder="e.g. --permission-mode acceptEdits"
+              shimWarning={shimWarningFor(ctrl.delegateArgs)}
+              onPickFolder={pickFolder}
             />
           </div>
         {/snippet}
@@ -76,17 +105,18 @@
 
     <Row
       title="Extra environment"
-      desc="One KEY=VALUE per line. Prefer OS environment variables for API keys and secrets."
+      desc="Applied to sessions using this profile. Prefer OS environment variables for API keys and secrets."
     >
       {#snippet body()}
-        <textarea
-          class="eliv-prof-textarea"
-          rows={3}
-          spellcheck="false"
-          aria-label="Extra environment variables"
-          placeholder="KEY=value"
-          bind:value={ctrl.envText}
-        ></textarea>
+        <div class="eliv-prof-field-body">
+          <EnvVarsEditor
+            env={ctrl.env}
+            onchange={(next) => (ctrl.env = next)}
+            excludeKey={configDirKey}
+            keyPlaceholder="KEY (or paste KEY=value)"
+            valuePlaceholder="value"
+          />
+        </div>
       {/snippet}
     </Row>
 

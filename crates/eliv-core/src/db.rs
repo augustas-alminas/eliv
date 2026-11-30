@@ -228,6 +228,12 @@ CREATE TABLE IF NOT EXISTS session_attention (
 );
 "#;
 
+/// Per-project extra launch arguments (JSON object keyed by harness) and environment variables (JSON object).
+const MIGRATION_V2: &str = r#"
+ALTER TABLE projects ADD COLUMN launch_args TEXT;
+ALTER TABLE projects ADD COLUMN env TEXT;
+"#;
+
 /// One `session_compactions` row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SessionCompaction {
@@ -247,7 +253,7 @@ pub struct SessionRepoRecord {
 }
 
 const PROJECT_COLUMNS: &str =
-    "id, name, root_path, default_profile, archived, created_at, updated_at, layout, base_branches, actions";
+    "id, name, root_path, default_profile, archived, created_at, updated_at, layout, base_branches, actions, launch_args, env";
 
 pub struct NewSession<'a> {
     pub id: &'a str,
@@ -297,6 +303,20 @@ impl Db {
             "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (1, ?1)",
             params![now_ms()],
         )?;
+        let current_version: i64 = conn
+            .query_row(
+                "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap_or(0);
+        if current_version < 2 {
+            conn.execute_batch(MIGRATION_V2)?;
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (2, ?1)",
+                params![now_ms()],
+            )?;
+        }
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -430,10 +450,32 @@ impl Db {
             .then(|| serde_json::to_string(&actions))
             .transpose()
             .map_err(|e| CoreError::InvalidInput(e.to_string()))?;
+        let launch_args = patch.launch_args.clone().unwrap_or(current.launch_args);
+        let launch_args_json = (!launch_args.is_empty())
+            .then(|| serde_json::to_string(&launch_args))
+            .transpose()
+            .map_err(|e| CoreError::InvalidInput(e.to_string()))?;
+        let env = patch.env.clone().unwrap_or(current.env);
+        let env_json = (!env.is_empty())
+            .then(|| serde_json::to_string(&env))
+            .transpose()
+            .map_err(|e| CoreError::InvalidInput(e.to_string()))?;
         conn.execute(
-            "UPDATE projects SET name = ?1, default_profile = ?2, layout = ?3, base_branches = ?4, actions = ?5, updated_at = ?6
-             WHERE id = ?7",
-            params![name, default_profile, layout, bases_json, actions_json, now_ms(), id],
+            "UPDATE projects
+             SET name = ?1, default_profile = ?2, layout = ?3, base_branches = ?4, actions = ?5,
+                 launch_args = ?6, env = ?7, updated_at = ?8
+             WHERE id = ?9",
+            params![
+                name,
+                default_profile,
+                layout,
+                bases_json,
+                actions_json,
+                launch_args_json,
+                env_json,
+                now_ms(),
+                id
+            ],
         )?;
         query_project_by_id(&conn, id)
     }
@@ -1470,6 +1512,14 @@ fn map_project(row: &Row<'_>) -> rusqlite::Result<ProjectRecord> {
             .get::<_, Option<String>>(9)?
             .and_then(|json| serde_json::from_str(&json).ok())
             .unwrap_or_default(),
+        launch_args: row
+            .get::<_, Option<String>>(10)?
+            .and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default(),
+        env: row
+            .get::<_, Option<String>>(11)?
+            .and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default(),
     })
 }
 
@@ -1635,6 +1685,7 @@ mod tests {
             layout: Some(None),
             base_branches: Some(Vec::new()),
             actions: Some(Vec::new()),
+            ..ProjectPatch::default()
         };
         let updated = db.update_project("alpha", &cleared).expect("update").expect("exists");
         assert_eq!(updated.name, "Alpha");
@@ -1915,25 +1966,75 @@ mod tests {
     }
 
     #[test]
-    fn initializes_v1_schema_idempotently() {
+    fn migrates_v1_to_v2_and_persists_project_launch_settings() {
         let dir = std::env::temp_dir().join(format!(
-            "eliv-mig-v1-{}",
+            "eliv-mig-v2-{}",
             ulid::Ulid::new().to_string().to_lowercase()
         ));
         let path = dir.join("eliv.db");
+        std::fs::create_dir_all(&dir).expect("mkdir");
         {
-            let db = Db::open(&path).expect("first open");
-            let ver: i64 = db
-                .lock()
-                .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0))
-                .expect("schema version");
-            assert_eq!(ver, 1);
+            let conn = Connection::open(&path).expect("raw open");
+            conn.execute_batch(MIGRATION_V1).expect("v1");
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (1, 100)",
+                [],
+            )
+            .expect("v1 mark");
         }
-        let db = Db::open(&path).expect("reopen existing v1 db");
-        assert!(db.list_delegation_runs(None).expect("list").is_empty());
-        assert_eq!(db.count_undelivered_messages("missing").expect("cnt"), 0);
-        assert!(db.list_session_repos("missing").expect("repos").is_empty());
-        assert!(db.list_session_touched_paths("missing").expect("touched").is_empty());
+        let db = Db::open(&path).expect("upgrade to v2");
+        let ver: i64 = db
+            .lock()
+            .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0))
+            .expect("schema version");
+        assert_eq!(ver, 2);
+
+        let project = db.upsert_project("p1", "Demo", "/tmp/demo", None).expect("project");
+        assert!(project.launch_args.is_empty());
+        assert!(project.env.is_empty());
+
+        let mut args = crate::types::ProjectLaunchArgs::new();
+        args.insert(
+            HarnessKind::Claude,
+            vec!["--add-dir".to_string(), "/work/shared".to_string()],
+        );
+        let env = std::collections::BTreeMap::from([("NOTES_DIR".to_string(), "/work/shared".to_string())]);
+        let updated = db
+            .update_project(
+                "p1",
+                &ProjectPatch {
+                    launch_args: Some(args.clone()),
+                    env: Some(env.clone()),
+                    ..ProjectPatch::default()
+                },
+            )
+            .expect("update")
+            .expect("exists");
+        assert_eq!(updated.launch_args, args);
+        assert_eq!(updated.env, env);
+        let serialized = serde_json::to_value(&updated).expect("serialize");
+        assert!(serialized.get("launch_args").is_none());
+        assert!(serialized.get("env").is_none());
+
+        let reopened = Db::open(&path).expect("reopen v2");
+        let fetched = reopened.get_project("p1").expect("get").expect("exists");
+        assert_eq!(fetched.launch_args, args);
+        assert_eq!(fetched.env, env);
+
+        let cleared = reopened
+            .update_project(
+                "p1",
+                &ProjectPatch {
+                    launch_args: Some(crate::types::ProjectLaunchArgs::new()),
+                    env: Some(std::collections::BTreeMap::new()),
+                    ..ProjectPatch::default()
+                },
+            )
+            .expect("clear")
+            .expect("exists");
+        assert!(cleared.launch_args.is_empty());
+        assert!(cleared.env.is_empty());
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -170,7 +170,7 @@ pub(crate) async fn create_profile(
         }
     };
 
-    let mut env = clean_env(req.env)?;
+    let mut env = clean_env(req.env, "profile")?;
     apply_config_dir(req.harness, &mut env, req.config_dir.as_deref());
 
     let starter = ProfileConfig::starter_for(req.harness);
@@ -241,7 +241,7 @@ pub(crate) async fn update_profile(
     if let Some(env_map) = req.env {
         // Preserve the harness config_dir key if the caller only edited extra env without passing config_dir.
         let prev_dir = config_dir_env_key(cfg.harness).and_then(|k| cfg.env.get(k).cloned());
-        cfg.env = clean_env(env_map)?;
+        cfg.env = clean_env(env_map, "profile")?;
         if req.config_dir.is_none()
             && let Some(key) = config_dir_env_key(cfg.harness)
             && !cfg.env.contains_key(key)
@@ -377,7 +377,7 @@ fn clean_optional(raw: Option<&str>) -> Option<String> {
     raw.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
-fn clean_string_list(
+pub(crate) fn clean_string_list(
     items: Vec<String>,
     max: usize,
     field: &str,
@@ -395,7 +395,10 @@ fn clean_string_list(
     Ok(cleaned)
 }
 
-fn clean_env(raw: BTreeMap<String, String>) -> Result<BTreeMap<String, String>, ApiError> {
+pub(crate) fn clean_env(
+    raw: BTreeMap<String, String>,
+    owner: &str,
+) -> Result<BTreeMap<String, String>, ApiError> {
     let mut out = BTreeMap::new();
     for (k, v) in raw {
         let key = k.trim().to_string();
@@ -411,7 +414,7 @@ fn clean_env(raw: BTreeMap<String, String>) -> Result<BTreeMap<String, String>, 
     }
     if out.len() > MAX_PROFILE_ENV_VARS {
         return Err(ApiError::bad_request(format!(
-            "At most {MAX_PROFILE_ENV_VARS} environment variables per profile"
+            "At most {MAX_PROFILE_ENV_VARS} environment variables per {owner}"
         )));
     }
     Ok(out)

@@ -817,6 +817,10 @@ async fn create_session(
         None => (from_prompt.unwrap_or_else(|| format!("{label} session")), TitleSource::Auto),
     };
 
+    let launch = state.project_launch_of(&project);
+    launch
+        .check_shim(&profile, &label)
+        .map_err(ApiError::bad_request)?;
     let ctx = SessionContext {
         session_id: &session_id,
         project_id: &project.id,
@@ -825,6 +829,8 @@ async fn create_session(
         eliv_url: &state.eliv_url,
         data_dir: &state.data_dir,
         eliv_exe: state.eliv_exe.as_deref(),
+        project_args: launch.args_for(profile.harness),
+        project_env: &launch.env,
     };
     let spec = provider.build_interactive_spec(&profile, &ctx, plan.prompt.as_deref());
     plan.check_program(&spec.program, &label)?;
@@ -1068,8 +1074,13 @@ async fn import_session(
         return Err(ApiError::bad_request("native_session_id cannot be empty"));
     }
 
+    let label = profile.label.clone().unwrap_or_else(|| req.profile.clone());
+    let launch = state.project_launch_of(&project);
     if req.resume {
         ensure_provider_ready_for_project(&state, &project, &req.profile, &profile)?;
+        launch
+            .check_shim(&profile, &label)
+            .map_err(ApiError::bad_request)?;
     }
 
     // Idempotent import: return or reopen existing ELIV session if this native ID is already tracked.
@@ -1078,6 +1089,17 @@ async fn import_session(
         .find_session_by_native(profile.harness, native_id, Some(&req.profile))
         .map_err(|e| ApiError::internal(e.to_string()))?
     {
+        // The session resumes with its own project's settings, which may not be the one asked for.
+        let launch = if existing.project_id == project.id {
+            launch
+        } else {
+            state.project_launch(&existing.project_id)
+        };
+        if req.resume {
+            launch
+                .check_shim(&profile, &label)
+                .map_err(ApiError::bad_request)?;
+        }
         if existing.status == SessionStatus::Settled
             && (req.resume || !req.settled)
             && let Some(reopened) = state
@@ -1096,6 +1118,8 @@ async fn import_session(
                 eliv_url: &state.eliv_url,
                 data_dir: &state.data_dir,
                 eliv_exe: state.eliv_exe.as_deref(),
+                project_args: launch.args_for(profile.harness),
+                project_env: &launch.env,
             };
             let spec = provider.build_resume_spec(&profile, &existing, &ctx);
             state
@@ -1187,6 +1211,8 @@ async fn import_session(
             eliv_url: &state.eliv_url,
             data_dir: &state.data_dir,
             eliv_exe: state.eliv_exe.as_deref(),
+            project_args: launch.args_for(profile.harness),
+            project_env: &launch.env,
         };
         let spec = provider.build_resume_spec(&profile, &record, &ctx);
         if let Err(err) = state.pty.spawn(
@@ -1540,13 +1566,19 @@ async fn resume_session(
             ))
         })?;
 
+    let mut launch = crate::state::ProjectLaunch::default();
     if let Some(project) = state
         .db
         .get_project(&session.project_id)
         .map_err(|e| ApiError::internal(e.to_string()))?
     {
         ensure_provider_ready_for_project(&state, &project, &session.profile_name, &profile)?;
+        launch = state.project_launch_of(&project);
     }
+    let label = profile.label.as_deref().unwrap_or(&session.profile_name);
+    launch
+        .check_shim(&profile, label)
+        .map_err(ApiError::bad_request)?;
 
     let ctx = SessionContext {
         session_id: &session.id,
@@ -1556,6 +1588,8 @@ async fn resume_session(
         eliv_url: &state.eliv_url,
         data_dir: &state.data_dir,
         eliv_exe: state.eliv_exe.as_deref(),
+        project_args: launch.args_for(profile.harness),
+        project_env: &launch.env,
     };
     let provider = eliv_providers::provider_for(profile.harness);
     let spec = if session.kind == SessionKind::Delegated {

@@ -254,6 +254,52 @@ impl PiProvider {
     pub fn extension_file_path(data_dir: &Path) -> PathBuf {
         data_dir.join("hooks").join("pi-eliv.ts")
     }
+
+    /// Reopens a session; a delegated child adds its profile's `delegate_args` after `interactive_args`. The project's
+    /// arguments come last either way.
+    fn resume_spec(
+        &self,
+        profile: &ProfileConfig,
+        session: &SessionRecord,
+        ctx: &SessionContext<'_>,
+        delegate_args: &[String],
+    ) -> SpawnSpec {
+        let program = resolve_binary(&profile.binary);
+        let mut args = Vec::new();
+        let assigned_native_id = if let Some(path) = &session.transcript_path {
+            args.push("--session".to_string());
+            args.push(path.clone());
+            session.native_session_id.clone()
+        } else if let Some(native_id) = &session.native_session_id {
+            args.push("--session-id".to_string());
+            args.push(native_id.clone());
+            Some(native_id.clone())
+        } else {
+            let uuid = uuid::Uuid::new_v4().to_string();
+            args.push("--session-id".to_string());
+            args.push(uuid.clone());
+            Some(uuid)
+        };
+
+        if let Some(exe) = ctx.eliv_exe
+            && let Ok(Some(ext)) = self.prepare_ephemeral(ctx.data_dir, exe)
+        {
+            args.push("--extension".to_string());
+            args.push(ext.to_string_lossy().into_owned());
+        }
+        args.extend(profile.interactive_args.iter().cloned());
+        args.extend(delegate_args.iter().cloned());
+        args.extend(ctx.project_args.iter().cloned());
+
+        SpawnSpec {
+            program,
+            args,
+            cwd: ctx.cwd.to_path_buf(),
+            env: base_env(profile, ctx, true),
+            env_remove: scrub_env_keys(),
+            assigned_native_id,
+        }
+    }
 }
 
 impl HarnessProvider for PiProvider {
@@ -331,6 +377,7 @@ impl HarnessProvider for PiProvider {
             args.push(model.clone());
         }
         args.extend(profile.interactive_args.iter().cloned());
+        args.extend(ctx.project_args.iter().cloned());
 
         let mut env = base_env(profile, ctx, true);
         if prompt.is_some() {
@@ -353,39 +400,7 @@ impl HarnessProvider for PiProvider {
         session: &SessionRecord,
         ctx: &SessionContext<'_>,
     ) -> SpawnSpec {
-        let program = resolve_binary(&profile.binary);
-        let mut args = Vec::new();
-        let assigned_native_id = if let Some(path) = &session.transcript_path {
-            args.push("--session".to_string());
-            args.push(path.clone());
-            session.native_session_id.clone()
-        } else if let Some(native_id) = &session.native_session_id {
-            args.push("--session-id".to_string());
-            args.push(native_id.clone());
-            Some(native_id.clone())
-        } else {
-            let uuid = uuid::Uuid::new_v4().to_string();
-            args.push("--session-id".to_string());
-            args.push(uuid.clone());
-            Some(uuid)
-        };
-
-        if let Some(exe) = ctx.eliv_exe
-            && let Ok(Some(ext)) = self.prepare_ephemeral(ctx.data_dir, exe)
-        {
-            args.push("--extension".to_string());
-            args.push(ext.to_string_lossy().into_owned());
-        }
-        args.extend(profile.interactive_args.iter().cloned());
-
-        SpawnSpec {
-            program,
-            args,
-            cwd: ctx.cwd.to_path_buf(),
-            env: base_env(profile, ctx, true),
-            env_remove: scrub_env_keys(),
-            assigned_native_id,
-        }
+        self.resume_spec(profile, session, ctx, &[])
     }
 
     fn initial_prompt_via_inbox(&self) -> bool {
@@ -420,6 +435,7 @@ impl HarnessProvider for PiProvider {
             args.extend(["--model".to_string(), m.to_string()]);
         }
         args.extend(profile.delegate_args.iter().cloned());
+        args.extend(ctx.project_args.iter().cloned());
 
         let mut env = base_env(profile, ctx, true);
         env.insert("ELIV_DELEGATED".to_string(), "1".to_string());
@@ -443,8 +459,7 @@ impl HarnessProvider for PiProvider {
         _followup_prompt: Option<&str>,
         depth: u32,
     ) -> SpawnSpec {
-        let mut spec = self.build_resume_spec(profile, session, ctx);
-        spec.args.extend(profile.delegate_args.iter().cloned());
+        let mut spec = self.resume_spec(profile, session, ctx, &profile.delegate_args);
         spec.env.insert("ELIV_DELEGATED".to_string(), "1".to_string());
         spec.env
             .insert("ELIV_DELEGATION_DEPTH".to_string(), depth.to_string());
@@ -981,6 +996,8 @@ mod tests {
             eliv_url: "http://127.0.0.1:7420",
             data_dir: &dir,
             eliv_exe: Some(exe),
+            project_args: &[],
+            project_env: &std::collections::BTreeMap::new(),
         };
         let spec = PiProvider.build_interactive_spec(&profile, &ctx, None);
         assert!(spec.assigned_native_id.is_some());

@@ -35,7 +35,7 @@ parent agent ── eliv delegate ──▶ daemon ── spawn PTY ──▶ ch
 ```
 
 1. The parent runs `eliv delegate --to <profile> [--wait] "<prompt>"`; `ELIV_SESSION_ID` identifies the parent.
-2. The daemon creates a `delegated` session and a `delegation_runs` row, waits for a per-profile slot (`queued`), spawns the child PTY with the preamble + prompt (§6) and returns the run ID (= child session ID).
+2. The daemon creates a `delegated` session and a `delegation_runs` row, waits for a per-profile slot (`queued`), spawns the child PTY with the profile's `delegate_args`, the project's `launch_args` and `env` ([`providers.md`](providers.md) §1.2), and the preamble + prompt (§6), and returns the run ID (= child session ID).
 3. The child runs unattended (`eliv-pty` answers ConPTY's startup DSR when no browser is attached).
 4. A turn-end hook that follows a turn-start hook → the daemon captures the reply → `replied`. A pending `--wait` returns it.
 5. The child stays open and idle. The user may keep talking to it; the parent may send more messages (§5). It settles when the parent settles (after confirmation) or when the user settles it.

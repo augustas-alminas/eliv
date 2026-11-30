@@ -44,7 +44,8 @@ impl HarnessProvider for ShellProvider {
         }
     }
 
-    /// A shell takes no prompt (`LaunchPromptDelivery::Unsupported`); the daemon refuses one before it gets here.
+    /// A shell takes no prompt (`LaunchPromptDelivery::Unsupported`); the daemon refuses one before it gets here. It
+    /// takes no project arguments either (a shell profile's arguments depend on its binary), only the project env.
     fn build_interactive_spec(
         &self,
         profile: &ProfileConfig,

@@ -1,15 +1,19 @@
 //! Per-project settings (`docs/workspaces.md` §6), stored in SQLite.
 
+use crate::profiles::{clean_env, clean_string_list};
 use crate::routes::ApiError;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
 use eliv_core::config::slugify_id;
+use eliv_core::launch::{is_reserved_env_key, same_env_key};
+use eliv_core::profiles::MAX_PROFILE_ARGS;
 use eliv_core::types::{
-    ProjectAction, ProjectPatch, ProjectRecord, ProjectSettingsView, ServerEvent, SessionStatus,
+    HarnessKind, ProjectAction, ProjectLaunchArgs, ProjectPatch, ProjectRecord,
+    ProjectSettingsView, ServerEvent, SessionStatus,
 };
 use eliv_core::workspace::WorkspaceLayout;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 const MAX_NAME_CHARS: usize = 80;
@@ -104,7 +108,59 @@ fn validate(state: &AppState, mut patch: ProjectPatch) -> Result<ProjectPatch, A
     if let Some(actions) = patch.actions.take() {
         patch.actions = Some(clean_actions(actions)?);
     }
+    if let Some(args) = patch.launch_args.take() {
+        patch.launch_args = Some(clean_launch_args(args)?);
+    }
+    if let Some(env) = patch.env.take() {
+        patch.env = Some(clean_project_env(env)?);
+    }
     Ok(patch)
+}
+
+/// Each harness's list follows the profile rules for `interactive_args` (trimmed, blanks dropped, at most
+/// `MAX_PROFILE_ARGS`) and holds no control characters, since a line break ends a `cmd.exe` command line
+/// (`docs/providers.md` §1.1). A shell takes no project arguments. Empty lists are dropped.
+fn clean_launch_args(raw: ProjectLaunchArgs) -> Result<ProjectLaunchArgs, ApiError> {
+    let mut out = ProjectLaunchArgs::new();
+    for (harness, args) in raw {
+        let field = format!("launch_args.{}", harness.as_str());
+        let args = clean_string_list(args, MAX_PROFILE_ARGS, &field)?;
+        if args.is_empty() {
+            continue;
+        }
+        if harness == HarnessKind::Shell {
+            return Err(ApiError::bad_request(
+                "A shell takes no project arguments (they depend on the shell's binary)",
+            ));
+        }
+        if let Some(arg) = args.iter().find(|arg| arg.chars().any(char::is_control)) {
+            return Err(ApiError::bad_request(format!(
+                "Project arguments cannot contain line breaks or other control characters: {arg:?}"
+            )));
+        }
+        out.insert(harness, args);
+    }
+    Ok(out)
+}
+
+/// The profile rules for `env`, plus: `ELIV_*` names are ELIV's own, and on Windows two names that differ only by case
+/// would be one variable.
+fn clean_project_env(raw: BTreeMap<String, String>) -> Result<BTreeMap<String, String>, ApiError> {
+    let env = clean_env(raw, "project")?;
+    if let Some(key) = env.keys().find(|key| is_reserved_env_key(key)) {
+        return Err(ApiError::bad_request(format!(
+            "{key}: ELIV_* variables are set by ELIV itself"
+        )));
+    }
+    let keys: Vec<&String> = env.keys().collect();
+    for (idx, key) in keys.iter().enumerate() {
+        if let Some(other) = keys[idx + 1..].iter().find(|other| same_env_key(key, other)) {
+            return Err(ApiError::bad_request(format!(
+                "Duplicate environment variable name: {key} and {other}"
+            )));
+        }
+    }
+    Ok(env)
 }
 
 fn clean_actions(actions: Vec<ProjectAction>) -> Result<Vec<ProjectAction>, ApiError> {
@@ -284,5 +340,59 @@ mod tests {
             }])
             .is_err()
         );
+    }
+
+    #[test]
+    fn clean_launch_args_and_env_validate_boundaries() {
+        let cleaned = clean_launch_args(ProjectLaunchArgs::from([
+            (
+                HarnessKind::Claude,
+                vec![" --add-dir ".into(), String::new(), "/work/shared".into()],
+            ),
+            (HarnessKind::Pi, vec!["   ".into()]),
+        ]))
+        .expect("valid launch args");
+        assert_eq!(
+            cleaned,
+            ProjectLaunchArgs::from([(
+                HarnessKind::Claude,
+                vec!["--add-dir".into(), "/work/shared".into()]
+            )])
+        );
+
+        assert!(
+            clean_launch_args(ProjectLaunchArgs::from([(HarnessKind::Shell, vec!["-NoLogo".into()])]))
+                .is_err(),
+            "shell takes no project args"
+        );
+        assert!(
+            clean_launch_args(ProjectLaunchArgs::from([(
+                HarnessKind::Claude,
+                vec!["line\nbreak".into()]
+            )]))
+            .is_err(),
+            "control chars refused"
+        );
+
+        let env = clean_project_env(BTreeMap::from([
+            (" DOCS_DIR ".into(), " D:/dev/docs ".into()),
+            ("   ".into(), "ignored".into()),
+        ]))
+        .expect("valid env");
+        assert_eq!(env.get("DOCS_DIR").map(String::as_str), Some("D:/dev/docs"));
+        assert!(
+            clean_project_env(BTreeMap::from([("ELIV_URL".into(), "http://x".into())])).is_err(),
+            "reserved ELIV_* refused"
+        );
+        if cfg!(windows) {
+            assert!(
+                clean_project_env(BTreeMap::from([
+                    ("Path".into(), "a".into()),
+                    ("PATH".into(), "b".into()),
+                ]))
+                .is_err(),
+                "case-colliding env keys refused on Windows"
+            );
+        }
     }
 }

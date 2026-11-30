@@ -6,6 +6,7 @@ pub mod git;
 pub mod git_base;
 pub mod git_refs;
 pub mod github;
+pub mod launch;
 pub mod preferences;
 pub mod profiles;
 pub mod search;

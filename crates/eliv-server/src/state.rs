@@ -5,8 +5,9 @@ use eliv_core::db::{Db, SessionCompaction};
 use eliv_core::preferences::{PreferencesView, SessionAttention, WorkbenchState, resolve_preferences};
 use eliv_core::transcript::TranscriptDocument;
 use eliv_core::types::{
-    CompanionTerminalView, DelegationSummary, ProfilePublic, ProjectRecord, ProjectSettingsView,
-    ServerEvent, SessionRecord, SessionView, SessionWork, now_ms,
+    CompanionTerminalView, DelegationSummary, HarnessKind, ProfilePublic, ProjectLaunchArgs,
+    ProjectRecord, ProjectSettingsView, ServerEvent, SessionRecord, SessionView, SessionWork,
+    now_ms,
 };
 use eliv_core::workspace::{self, WorkspaceLayout};
 use eliv_pty::PtyManager;
@@ -17,6 +18,48 @@ use std::time::Instant;
 use tokio::sync::{Notify, broadcast};
 
 const TRANSCRIPT_CACHE_CAPACITY: usize = 24;
+
+/// Per-project launch settings read from SQLite, plus the `.cmd`/`.bat` shim argument guard.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct ProjectLaunch {
+    pub args: ProjectLaunchArgs,
+    pub env: BTreeMap<String, String>,
+}
+
+impl ProjectLaunch {
+    pub fn from_project(project: &ProjectRecord) -> Self {
+        Self {
+            args: project.launch_args.clone(),
+            env: project.env.clone(),
+        }
+    }
+
+    pub fn args_for(&self, harness: HarnessKind) -> &[String] {
+        eliv_core::types::project_args_for(&self.args, harness)
+    }
+
+    /// Refuses the launch when `profile`'s resolved binary is a `.cmd`/`.bat` shim and a project argument for its
+    /// harness holds a character `cmd.exe` could read as syntax (`docs/providers.md` §1.2).
+    pub fn check_shim(&self, profile: &ProfileConfig, label: &str) -> Result<(), String> {
+        let args = self.args_for(profile.harness);
+        if args.is_empty() {
+            return Ok(());
+        }
+        let program = eliv_providers::util::resolve_binary(&profile.binary);
+        if !eliv_providers::is_batch_shim(&program) {
+            return Ok(());
+        }
+        for arg in args {
+            if let Some(ch) = eliv_providers::batch_shim_unsafe_char(arg) {
+                return Err(format!(
+                    "{label} runs through a batch file ({}) and cannot safely pass project argument {arg:?} containing {ch:?}. Point the profile's binary at the program itself or remove that character.",
+                    program.display()
+                ));
+            }
+        }
+        Ok(())
+    }
+}
 
 #[derive(Clone)]
 struct CachedTranscript {
@@ -310,8 +353,23 @@ impl AppState {
             layout_detected: layout.detected.as_str().to_string(),
             base_branches: project.base_branches.clone(),
             actions: project.actions.clone(),
+            launch_args: project.launch_args.clone(),
+            env: project.env.clone(),
             project,
         }
+    }
+
+    pub(crate) fn project_launch_of(&self, project: &ProjectRecord) -> ProjectLaunch {
+        ProjectLaunch::from_project(project)
+    }
+
+    pub(crate) fn project_launch(&self, project_id: &str) -> ProjectLaunch {
+        self.db
+            .get_project(project_id)
+            .ok()
+            .flatten()
+            .map(|p| ProjectLaunch::from_project(&p))
+            .unwrap_or_default()
     }
 
     /// Refreshes a session's git state off the request path, so large repos never block HTTP or hook latency. A
@@ -763,5 +821,42 @@ mod tests {
         // Main turn finally stops: now goes Idle.
         let (s, _) = apply_subagent_transition(&mut st, SessionStatus::Working, &hook(Some(SessionStatus::Idle), None));
         assert_eq!(s, Some((SessionStatus::Idle, None)));
+    }
+
+    #[test]
+    fn shim_check_refuses_unsafe_project_args_only_for_batch_files() {
+        let dir = std::env::temp_dir().join(format!("eliv-shim-test-{}", ulid::Ulid::new()));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let shim = dir.join("pi.cmd");
+        let exe = dir.join("pi.exe");
+        std::fs::write(&shim, "@echo off").expect("shim");
+        std::fs::write(&exe, "").expect("exe");
+
+        let mut profile = ProfileConfig::starter_for(HarnessKind::Pi);
+        let unsafe_launch = ProjectLaunch {
+            args: ProjectLaunchArgs::from([(
+                HarnessKind::Pi,
+                vec!["--skill".to_string(), r"C:\R&D\skills".to_string()],
+            )]),
+            env: BTreeMap::new(),
+        };
+        profile.binary = shim.to_string_lossy().into_owned();
+        let err = unsafe_launch.check_shim(&profile, "Pi").expect_err("refused");
+        assert!(err.contains("'&'") && err.contains("batch file"), "{err}");
+
+        profile.binary = exe.to_string_lossy().into_owned();
+        assert!(unsafe_launch.check_shim(&profile, "Pi").is_ok());
+        profile.binary = shim.to_string_lossy().into_owned();
+        let safe_launch = ProjectLaunch {
+            args: ProjectLaunchArgs::from([(
+                HarnessKind::Pi,
+                vec!["--skill".to_string(), r"C:\shared\docs\skills".to_string()],
+            )]),
+            env: BTreeMap::new(),
+        };
+        assert!(safe_launch.check_shim(&profile, "Pi").is_ok());
+        profile.harness = HarnessKind::Claude;
+        assert!(unsafe_launch.check_shim(&profile, "Claude").is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

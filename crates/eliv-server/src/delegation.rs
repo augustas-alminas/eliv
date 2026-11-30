@@ -275,6 +275,10 @@ impl DelegationCoordinator {
 
         let (project_id, cwd, parent_session_id, parent_title, parent_depth) =
             resolve_parent_and_workspace(state, req.parent_session_id.as_deref(), req.cwd.as_deref())?;
+        state
+            .project_launch(&project_id)
+            .check_shim(&profile, &format!("Profile '{}'", req.profile))
+            .map_err(DelegationError::BadRequest)?;
 
         let effective_parent_depth = parent_depth.max(req.parent_depth.unwrap_or(0));
         let child_depth = effective_parent_depth + 1;
@@ -410,6 +414,13 @@ impl DelegationCoordinator {
             );
             return;
         };
+        let project_launch = state.project_launch(&session.project_id);
+        if let Err(reason) =
+            project_launch.check_shim(&profile, &format!("Profile '{}'", launch.profile_name))
+        {
+            self.mark_spawn_failure(state, &launch.session_id, reason);
+            return;
+        }
         let provider = eliv_providers::provider_for(profile.harness);
         let initial_via_inbox = provider.initial_prompt_via_inbox();
 
@@ -448,6 +459,8 @@ impl DelegationCoordinator {
             eliv_url: &state.eliv_url,
             data_dir: &state.data_dir,
             eliv_exe: state.eliv_exe.as_deref(),
+            project_args: project_launch.args_for(profile.harness),
+            project_env: &project_launch.env,
         };
         let spec = provider.build_delegate_spec(
             &profile,
@@ -1120,6 +1133,10 @@ impl DelegationCoordinator {
                     session.profile_name
                 ))
             })?;
+        let project_launch = state.project_launch(&session.project_id);
+        project_launch
+            .check_shim(&profile, &format!("Profile '{}'", session.profile_name))
+            .map_err(DelegationError::BadRequest)?;
         let provider = eliv_providers::provider_for(profile.harness);
 
         let (followup_prompt, delivered_max_seq) = if provider.initial_prompt_via_inbox() {
@@ -1152,6 +1169,8 @@ impl DelegationCoordinator {
             eliv_url: &state.eliv_url,
             data_dir: &state.data_dir,
             eliv_exe: state.eliv_exe.as_deref(),
+            project_args: project_launch.args_for(profile.harness),
+            project_env: &project_launch.env,
         };
         let spec = provider.build_delegate_resume_spec(
             &profile,

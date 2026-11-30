@@ -1,5 +1,12 @@
 /** Request bodies and queries for `ApiClient` (`api.ts`). */
-import type { CacheWarningRule, FileSource, HarnessKind, ProjectAction, WorkspaceLayout } from './types';
+import type {
+  CacheWarningRule,
+  FileSource,
+  HarnessKind,
+  ProjectAction,
+  ProjectLaunchArgs,
+  WorkspaceLayout,
+} from './types';
 
 export interface CreateProfileInput {
   readonly name?: string;
@@ -130,6 +137,8 @@ export interface ProjectPatchInput {
   readonly layout?: WorkspaceLayout | null;
   readonly base_branches?: readonly string[];
   readonly actions?: readonly ProjectAction[];
+  readonly launch_args?: ProjectLaunchArgs;
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 export interface CreateCompanionTerminalInput {

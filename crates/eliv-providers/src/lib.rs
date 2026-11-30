@@ -3,6 +3,8 @@ pub mod claude;
 pub mod git_exclude;
 pub mod import_util;
 pub mod pi;
+#[cfg(test)]
+mod project_launch_tests;
 pub mod shell;
 pub mod util;
 
@@ -14,6 +16,7 @@ use eliv_core::types::{
     ProviderUsageSnapshot, SessionRecord, SessionStatus, SpawnSpec, now_ms,
 };
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -27,6 +30,11 @@ pub struct SessionContext<'a> {
     pub eliv_url: &'a str,
     pub data_dir: &'a Path,
     pub eliv_exe: Option<&'a Path>,
+    /// Extra launch arguments the project sets for this harness (`docs/providers.md` §1.2). A provider places them
+    /// right after the profile's own arguments and before any `--` prompt separator; a shell takes none.
+    pub project_args: &'a [String],
+    /// Environment variables the project sets, layered over the profile's `env` by `util::base_env`.
+    pub project_env: &'a BTreeMap<String, String>,
 }
 
 /// How an interactive session's first prompt reaches the harness (`docs/providers.md` §1.1). ELIV never types it
@@ -50,6 +58,15 @@ pub fn is_batch_shim(program: &Path) -> bool {
         .extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"))
+}
+
+/// The first character of `arg` that `cmd.exe` could read as syntax when the argument reaches a batch shim
+/// (`docs/providers.md` §1.2). `portable-pty` quotes an argument only when it holds a space, tab or quote, so the
+/// rest arrive bare: `& | < > ^` split or redirect the line, `%` and `!` expand variables even inside quotes, `"`
+/// ends a quote, `( )` close a block in shims that run `%*` inside one, and a control character can end the line.
+pub fn batch_shim_unsafe_char(arg: &str) -> Option<char> {
+    arg.chars()
+        .find(|c| c.is_control() || matches!(c, '"' | '%' | '!' | '^' | '&' | '|' | '<' | '>' | '(' | ')'))
 }
 
 /// Query parameters for discovering existing native sessions that can be imported into ELIV.

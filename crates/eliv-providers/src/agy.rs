@@ -221,6 +221,7 @@ impl HarnessProvider for AgyProvider {
             args.push(effort.clone());
         }
         args.extend(profile.interactive_args.iter().cloned());
+        args.extend(ctx.project_args.iter().cloned());
 
         SpawnSpec {
             program,
@@ -245,6 +246,7 @@ impl HarnessProvider for AgyProvider {
             args.push(native_id.clone());
         }
         args.extend(profile.interactive_args.iter().cloned());
+        args.extend(ctx.project_args.iter().cloned());
 
         SpawnSpec {
             program,
@@ -274,6 +276,7 @@ impl HarnessProvider for AgyProvider {
             args.extend(["--effort".to_string(), e.to_string()]);
         }
         args.extend(profile.delegate_args.iter().cloned());
+        args.extend(ctx.project_args.iter().cloned());
 
         let mut env = base_env(profile, ctx, true);
         env.insert("ELIV_DELEGATED".to_string(), "1".to_string());
@@ -836,6 +839,8 @@ mod tests {
             eliv_url: "http://127.0.0.1:7420",
             data_dir: &dir,
             eliv_exe: None,
+            project_args: &[],
+            project_env: &std::collections::BTreeMap::new(),
         };
         assert_eq!(AgyProvider.launch_prompt_delivery(), LaunchPromptDelivery::Argument);
         let bare = AgyProvider.build_interactive_spec(&profile, &ctx, None);

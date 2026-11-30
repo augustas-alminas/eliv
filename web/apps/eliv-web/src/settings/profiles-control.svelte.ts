@@ -1,6 +1,8 @@
 /* oxlint-disable prefer-readonly-parameter-types -- settings controller calling the live workbench store */
 import type { Toaster } from 'veil-ui';
 import {
+  envEntriesOf,
+  sameArgs,
   upsertProfile,
   type CacheWarningRule,
   type CheckBinaryResponse,
@@ -14,10 +16,6 @@ import {
 import {
   cleanBadgeDraft,
   CONFIG_DIR_ENV_KEY,
-  formatArgsLine,
-  formatEnvLines,
-  parseArgsLine,
-  parseEnvLines,
   parseModelsLine,
   PROFILE_STARTERS,
   slugifyProfileId,
@@ -61,9 +59,9 @@ export class ProfilesControl {
   model = $state('');
   modelsText = $state('');
   effort = $state('');
-  interactiveArgsText = $state('');
-  delegateArgsText = $state('');
-  envText = $state('');
+  interactiveArgs = $state.raw<readonly string[]>([]);
+  delegateArgs = $state.raw<readonly string[]>([]);
+  env = $state.raw<Readonly<Record<string, string>>>({});
   cacheWarnMins = $state(0);
   cacheExpireMins = $state(60);
   cacheNotify = $state(true);
@@ -130,9 +128,9 @@ export class ProfilesControl {
     this.model = '';
     this.modelsText = '';
     this.effort = '';
-    this.interactiveArgsText = '';
-    this.delegateArgsText = preset === undefined ? starter.delegateArgs : formatArgsLine(preset.delegate_args);
-    this.envText = '';
+    this.interactiveArgs = [];
+    this.delegateArgs = preset === undefined ? starter.delegateArgs : preset.delegate_args;
+    this.env = {};
     this.cacheWarnMins = 0;
     this.cacheExpireMins = 60;
     this.cacheNotify = true;
@@ -149,8 +147,8 @@ export class ProfilesControl {
     }
     if (this.binary === '' || this.binary === prevStarter.binary) this.binary = nextStarter.binary;
     this.allowDelegation = nextStarter.allowDelegation;
-    if (this.delegateArgsText === '' || this.delegateArgsText === prevStarter.delegateArgs) {
-      this.delegateArgsText = nextStarter.delegateArgs;
+    if (this.delegateArgs.length === 0 || sameArgs(this.delegateArgs, prevStarter.delegateArgs)) {
+      this.delegateArgs = nextStarter.delegateArgs;
     }
     this.scheduleBinaryCheck(store);
   }
@@ -261,9 +259,9 @@ export class ProfilesControl {
     this.model = d.model ?? '';
     this.modelsText = d.models.join(', ');
     this.effort = d.effort ?? '';
-    this.interactiveArgsText = formatArgsLine(d.interactive_args);
-    this.delegateArgsText = formatArgsLine(d.delegate_args);
-    this.envText = formatEnvLines(d.env, CONFIG_DIR_ENV_KEY[d.harness]);
+    this.interactiveArgs = d.interactive_args;
+    this.delegateArgs = d.delegate_args;
+    this.env = Object.fromEntries(envEntriesOf(d.env, CONFIG_DIR_ENV_KEY[d.harness]).map((e) => [e.key, e.value]));
     this.cacheWarnMins = d.cache_warning?.warn_after_mins ?? 0;
     this.cacheExpireMins = d.cache_warning?.expire_after_mins ?? 60;
     this.cacheNotify = d.cache_warning?.notify ?? true;
@@ -290,9 +288,9 @@ export class ProfilesControl {
       model: this.model.trim() === '' ? null : this.model.trim(),
       models: parseModelsLine(this.modelsText),
       effort: this.effort === '' ? null : this.effort,
-      interactive_args: parseArgsLine(this.interactiveArgsText),
-      delegate_args: parseArgsLine(this.delegateArgsText),
-      env: parseEnvLines(this.envText),
+      interactive_args: this.interactiveArgs,
+      delegate_args: this.delegateArgs,
+      env: this.env,
       cache_warning: this.#cacheWarningPayload(),
     };
   }

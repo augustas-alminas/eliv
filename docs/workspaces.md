@@ -151,11 +151,14 @@ merges or comments on a PR.
 | Default profile | none | Preselected in `Start session` |
 | `layout` | detected | `single` / `wrapper` when detection is wrong |
 | `base_branches` | `[]` | Extra base refs for Branch mode; the nearest existing one wins (an open PR's base wins outright) |
+| `actions` | `[]` | Custom runnable commands shown in Activity and the Command Palette |
+| `launch_args` | `{}` | Per-harness extra CLI arguments (`claude`, `agy`, `pi`) appended after profile flags on launch, resume, and delegation ([`providers.md`](providers.md) §1.2) |
+| `env` | `{}` | Project environment variables overlaid on profile `env` (also passed to side terminals and project actions) |
 
 The wrapper rules need no project-specific names: "default branch = shared, branch checkout = own" and "the folder
 holding a worktree names its task" hold for any wrapper laid out this way.
 
-**Where they live.** Projects and all of their settings (`name`, `default_profile`, `layout`, `base_branches`, `actions`) live in SQLite and are edited live in **Settings → Projects** (or added/removed via `eliv projects`).
+**Where they live.** Projects and all of their settings (`name`, `default_profile`, `layout`, `base_branches`, `actions`, `launch_args`, `env`) live in SQLite and are edited live in **Settings → Projects** (or added/removed via `eliv projects`).
 
 ## 7. The Projects Screen
 
@@ -165,8 +168,11 @@ The **Projects** tab is the default landing tab in Settings:
   and a toggle to show archived projects. Above eight projects, the list adds a name/folder filter.
 - **Selected project** (with a `← Projects` link back):
   - **General:** name, folder (read-only with copy), default profile, layout (`Auto` / Single repo / Wrapper),
-    ordered `base_branches`, and custom runnable `Actions`.
-  - **Harnesses:** per-project harness readiness; Antigravity project hooks (`.agents/hooks.json`) are enabled,
+    and ordered `base_branches`.
+  - **Launch:** tabbed per-harness CLI argument editors (`Claude`, `Antigravity`, `Pi`) with live appended preview,
+    folder-path insertion, and batch-shim warnings, plus structured project environment variables.
+  - **Actions:** custom runnable `Actions` (terminal tab or background).
+  - **Profiles:** per-project harness readiness; Antigravity project hooks (`.agents/hooks.json`) are enabled,
     synced, and removed here. When a hook needs a sync, Settings badges `Projects` and opens directly on that project.
   - **Sessions:** counts, `Show in session list` (filters the rail to the project), `Import sessions…`.
   - **Remove project:** archives it after a confirmation; its sessions and transcripts stay.

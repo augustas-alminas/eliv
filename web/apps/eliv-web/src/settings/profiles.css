@@ -104,29 +104,6 @@
   border-bottom: 0;
 }
 
-.eliv-prof-textarea {
-  width: 100%;
-  margin-bottom: var(--vl-space-3);
-  padding: var(--vl-space-2) var(--vl-space-3);
-  border: var(--vl-line-width) solid var(--vl-field-edge);
-  border-bottom-color: var(--vl-field-foot);
-  border-radius: var(--vl-radius);
-  background: var(--vl-surface);
-  color: var(--vl-ink);
-  font: var(--vl-type-mono-sm);
-  resize: vertical;
-}
-
-.eliv-prof-textarea:focus-visible {
-  outline: none;
-  border-bottom-color: var(--vl-accent-edge);
-  box-shadow: var(--vl-ring-field);
-}
-
-.eliv-prof-textarea:disabled {
-  opacity: 0.6;
-}
-
 .eliv-prof-foot {
   display: flex;
   justify-content: flex-end;

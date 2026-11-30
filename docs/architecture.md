@@ -93,7 +93,9 @@ CREATE TABLE projects (
     updated_at      INTEGER NOT NULL,
     layout          TEXT,           -- 'single' | 'wrapper' chosen in the UI; NULL = detected
     base_branches   TEXT,           -- JSON array of extra base refs chosen in the UI
-    actions         TEXT            -- JSON array of user-configured runnable ProjectActions
+    actions         TEXT,           -- JSON array of user-configured runnable ProjectActions
+    launch_args     TEXT,           -- JSON object of per-harness extra CLI args (claude | agy | pi)
+    env             TEXT            -- JSON object of project environment variables
 );
 
 CREATE TABLE sessions (
