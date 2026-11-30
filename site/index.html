@@ -6,20 +6,19 @@
     <title>ELIV — Desktop workbench for first-party coding CLIs</title>
     <meta
       name="description"
-      content="ELIV is a local-first Rust desktop workbench for running and coordinating unmodified first-party coding CLIs (claude, agy, pi, and shell) from one window."
+      content="ELIV is a local-first desktop workbench for running and coordinating unmodified first-party coding CLIs (claude, agy, pi, and shell) from one window."
     />
     <meta name="theme-color" content="#fdfcff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#151418" media="(prefers-color-scheme: dark)" />
     <meta property="og:title" content="ELIV — Desktop workbench for first-party coding CLIs" />
     <meta
       property="og:description"
-      content="Run unmodified claude, agy, pi, and shell sessions side by side with an attention-first session rail, instant transcripts, live diffs, and plain-CLI delegation."
+      content="Host unmodified Claude Code, Antigravity, Pi, and shell sessions side by side with an attention-first rail, native terminals, searchable transcripts, live diffs, and plain-CLI delegation."
     />
     <meta property="og:type" content="website" />
     <link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
     <link rel="stylesheet" href="styles/tokens.css" />
     <link rel="stylesheet" href="styles/site.css" />
-    <link rel="stylesheet" href="styles/workbench.css" />
     <script src="scripts/main.js" defer></script>
   </head>
   <body>
@@ -34,33 +33,67 @@
 
         <div class="nav-right">
           <nav class="nav-links" aria-label="Primary">
-            <a href="#features">Features</a>
+            <a href="#features">Workflow</a>
             <a href="#principles">Principles</a>
             <a href="https://github.com/augustas-alminas/eliv/tree/main/docs">Docs</a>
             <a href="https://github.com/augustas-alminas/eliv">GitHub</a>
           </nav>
 
-          <div class="theme-switch" role="group" aria-label="Color theme">
-            <button class="theme-btn" type="button" data-theme-choice="auto" aria-pressed="true" title="Match system theme">
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true">
+          <div class="theme-dropdown" data-theme-dropdown>
+            <button
+              id="theme-trigger"
+              class="theme-trigger"
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-controls="theme-menu"
+              aria-label="Theme: Auto"
+              title="Color theme"
+            >
+              <svg class="theme-icon" data-theme-icon="auto" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true">
                 <rect x="2" y="2.5" width="12" height="8.5" rx="1" />
                 <path d="M5.5 13.5h5M8 11v2.5" stroke-linecap="square" />
               </svg>
-              <span>Auto</span>
-            </button>
-            <button class="theme-btn" type="button" data-theme-choice="light" aria-pressed="false" title="Light theme">
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true">
+              <svg class="theme-icon" data-theme-icon="light" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true" hidden>
                 <circle cx="8" cy="8" r="2.75" />
                 <path d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M12.4 3.6l-1.05 1.05M4.65 11.35 3.6 12.4" stroke-linecap="square" />
               </svg>
-              <span>Light</span>
-            </button>
-            <button class="theme-btn" type="button" data-theme-choice="dark" aria-pressed="false" title="Dark theme">
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true">
+              <svg class="theme-icon" data-theme-icon="dark" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true" hidden>
                 <path d="M12.6 9.8A5.2 5.2 0 0 1 6.2 3.4a5.4 5.4 0 1 0 6.4 6.4Z" stroke-linejoin="round" />
               </svg>
-              <span>Dark</span>
             </button>
+
+            <div id="theme-menu" class="theme-menu" role="menu" aria-labelledby="theme-trigger" hidden>
+              <button class="theme-item" type="button" role="menuitemradio" data-theme-choice="auto" aria-checked="true">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true">
+                  <rect x="2" y="2.5" width="12" height="8.5" rx="1" />
+                  <path d="M5.5 13.5h5M8 11v2.5" stroke-linecap="square" />
+                </svg>
+                <span>Auto</span>
+                <svg class="theme-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                  <path d="M3.5 8.2 6.6 11.3 12.5 5" stroke-linecap="square" />
+                </svg>
+              </button>
+              <button class="theme-item" type="button" role="menuitemradio" data-theme-choice="light" aria-checked="false">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true">
+                  <circle cx="8" cy="8" r="2.75" />
+                  <path d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M12.4 3.6l-1.05 1.05M4.65 11.35 3.6 12.4" stroke-linecap="square" />
+                </svg>
+                <span>Light</span>
+                <svg class="theme-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                  <path d="M3.5 8.2 6.6 11.3 12.5 5" stroke-linecap="square" />
+                </svg>
+              </button>
+              <button class="theme-item" type="button" role="menuitemradio" data-theme-choice="dark" aria-checked="false">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true">
+                  <path d="M12.6 9.8A5.2 5.2 0 0 1 6.2 3.4a5.4 5.4 0 1 0 6.4 6.4Z" stroke-linejoin="round" />
+                </svg>
+                <span>Dark</span>
+                <svg class="theme-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                  <path d="M3.5 8.2 6.6 11.3 12.5 5" stroke-linecap="square" />
+                </svg>
+              </button>
+            </div>
           </div>
 
           <a class="btn btn-primary btn-sm nav-cta" href="#download">Download</a>
@@ -114,10 +147,11 @@
           </span>
         </div>
 
-        <h1>One desktop workbench for every coding CLI you run.</h1>
+        <h1>One window for every coding CLI you run.</h1>
         <p class="hero-lead">
-          ELIV runs your unmodified first-party coding agents side by side — with an attention-first session rail,
-          real native PTYs, instant read-only transcripts, live diffs, and plain-CLI delegation.
+          ELIV is a local-first desktop workbench for developers running multiple coding CLI sessions across
+          repositories. Keep your real terminals unmodified — with an attention-first rail, searchable transcripts,
+          side-by-side diffs, and plain-CLI delegation.
         </p>
 
         <div class="hero-cta">
@@ -129,553 +163,109 @@
 
         <div class="hero-meta">
           <span>Windows 10/11 x64 · Signed auto-updates</span>
-          <span>Rust daemon + SQLite</span>
+          <span>Local Rust daemon + SQLite</span>
           <span>Apache-2.0 open source</span>
         </div>
       </section>
 
-      <!-- Hero workbench stage: structured for interactive preview now and clean drop-in screenshots later -->
-      <section class="stage" aria-label="ELIV desktop workbench preview">
-        <div class="stage-viewport" data-stage-mode="interactive">
-          <div id="workbench-preview" class="wb-window">
-            <div class="wb-tb">
-              <div class="wb-tb-left">
-                <div class="wb-tb-brand">
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
-                    <path d="M3 4.5 6.8 8 3 11.5M8.2 11.5H13" stroke-linecap="square" />
-                  </svg>
-                  <span>ELIV</span>
-                </div>
-                <button
-                  class="wb-tb-icon"
-                  type="button"
-                  data-pane="rail"
-                  aria-pressed="true"
-                  aria-label="Toggle sessions rail"
-                  title="Toggle sessions rail (Ctrl+B)"
-                >
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
-                    <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
-                    <path d="M5.75 2.5v11" />
-                  </svg>
-                </button>
-              </div>
-
-              <div class="wb-tb-drag"></div>
-
-              <div class="wb-tb-right">
-                <div class="wb-tb-tools">
-                  <button
-                    class="wb-tb-icon"
-                    type="button"
-                    data-pane="panel"
-                    aria-pressed="true"
-                    aria-label="Toggle Panel"
-                    title="Toggle Panel (Ctrl+Shift+F)"
-                  >
-                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
-                      <path d="M7.5 2.5v11M7.5 5.5H14" />
-                    </svg>
-                  </button>
-                  <button
-                    class="wb-tb-icon"
-                    type="button"
-                    data-pane="activity"
-                    aria-pressed="true"
-                    aria-label="Toggle Activity sidebar"
-                    title="Toggle Activity sidebar (Ctrl+Shift+I)"
-                  >
-                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true">
-                      <path d="M3 4.25h10M3 8h7M3 11.75h8.5" />
-                    </svg>
-                  </button>
-                </div>
-
-                <div class="wb-tb-win" aria-hidden="true">
-                  <span class="wb-tb-cap-btn">
-                    <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1">
-                      <path d="M1 5h8" />
-                    </svg>
-                  </span>
-                  <span class="wb-tb-cap-btn">
-                    <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1">
-                      <rect x="1.5" y="1.5" width="7" height="7" />
-                    </svg>
-                  </span>
-                  <span class="wb-tb-cap-btn">
-                    <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1">
-                      <path d="M1.5 1.5l7 7M8.5 1.5l-7 7" />
-                    </svg>
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div class="wb-body">
-              <!-- Left Session Rail -->
-              <aside class="wb-rail" aria-label="Session rail preview">
-                <div class="wb-rail-bar">
-                  <div class="wb-rail-search">
-                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
-                      <circle cx="7" cy="7" r="4.5" />
-                      <path d="m10.5 10.5 3 3" stroke-linecap="square" />
-                    </svg>
-                    <span>Search</span>
-                  </div>
-                  <span class="wb-rail-tool" aria-hidden="true">
-                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
-                      <path d="M2.5 3.5h11l-4.2 5v4l-2.6-1.3V8.5l-4.2-5Z" stroke-linejoin="round" />
-                    </svg>
-                  </span>
-                  <span class="wb-rail-tool accent" aria-hidden="true">
-                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35">
-                      <path d="M9.5 2.5H4a1.5 1.5 0 0 0-1.5 1.5v8A1.5 1.5 0 0 0 4 13.5h8a1.5 1.5 0 0 0 1.5-1.5V6.5" />
-                      <path d="M11.2 2.3a1.1 1.1 0 0 1 1.55 1.55L7.6 9l-2.1.55.55-2.1Z" />
-                    </svg>
-                  </span>
-                </div>
-
-                <div class="wb-rail-scroll">
-                  <div>
-                    <div class="wb-strip-head">
-                      <span class="wb-strip-label"><span class="dot dot-warn"></span>Waiting</span>
-                      <span class="wb-badge wb-badge-accent">1</span>
-                    </div>
-                    <div class="wb-card">
-                      <div class="wb-card-top">
-                        <span class="dot dot-warn"></span>
-                        <span class="wb-card-title">Migrate billing hooks</span>
-                        <svg class="hm hm-sm hm-agy" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                          <path fill="currentColor" fill-rule="evenodd" d="M10 2.3c.72 0 1.32.42 1.62 1.08l5.55 12.4c.46 1.03-.3 2.22-1.44 2.22h-.56c-.64 0-1.22-.38-1.48-.97l-1.2-2.75a5.6 5.6 0 0 0-4.98 0l-1.2 2.75c-.26.59-.84.97-1.48.97h-.56c-1.14 0-1.9-1.19-1.44-2.22l5.55-12.4C8.68 2.72 9.28 2.3 10 2.3Zm0 4.6-1.78 4.2a7.5 7.5 0 0 1 3.56 0L10 6.9Z" />
-                        </svg>
-                        <span class="wb-card-age">2m</span>
-                      </div>
-                      <div class="wb-card-sub">
-                        <span>maple-web</span>
-                        <span class="ink-warn">Approval</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <div class="wb-strip-head">
-                      <span class="wb-strip-label"><span class="dot dot-warn"></span>Cache expiring</span>
-                      <span class="wb-badge wb-badge-accent">1</span>
-                    </div>
-                    <div class="wb-card">
-                      <div class="wb-card-top">
-                        <span class="dot dot-ok"></span>
-                        <span class="wb-card-title">Query planner cleanup</span>
-                        <span class="wb-card-cache">6m</span>
-                        <svg class="hm hm-sm hm-claude" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                          <g fill="currentColor">
-                            <rect x="8.9" y="2" width="2.2" height="16" rx="1.1" />
-                            <rect x="8.9" y="2" width="2.2" height="16" rx="1.1" transform="rotate(45 10 10)" />
-                            <rect x="8.9" y="2" width="2.2" height="16" rx="1.1" transform="rotate(90 10 10)" />
-                            <rect x="8.9" y="2" width="2.2" height="16" rx="1.1" transform="rotate(135 10 10)" />
-                          </g>
-                        </svg>
-                      </div>
-                      <div class="wb-card-sub">
-                        <span>maple-api</span>
-                        <span>perf/planner</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <div class="wb-group-head">
-                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
-                        <path d="M4.5 6.2 8 9.7l3.5-3.5" stroke-linecap="square" />
-                      </svg>
-                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
-                        <path d="M2 4a1 1 0 0 1 1-1h3.4l1.2 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4Z" />
-                      </svg>
-                      <span>maple-api</span>
-                    </div>
-
-                    <div class="wb-card sel">
-                      <div class="wb-card-top">
-                        <span class="dot dot-ok"></span>
-                        <span class="wb-card-title">Auth token rotation</span>
-                        <svg class="hm hm-sm hm-claude" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                          <g fill="currentColor">
-                            <rect x="8.9" y="2" width="2.2" height="16" rx="1.1" />
-                            <rect x="8.9" y="2" width="2.2" height="16" rx="1.1" transform="rotate(45 10 10)" />
-                            <rect x="8.9" y="2" width="2.2" height="16" rx="1.1" transform="rotate(90 10 10)" />
-                            <rect x="8.9" y="2" width="2.2" height="16" rx="1.1" transform="rotate(135 10 10)" />
-                          </g>
-                        </svg>
-                        <span class="wb-card-age">now</span>
-                      </div>
-                      <div class="wb-card-sub">
-                        <span class="wb-pr-pill"><span class="dot dot-ok"></span>#418</span>
-                        <span><span class="ink-ok">+142</span> <span style="color: var(--vl-fail-ink)">-38</span></span>
-                      </div>
-                      <div class="wb-children">
-                        <div class="wb-child-row">
-                          <span class="dot dot-ok"></span>
-                          <span class="wb-child-title">Audit JWT edge cases</span>
-                          <svg class="hm hm-sm hm-pi" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                            <g fill="currentColor">
-                              <rect x="2.5" y="3.8" width="15" height="2.3" rx="1.15" />
-                              <rect x="5.5" y="5" width="2.3" height="11.5" rx="1.15" />
-                              <path d="M12.1 5h2.3v8.15c0 1.05.5 1.5 1.4 1.5h.45a1.15 1.15 0 0 1 0 2.3h-.7c-2.2 0-3.45-1.28-3.45-3.65V5Z" />
-                            </g>
-                          </svg>
-                          <span class="wb-child-state">Replied</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div class="wb-card">
-                      <div class="wb-card-top">
-                        <span class="dot dot-neutral"></span>
-                        <span class="wb-card-title">Postgres index check</span>
-                        <svg class="hm hm-sm hm-claude" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                          <g fill="currentColor">
-                            <rect x="8.9" y="2" width="2.2" height="16" rx="1.1" />
-                            <rect x="8.9" y="2" width="2.2" height="16" rx="1.1" transform="rotate(45 10 10)" />
-                            <rect x="8.9" y="2" width="2.2" height="16" rx="1.1" transform="rotate(90 10 10)" />
-                            <rect x="8.9" y="2" width="2.2" height="16" rx="1.1" transform="rotate(135 10 10)" />
-                          </g>
-                        </svg>
-                        <span class="wb-card-age">12m</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div class="wb-rail-dock">
-                  <div class="wb-drawer-row">
-                    <span class="wb-strip-label"><span class="dot dot-info"></span>Working</span>
-                    <span class="wb-badge">1</span>
-                  </div>
-                  <div class="wb-card">
-                    <div class="wb-card-top">
-                      <span class="dot dot-info"></span>
-                      <span class="wb-card-title">Refactor webhook retry</span>
-                      <svg class="hm hm-sm hm-pi" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                        <g fill="currentColor">
-                          <rect x="2.5" y="3.8" width="15" height="2.3" rx="1.15" />
-                          <rect x="5.5" y="5" width="2.3" height="11.5" rx="1.15" />
-                          <path d="M12.1 5h2.3v8.15c0 1.05.5 1.5 1.4 1.5h.45a1.15 1.15 0 0 1 0 2.3h-.7c-2.2 0-3.45-1.28-3.45-3.65V5Z" />
-                        </g>
-                      </svg>
-                    </div>
-                  </div>
-                  <div class="wb-drawer-row" style="padding-top: 2px; border-top: 1px solid var(--vl-line)">
-                    <span>Settled</span>
-                    <span class="wb-badge">18</span>
-                  </div>
-                </div>
-
-                <div class="wb-rail-foot">
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true">
-                    <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" stroke-linecap="square" />
-                    <circle cx="5.5" cy="4.5" r="1.4" fill="var(--vl-nav)" />
-                    <circle cx="10.5" cy="8" r="1.4" fill="var(--vl-nav)" />
-                    <circle cx="6.5" cy="11.5" r="1.4" fill="var(--vl-nav)" />
-                  </svg>
-                  <span>Settings</span>
-                </div>
-              </aside>
-
-              <!-- Center Session View (Live Terminal + Transcript) -->
-              <div class="wb-main">
-                <div class="wb-term-head">
-                  <div class="wb-term-meta">
-                    <span class="wb-crumb">maple-api</span>
-                    <span class="wb-sep" aria-hidden="true">/</span>
-                    <span class="wb-term-title">Auth token rotation</span>
-                    <span class="wb-mono-tag">claude</span>
-                    <span class="wb-status"><span class="dot dot-ok"></span>Idle</span>
-                  </div>
-
-                  <div class="wb-seg" role="group" aria-label="Session display mode">
-                    <button class="wb-seg-btn" type="button" data-mode="terminal" aria-pressed="true">Terminal</button>
-                    <button class="wb-seg-btn" type="button" data-mode="transcript" aria-pressed="false">Transcript</button>
-                  </div>
-                </div>
-
-                <div class="wb-term-stage">
-                  <!-- Authentic xterm.js terminal look -->
-                  <div id="wb-terminal-view" class="wb-term-canvas">
-                    <div class="t-banner">
-                      <span><strong>Claude Code</strong> · ~/dev/maple-api (feat/tokens)</span>
-                      <span>ConPTY · WebGL</span>
-                    </div>
-
-                    <div class="t-user-prompt">
-                      <span class="t-chev">❯</span> Rotate refresh tokens on use and delegate an edge-case race audit to Pi
-                    </div>
-
-                    <div class="t-step">
-                      <div>
-                        <span class="t-bullet-ok">⏺</span> <span class="t-tool">Update</span><span class="t-tool-arg">(src/auth/refresh.rs)</span>
-                      </div>
-                      <div class="t-tree">
-                        <span class="t-tree-glyph">⎿</span> Updated with <span class="t-ok">9 additions</span> and
-                        <span class="t-diff-del">3 removals</span>
-                      </div>
-                      <div class="t-inline-diff">
-                        <div class="t-diff-del">82 -  if fam.revoked { return Err(Revoked); }</div>
-                        <div class="t-diff-add">82 +  let ok = db.cas_generation(fam.id, fam.gen, hash)?;</div>
-                      </div>
-                    </div>
-
-                    <div class="t-step">
-                      <div>
-                        <span class="t-bullet-ok">⏺</span> <span class="t-tool">Bash</span><span class="t-tool-arg">(eliv delegate --to pi --wait "Audit refresh.rs")</span>
-                      </div>
-                      <div class="t-tree">
-                        <span class="t-tree-glyph">⎿</span> <span class="t-pi-reply">Run 01JV9K replied (18s):</span>
-                        CAS on <span class="t-cyan">token_family.generation</span> closes the 5ms race.
-                      </div>
-                    </div>
-
-                    <div class="t-step">
-                      <div>
-                        <span class="t-bullet-ok">⏺</span> <span class="t-tool">Bash</span><span class="t-tool-arg">(cargo test auth &amp;&amp; eliv open src/auth/refresh.rs:84)</span>
-                      </div>
-                      <div class="t-tree">
-                        <span class="t-tree-glyph">⎿</span> <span class="t-ok">test result: ok. 14 passed; 0 failed (0.41s)</span>
-                      </div>
-                    </div>
-
-                    <div class="t-step">
-                      <span class="t-bullet-claude">⏺</span> Atomic generation check and reuse revocation verified. Opened
-                      <span class="t-cyan">refresh.rs:84</span> in Panel.
-                    </div>
-
-                    <div class="t-input-dock">
-                      <div class="t-prompt-box">
-                        <span class="t-chev">❯</span>
-                        <span class="t-cursor" aria-hidden="true"></span>
-                      </div>
-                      <div class="t-statusline">
-                        <span>claude · feat/tokens · ctx 38%</span>
-                        <span>? for shortcuts</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <!-- Read-only structured Transcript View -->
-                  <div id="wb-transcript-view" class="wb-transcript" hidden>
-                    <div class="tr-card user">
-                      <div class="tr-role"><span>YOU</span><span>13:24</span></div>
-                      <div>Rotate refresh tokens on use and delegate an edge-case race audit to Pi.</div>
-                    </div>
-
-                    <div class="tr-group">
-                      <span>3 tool calls · Update(refresh.rs), eliv delegate --to pi, cargo test</span>
-                      <span class="ink-ok">18s</span>
-                    </div>
-
-                    <div class="tr-card">
-                      <div class="tr-role"><span>CLAUDE</span><span>13:25</span></div>
-                      <div>
-                        Implemented single-use refresh token rotation with compare-and-swap generation checks:
-                        <ul class="tr-list">
-                          <li>Replaced the non-atomic revoked check in <code>src/auth/refresh.rs</code> with <code>db.cas_generation</code>.</li>
-                          <li>Pi child run <code>01JV9K</code> confirmed the CAS closes concurrent 5ms double-refresh races.</li>
-                          <li>All 14 auth unit tests pass; opened <code>refresh.rs:84</code> in the side Panel.</li>
-                        </ul>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Right Panel (Diff / Markdown / Shell tabs) -->
-              <section class="wb-panel" aria-label="Side panel preview">
-                <div class="wb-tabs" role="tablist" aria-label="Panel tabs">
-                  <button class="wb-tab" type="button" role="tab" data-panel-tab="diff" aria-selected="true">refresh.rs</button>
-                  <button class="wb-tab" type="button" role="tab" data-panel-tab="notes" aria-selected="false">notes.md</button>
-                  <button class="wb-tab" type="button" role="tab" data-panel-tab="pwsh" aria-selected="false">pwsh</button>
-                </div>
-
-                <div class="wb-panel-body" data-panel-view="diff">
-                  <div class="d-hunk">@@ -81,9 +81,13 @@ rotate_token</div>
-                  <div class="d-line d-ctx"><span class="d-ln">81</span><span> let fam = db.load_family(id)?;</span></div>
-                  <div class="d-line d-del"><span class="d-ln">82</span><span>-if fam.revoked {</span></div>
-                  <div class="d-line d-del"><span class="d-ln">83</span><span>-  return Err(AuthError::Revoked);</span></div>
-                  <div class="d-line d-del"><span class="d-ln">84</span><span>-}</span></div>
-                  <div class="d-line d-add"><span class="d-ln">82</span><span>+let updated = db.cas_generation(</span></div>
-                  <div class="d-line d-add"><span class="d-ln">83</span><span>+  fam.id,</span></div>
-                  <div class="d-line d-add"><span class="d-ln">84</span><span>+  fam.generation,</span></div>
-                  <div class="d-line d-add"><span class="d-ln">85</span><span>+  next_hash,</span></div>
-                  <div class="d-line d-add"><span class="d-ln">86</span><span>+)?;</span></div>
-                  <div class="d-line d-add"><span class="d-ln">87</span><span>+if !updated {</span></div>
-                  <div class="d-line d-add"><span class="d-ln">88</span><span>+  db.revoke_family(fam.id)?;</span></div>
-                  <div class="d-line d-add"><span class="d-ln">89</span><span>+  return Err(AuthError::Reused);</span></div>
-                  <div class="d-line d-add"><span class="d-ln">90</span><span>+}</span></div>
-                  <div class="d-line d-ctx"><span class="d-ln">91</span><span> Ok(issue_pair(fam.user_id))</span></div>
-                </div>
-
-                <div class="wb-panel-body wb-md" data-panel-view="notes" hidden>
-                  <h4>Token Rotation Notes</h4>
-                  <ul>
-                    <li>Rotate refresh hash on every successful <code>/auth/refresh</code> call.</li>
-                    <li>Concurrent reuse triggers full token-family revocation.</li>
-                    <li>Live reload updates this preview on save via non-recursive <code>notify</code>.</li>
-                  </ul>
-                  <pre>$ eliv open docs/notes.md</pre>
-                </div>
-
-                <div class="wb-panel-body wb-pwsh" data-panel-view="pwsh" hidden>
-                  <div><span class="t-cyan">PS D:\dev\maple-api&gt;</span> cargo test auth</div>
-                  <div class="t-ok">running 14 tests</div>
-                  <div class="t-ok">test result: ok. 14 passed; 0 failed</div>
-                  <div style="margin-top: 8px"><span class="t-cyan">PS D:\dev\maple-api&gt;</span> <span class="t-cursor" aria-hidden="true"></span></div>
-                </div>
-              </section>
-
-              <!-- Far-Right Activity Sidebar -->
-              <aside class="wb-activity" aria-label="Activity sidebar preview">
-                <div class="wb-act-head">
-                  <span>Activity</span>
-                </div>
-
-                <div class="wb-act-body">
-                  <div class="wb-act-card">
-                    <div class="wb-act-sec-h">
-                      <span>Delegations</span>
-                      <span class="mono ink-dim">1</span>
-                    </div>
-                    <div class="wb-act-row">
-                      <span class="wb-strip-label">
-                        <svg class="hm hm-sm hm-pi" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                          <g fill="currentColor">
-                            <rect x="2.5" y="3.8" width="15" height="2.3" rx="1.15" />
-                            <rect x="5.5" y="5" width="2.3" height="11.5" rx="1.15" />
-                            <path d="M12.1 5h2.3v8.15c0 1.05.5 1.5 1.4 1.5h.45a1.15 1.15 0 0 1 0 2.3h-.7c-2.2 0-3.45-1.28-3.45-3.65V5Z" />
-                          </g>
-                        </svg>
-                        Audit JWT
-                      </span>
-                      <span class="mono ink-ok" style="font-size: 10.5px">Replied</span>
-                    </div>
-                  </div>
-
-                  <div class="wb-act-card">
-                    <div class="wb-act-sec-h"><span>Pull requests</span></div>
-                    <div class="wb-act-row">
-                      <span class="mono ink-acc">#418</span>
-                      <span class="wb-strip-label ink-ok" style="font-size: 10.5px"><span class="dot dot-ok"></span>Passing</span>
-                    </div>
-                    <div style="font-size: 11px; color: var(--vl-ink-3)">Rotate refresh tokens</div>
-                  </div>
-
-                  <div class="wb-act-card">
-                    <div class="wb-act-sec-h">
-                      <span>Changes</span>
-                      <span class="wb-mini-pills" aria-hidden="true">
-                        <span class="wb-mini-pill">Work</span>
-                        <span class="wb-mini-pill on">Branch</span>
-                      </span>
-                    </div>
-                    <div class="wb-act-row">
-                      <span class="wb-act-file"><span class="wb-code-m">M</span> refresh.rs</span>
-                      <span class="mono ink-ok" style="font-size: 10.5px">+98 -21</span>
-                    </div>
-                    <div class="wb-act-row">
-                      <span class="wb-act-file"><span class="wb-code-m">M</span> store.rs</span>
-                      <span class="mono ink-ok" style="font-size: 10.5px">+31 -12</span>
-                    </div>
-                    <div class="wb-act-row">
-                      <span class="wb-act-file"><span class="wb-code-a">A</span> auth_test.rs</span>
-                      <span class="mono ink-ok" style="font-size: 10.5px">+13</span>
-                    </div>
-                  </div>
-
-                  <div class="wb-act-card">
-                    <div class="wb-act-sec-h"><span>Actions</span></div>
-                    <div class="wb-act-btn"><span>Run tests</span><span>panel</span></div>
-                    <div class="wb-act-btn"><span>Check lint</span><span>bg</span></div>
-                  </div>
-                </div>
-              </aside>
-            </div>
-          </div>
+      <!-- Real ELIV desktop capture (Dark & Light swap automatically with theme) -->
+      <section class="stage" aria-label="ELIV desktop workbench">
+        <div class="stage-frame">
+          <img
+            class="stage-img stage-img-light"
+            src="assets/screenshots/workbench-light.png"
+            width="3200"
+            height="1840"
+            alt="ELIV desktop workbench in light mode showing the attention-first session rail, live Claude Code terminal, side diff panel, and Activity sidebar"
+          />
+          <img
+            class="stage-img stage-img-dark"
+            src="assets/screenshots/workbench-dark.png"
+            width="3200"
+            height="1840"
+            alt="ELIV desktop workbench in dark mode showing the attention-first session rail, live Claude Code terminal, side diff panel, and Activity sidebar"
+          />
         </div>
 
         <div class="stage-caption">
-          <span>Interactive preview — toggle Terminal / Transcript, Panel tabs, or titlebar panes.</span>
-          <span>Veil design system · Auto Light / Dark</span>
+          <span>Attention-first rail · Live ConPTY terminal · Side diff Panel · Activity sidebar</span>
+          <span>Veil design system · Light &amp; Dark</span>
         </div>
       </section>
 
-      <!-- Features Bento Grid -->
+      <!-- Workflow Bento Grid -->
       <section id="features" class="section">
         <div class="sec-head">
           <div>
-            <div class="sec-eyebrow">BUILT FOR MULTI-SESSION WORK</div>
-            <h2 class="sec-title">Stop hunting through terminal tabs.</h2>
+            <div class="sec-eyebrow">WORKFLOW</div>
+            <h2 class="sec-title">Built for parallel sessions across repos.</h2>
           </div>
           <p class="sec-sub">
-            Keep dozens of sessions across repositories organized by what actually needs your attention right now.
+            Keep live agents, diffs, PR checks, and finished transcripts organized by what needs your input next.
           </p>
         </div>
 
         <div class="bento">
           <article class="card span-7">
-            <h3>Attention-first session rail</h3>
+            <h3>One rail ordered by attention</h3>
             <p>
-              Real hook events pin permission prompts to <strong>Waiting</strong>, warn before idle prompt caches expire,
-              show live background subagent counts, and move finished work cleanly into searchable <strong>Settled</strong> history.
+              Real CLI hooks pin approval prompts to <strong>Waiting</strong>, warn before idle prompt caches expire,
+              track active background subagents, and keep finished work tucked away in <strong>Settled</strong>
+              history. View sessions flat or grouped by project.
             </p>
             <div class="micro" aria-label="Example rail states">
               <div class="micro-row">
-                <span class="micro-left"><span class="dot dot-warn"></span>Waiting · Migrate billing hooks</span>
+                <span class="micro-left"><span class="dot dot-warn"></span><span>Waiting · Migrate billing hooks</span></span>
                 <span class="ink-warn">Approval prompt</span>
               </div>
               <div class="micro-row">
-                <span class="micro-left"><span class="dot dot-warn"></span>Cache expiring · Query planner cleanup</span>
+                <span class="micro-left"><span class="dot dot-warn"></span><span>Cache expiring · Query planner cleanup</span></span>
                 <span class="ink-warn">~6m left</span>
               </div>
               <div class="micro-row">
-                <span class="micro-left"><span class="dot dot-info"></span>Working · Refactor webhook retry</span>
-                <span class="ink-ok">2 subagents</span>
+                <span class="micro-left"><span class="dot dot-info"></span><span>Working · Refactor webhook retry</span></span>
+                <span class="ink-ok">pi · perf/planner</span>
               </div>
             </div>
           </article>
 
           <article class="card span-5">
-            <h3>Real PTYs + instant transcripts</h3>
+            <h3>Native terminals and instant transcripts</h3>
             <p>
-              Browse and full-text search hundreds of past sessions without launching a process. Click
-              <strong>Resume</strong> to attach a native ConPTY terminal through each CLI's own resume command.
+              Active sessions run inside a native PTY so TUIs, slash commands, and prompts behave unmodified. Stopped
+              or settled sessions open straight into a full-text searchable transcript with one-click
+              <strong>Resume</strong>.
             </p>
             <div class="micro" aria-label="Example transcript search">
               <div class="ink-dim">Search transcripts: "cas_generation"</div>
               <div style="margin-top: 6px"><span class="ink-acc">Auth token rotation</span> · 3 matches</div>
-              <div class="ink-dim">…Compare-and-swap on token_family.generation…</div>
+              <div class="ink-dim">…atomic CAS check on fam.gen closes the 5ms race…</div>
             </div>
           </article>
 
           <article class="card span-5">
-            <h3>Files, diffs, PRs &amp; actions beside the terminal</h3>
+            <h3>Files, diffs, PRs, and actions beside the terminal</h3>
             <p>
-              Review working or branch diffs across multi-repo worktrees, preview Markdown, Mermaid diagrams, sandboxed
-              HTML, and images with live reload, inspect GitHub PR status, and run per-project actions in one window.
+              Inspect working or branch diffs across single repos and multi-repo worktrees, preview Markdown, Mermaid,
+              sandboxed HTML, and images with live reload, check GitHub PR status via <code>gh</code>, and run
+              per-project actions.
             </p>
             <div class="micro" aria-label="Example eliv open commands">
-              <div><span class="ink-dim">$</span> eliv open docs/architecture.md</div>
-              <div><span class="ink-dim">$</span> eliv open src/auth/refresh.rs:84</div>
+              <div><span class="ink-dim">$</span> eliv open docs/notes.md</div>
+              <div><span class="ink-dim">$</span> eliv open src/auth/refresh.rs:18</div>
             </div>
           </article>
 
           <article class="card span-7">
-            <h3>Cross-harness delegation with zero MCP bloat</h3>
+            <h3>Plain-CLI delegation, zero MCP bloat</h3>
             <p>
-              Plain CLI commands let an active session hand a subtask to another configured CLI profile. Delegated runs
-              open as real, inspectable child terminals directly beneath their parent — with safe opt-in defaults.
+              Let an active agent hand a subtask to another enabled profile with plain CLI commands. Delegated children
+              open as live, watchable terminals nested under their parent — with opt-in defaults
+              (<code>pi</code> on, <code>claude</code> opt-in, <code>agy</code> interactive-only).
             </p>
             <div class="micro" aria-label="Example delegation CLI commands">
-              <div><span class="ink-dim">$</span> eliv delegate --to pi --wait "Audit src/auth/refresh.rs for races"</div>
-              <div><span class="ink-dim">$</span> eliv runs send 01JV9K "Also check revoked family cleanup"</div>
+              <div><span class="ink-dim">$</span> eliv delegate --to pi --wait "Audit src/auth/refresh.rs"</div>
+              <div><span class="ink-dim">$</span> eliv runs send 01JV9K "Also check family revocation"</div>
               <div class="ink-ok">✓ Child session 01JV9K replied · full transcript saved locally</div>
             </div>
           </article>
@@ -686,7 +276,7 @@
       <section id="principles" class="section">
         <div class="sec-head">
           <div>
-            <div class="sec-eyebrow">DESIGN PRINCIPLES</div>
+            <div class="sec-eyebrow">PRINCIPLES</div>
             <h2 class="sec-title">Local-first, zero config drift.</h2>
           </div>
           <p class="sec-sub">
@@ -703,7 +293,7 @@
           <article class="prin">
             <div class="prin-k">02 / CLEAN HOST</div>
             <h3>Zero global edits</h3>
-            <p>Never modifies <code>~/.claude</code>, <code>~/.gemini</code>, or <code>~/.pi</code>. Uses ephemeral per-run hooks or explicit per-project opt-in.</p>
+            <p>Never modifies <code>~/.claude</code>, <code>~/.gemini</code>, or <code>~/.pi</code>. Uses ephemeral per-launch hooks or explicit per-project opt-in.</p>
           </article>
           <article class="prin">
             <div class="prin-k">03 / PLAIN CLI</div>
@@ -711,9 +301,9 @@
             <p>Agent helpers (<code>eliv open</code>, <code>eliv delegate</code>, <code>eliv runs</code>) are plain CLI commands — no persistent MCP tool schemas eating context.</p>
           </article>
           <article class="prin">
-            <div class="prin-k">04 / LARGE REPOS</div>
-            <h3>Built for scale</h3>
-            <p>Lock-free async git probes (<code>--no-optional-locks</code>), non-recursive file watching, sandboxed HTML preview, and local SQLite state.</p>
+            <div class="prin-k">04 / LOCAL-FIRST</div>
+            <h3>Safe on large repos</h3>
+            <p>Local SQLite state, lock-free async git probes (<code>--no-optional-locks</code>), non-recursive file watching, and sandboxed HTML previews.</p>
           </article>
         </div>
       </section>
@@ -725,20 +315,22 @@
             <div class="sec-eyebrow">GET STARTED</div>
             <h2 class="sec-title" style="margin-bottom: 10px">Install ELIV on Windows</h2>
             <p class="sec-sub">
-              The per-user NSIS installer installs <code>eliv-desktop</code>, puts <code>eliv.exe</code> on your user
-              <code>PATH</code>, and checks signed Ed25519 updates — no administrator prompt required.
+              Per-user Windows x64 installer with no UAC prompt. Installs <code>eliv-desktop</code>, adds
+              <code>eliv.exe</code> to your user <code>PATH</code>, and checks Ed25519-signed updates automatically.
+              Fresh installs start at zero profiles with one-click CLI detection.
             </p>
             <div class="dl-actions">
               <a class="btn btn-primary" href="https://github.com/augustas-alminas/eliv/releases/latest">
-                Download latest Windows installer
+                Download latest installer
               </a>
-              <a class="btn btn-ghost" href="https://github.com/augustas-alminas/eliv#quick-start">
+              <a class="btn btn-ghost" href="https://github.com/augustas-alminas/eliv#build-from-source">
                 Build from source
               </a>
             </div>
             <p class="dl-note">
-              Unsigned open-source installers may trigger Windows SmartScreen on first run (choose <em>More info → Run anyway</em>).
-              Standalone CLI zip and SHA-256 checksums are included in every GitHub Release.
+              Releases are currently unsigned open-source binaries, so Windows SmartScreen may prompt on first run
+              (choose <em>More info → Run anyway</em>). Standalone CLI zip and <code>SHA256SUMS.txt</code> are
+              included in every release.
             </p>
           </div>
 
@@ -752,12 +344,12 @@
               class="dl-code"
               data-copy-text="eliv doctor
 eliv serve
-eliv open README.md"
-            ><span class="ink-dim"># Verify installed CLIs &amp; start local daemon</span>
+eliv open src/auth/refresh.rs:18"
+            ><span class="ink-dim"># Check detected CLIs &amp; local paths</span>
 $ eliv doctor
 $ eliv serve
-$ eliv open README.md
-<span class="ink-dim"># Open UI in desktop app or http://127.0.0.1:7420</span></pre>
+$ eliv open src/auth/refresh.rs:18
+<span class="ink-dim"># UI: ELIV desktop or http://127.0.0.1:7420</span></pre>
           </div>
         </div>
       </section>
