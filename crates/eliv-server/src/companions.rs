@@ -8,7 +8,10 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use eliv_core::config::{ProfileConfig, expand_tilde, normalize_path};
-use eliv_core::types::{CompanionTerminalView, HarnessKind, ProjectActionRunResult, SpawnSpec};
+use eliv_core::launch::overlay_env;
+use eliv_core::types::{
+    CompanionTerminalView, HarnessKind, ProjectActionRunResult, ProjectRecord, SpawnSpec,
+};
 use eliv_providers::SessionContext;
 use eliv_providers::util::{base_env, resolve_binary, scrub_env_keys};
 use serde::Deserialize;
@@ -102,10 +105,11 @@ fn shell_command_args(binary: &FsPath, command: &str, keep_open: bool) -> Vec<St
     }
 }
 
+/// A side terminal is a shell: it gets the project's environment but no project arguments (`docs/providers.md` §1.2).
 fn build_companion_spec(
     state: &AppState,
     session_id: &str,
-    project_id: &str,
+    project: &ProjectRecord,
     cwd: &FsPath,
     command: Option<&str>,
 ) -> SpawnSpec {
@@ -117,12 +121,14 @@ fn build_companion_spec(
     };
     let ctx = SessionContext {
         session_id,
-        project_id,
+        project_id: &project.id,
         profile_name: "shell",
         cwd,
         eliv_url: &state.eliv_url,
         data_dir: &state.data_dir,
         eliv_exe: state.eliv_exe.as_deref(),
+        project_args: &[],
+        project_env: &project.env,
     };
     let env = base_env(&profile, &ctx, true);
     SpawnSpec {
@@ -242,7 +248,7 @@ pub(crate) async fn create_session_terminal(
     let spec = build_companion_spec(
         &state,
         &session_id,
-        &project.id,
+        &project,
         FsPath::new(&cwd),
         req.command.as_deref(),
     );
@@ -356,9 +362,20 @@ pub(crate) async fn run_project_action(
     for key in scrub_env_keys() {
         cmd.env_remove(&key);
     }
-    for (k, v) in &profile.env {
-        cmd.env(k, expand_tilde(v));
-    }
+    // The shell profile's env, then the project's over it, as for a terminal (`docs/providers.md` §1.2).
+    let mut env: std::collections::BTreeMap<String, String> = profile
+        .env
+        .iter()
+        .map(|(k, v)| (k.clone(), expand_tilde(v)))
+        .collect();
+    overlay_env(
+        &mut env,
+        project
+            .env
+            .iter()
+            .map(|(k, v)| (k.clone(), expand_tilde(v))),
+    );
+    cmd.envs(&env);
     cmd.env("ELIV_URL", &state.eliv_url);
     cmd.env("ELIV_PROJECT_ID", &project.id);
     if let Some(sid) = req.session_id.as_deref() {

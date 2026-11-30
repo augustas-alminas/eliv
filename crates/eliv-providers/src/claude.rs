@@ -186,7 +186,9 @@ impl HarnessProvider for ClaudeProvider {
             args.push(effort.clone());
         }
         args.extend(profile.interactive_args.iter().cloned());
-        // The positional prompt opens the interactive session with it; `--` keeps a leading dash from reading as a flag.
+        args.extend(ctx.project_args.iter().cloned());
+        // The positional prompt opens the interactive session with it; `--` keeps a leading dash from reading as a flag
+        // and ends a variadic option such as `--add-dir <directories...>` before it.
         if let Some(prompt) = prompt {
             args.push("--".to_string());
             args.push(prompt.to_string());
@@ -228,6 +230,7 @@ impl HarnessProvider for ClaudeProvider {
             args.push(settings.to_string_lossy().into_owned());
         }
         args.extend(profile.interactive_args.iter().cloned());
+        args.extend(ctx.project_args.iter().cloned());
 
         SpawnSpec {
             program,
@@ -270,6 +273,7 @@ impl HarnessProvider for ClaudeProvider {
             args.extend(["--effort".to_string(), e.to_string()]);
         }
         args.extend(profile.delegate_args.iter().cloned());
+        args.extend(ctx.project_args.iter().cloned());
         args.push("--".to_string());
         args.push(prompt.to_string());
 
@@ -321,6 +325,7 @@ impl HarnessProvider for ClaudeProvider {
             }
         }
         args.extend(profile.delegate_args.iter().cloned());
+        args.extend(ctx.project_args.iter().cloned());
         if let Some(prompt) = followup_prompt {
             args.push("--".to_string());
             args.push(prompt.to_string());
@@ -1209,6 +1214,8 @@ mod tests {
             eliv_url: "http://127.0.0.1:7420",
             data_dir: &dir,
             eliv_exe: Some(exe),
+            project_args: &[],
+            project_env: &std::collections::BTreeMap::new(),
         };
         let spec = ClaudeProvider.build_interactive_spec(&profile, &ctx, None);
         assert!(spec.assigned_native_id.is_some());

@@ -1,0 +1,234 @@
+//! Project launch arguments and environment (`docs/providers.md` §1.2) across every provider and launch kind: they
+//! follow the profile's own arguments and precede any `--` prompt separator; the project env sits over the profile's.
+
+use crate::{SessionContext, batch_shim_unsafe_char, provider_for};
+use eliv_core::config::ProfileConfig;
+use eliv_core::types::{HarnessKind, SessionKind, SessionRecord, SessionStatus, TitleSource};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+const SHARED: &str = r"C:\shared\docs";
+
+fn strings(items: &[&str]) -> Vec<String> {
+    items.iter().map(|s| (*s).to_string()).collect()
+}
+
+fn profile(harness: HarnessKind) -> ProfileConfig {
+    let mut profile = ProfileConfig::starter_for(harness);
+    profile.interactive_args = strings(&["--verbose"]);
+    profile.delegate_args = strings(&["--permission-mode", "acceptEdits"]);
+    profile.env = BTreeMap::from([
+        ("SHARED_TOKEN".to_string(), "profile".to_string()),
+        ("PROFILE_ONLY".to_string(), "kept".to_string()),
+    ]);
+    profile
+}
+
+/// A fresh data dir without hook files and no `eliv` binary, so no `--settings` / `--extension` appear.
+fn data_dir() -> PathBuf {
+    std::env::temp_dir().join(format!("eliv-proj-args-{}", uuid::Uuid::new_v4()))
+}
+
+fn ctx<'a>(dir: &'a Path, args: &'a [String], env: &'a BTreeMap<String, String>) -> SessionContext<'a> {
+    SessionContext {
+        session_id: "s1",
+        project_id: "p1",
+        profile_name: "test",
+        cwd: dir,
+        eliv_url: "http://127.0.0.1:7420",
+        data_dir: dir,
+        eliv_exe: None,
+        project_args: args,
+        project_env: env,
+    }
+}
+
+fn session(harness: HarnessKind, native: Option<&str>, transcript: Option<&str>) -> SessionRecord {
+    SessionRecord {
+        id: "s1".to_string(),
+        project_id: "p1".to_string(),
+        profile_name: "test".to_string(),
+        harness,
+        kind: SessionKind::Interactive,
+        parent_session_id: None,
+        title: "t".to_string(),
+        title_source: TitleSource::Auto,
+        status: SessionStatus::Idle,
+        cwd: ".".to_string(),
+        git_branch: None,
+        git_dirty_files: None,
+        git_insertions: None,
+        git_deletions: None,
+        native_session_id: native.map(str::to_string),
+        transcript_path: transcript.map(str::to_string),
+        exit_code: None,
+        error_message: None,
+        created_at: 0,
+        updated_at: 0,
+        last_activity_at: 0,
+        settled_at: None,
+    }
+}
+
+fn tail(args: &[String], n: usize) -> Vec<&str> {
+    args[args.len() - n..].iter().map(String::as_str).collect()
+}
+
+#[test]
+fn claude_puts_project_args_after_the_profile_and_before_the_prompt() {
+    let claude = provider_for(HarnessKind::Claude);
+    let profile = profile(HarnessKind::Claude);
+    let dir = data_dir();
+    let args = strings(&["--add-dir", SHARED]);
+    let env = BTreeMap::new();
+    let ctx = ctx(&dir, &args, &env);
+
+    let bare = claude.build_interactive_spec(&profile, &ctx, None);
+    assert_eq!(tail(&bare.args, 3), ["--verbose", "--add-dir", SHARED]);
+
+    // `--add-dir` is variadic: the prompt must stay behind `--`.
+    let prompted = claude.build_interactive_spec(&profile, &ctx, Some("- review this"));
+    assert_eq!(tail(&prompted.args, 5), ["--verbose", "--add-dir", SHARED, "--", "- review this"]);
+
+    let resumed = claude.build_resume_spec(&profile, &session(HarnessKind::Claude, Some("abc"), None), &ctx);
+    assert_eq!(resumed.args, ["--resume", "abc", "--verbose", "--add-dir", SHARED]);
+
+    let child = claude.build_delegate_spec(&profile, &ctx, "do the work", None, None, 1);
+    assert_eq!(
+        tail(&child.args, 6),
+        ["--permission-mode", "acceptEdits", "--add-dir", SHARED, "--", "do the work"]
+    );
+    assert!(!child.args.iter().any(|a| a == "--verbose"), "children keep interactive args out");
+
+    let record = session(HarnessKind::Claude, Some("abc"), None);
+    let followup = claude.build_delegate_resume_spec(&profile, &record, &ctx, Some("next"), 1);
+    assert_eq!(
+        followup.args,
+        ["--resume", "abc", "--permission-mode", "acceptEdits", "--add-dir", SHARED, "--", "next"]
+    );
+    let quiet = claude.build_delegate_resume_spec(&profile, &record, &ctx, None, 1);
+    assert_eq!(tail(&quiet.args, 2), ["--add-dir", SHARED]);
+}
+
+#[test]
+fn agy_puts_project_args_after_the_profile_args() {
+    let agy = provider_for(HarnessKind::Agy);
+    let profile = profile(HarnessKind::Agy);
+    let dir = data_dir();
+    let args = strings(&["--add-dir", SHARED]);
+    let env = BTreeMap::new();
+    let ctx = ctx(&dir, &args, &env);
+
+    let prompted = agy.build_interactive_spec(&profile, &ctx, Some("fix it"));
+    assert_eq!(prompted.args, ["--prompt-interactive=fix it", "--verbose", "--add-dir", SHARED]);
+
+    let resumed = agy.build_resume_spec(&profile, &session(HarnessKind::Agy, Some("conv-1"), None), &ctx);
+    assert_eq!(resumed.args, ["--conversation", "conv-1", "--verbose", "--add-dir", SHARED]);
+
+    let child = agy.build_delegate_spec(&profile, &ctx, "task", None, None, 1);
+    assert_eq!(child.args, ["-i", "task", "--permission-mode", "acceptEdits", "--add-dir", SHARED]);
+
+    let record = session(HarnessKind::Agy, Some("conv-1"), None);
+    let child_resume = agy.build_delegate_resume_spec(&profile, &record, &ctx, None, 1);
+    assert_eq!(tail(&child_resume.args, 2), ["--add-dir", SHARED]);
+}
+
+#[test]
+fn pi_puts_project_args_last_on_every_launch() {
+    let pi = provider_for(HarnessKind::Pi);
+    let profile = profile(HarnessKind::Pi);
+    let dir = data_dir();
+    let agents = format!(r"{SHARED}\AGENTS.md");
+    let skills = format!(r"{SHARED}\skills");
+    let args = strings(&["--append-system-prompt", &agents, "--skill", &skills]);
+    let env = BTreeMap::new();
+    let ctx = ctx(&dir, &args, &env);
+    let project_tail = ["--append-system-prompt", agents.as_str(), "--skill", skills.as_str()];
+
+    let fresh = pi.build_interactive_spec(&profile, &ctx, Some("pulled, not an argument"));
+    assert_eq!(fresh.args[0], "--session-id");
+    assert_eq!(tail(&fresh.args, 5), [&["--verbose"][..], &project_tail].concat());
+    assert!(!fresh.args.iter().any(|a| a.contains("pulled")));
+
+    let record = session(HarnessKind::Pi, Some("pi-1"), Some("/sessions/pi-1.jsonl"));
+    let resumed = pi.build_resume_spec(&profile, &record, &ctx);
+    assert_eq!(
+        resumed.args,
+        [&["--session", "/sessions/pi-1.jsonl", "--verbose"][..], &project_tail].concat()
+    );
+
+    let child = pi.build_delegate_spec(&profile, &ctx, "pulled from the inbox", None, None, 1);
+    assert_eq!(tail(&child.args, 6), [&["--permission-mode", "acceptEdits"][..], &project_tail].concat());
+
+    // A delegated resume keeps both profile lists, as before, with the project's after them, once.
+    let child_resume = pi.build_delegate_resume_spec(&profile, &record, &ctx, None, 1);
+    assert_eq!(
+        child_resume.args,
+        [
+            &["--session", "/sessions/pi-1.jsonl", "--verbose", "--permission-mode", "acceptEdits"][..],
+            &project_tail
+        ]
+        .concat()
+    );
+}
+
+#[test]
+fn a_shell_takes_the_project_env_but_no_project_args() {
+    let shell = provider_for(HarnessKind::Shell);
+    let profile = profile(HarnessKind::Shell);
+    let dir = data_dir();
+    let args = strings(&["--add-dir", SHARED]);
+    let env = BTreeMap::from([("PROJECT_VAR".to_string(), "1".to_string())]);
+    let ctx = ctx(&dir, &args, &env);
+
+    let spec = shell.build_interactive_spec(&profile, &ctx, None);
+    assert_eq!(spec.args, ["--verbose"]);
+    assert_eq!(spec.env.get("PROJECT_VAR").map(String::as_str), Some("1"));
+    let resumed = shell.build_resume_spec(&profile, &session(HarnessKind::Shell, None, None), &ctx);
+    assert_eq!(resumed.args, ["--verbose"]);
+}
+
+#[test]
+fn project_env_layers_over_the_profile_and_under_eliv_variables() {
+    let dir = data_dir();
+    let env = BTreeMap::from([
+        ("SHARED_TOKEN".to_string(), "project".to_string()),
+        ("NOTES".to_string(), "~/shared-notes".to_string()),
+        // The API refuses ELIV_* keys; even if one got through, ELIV's own value wins.
+        ("ELIV_SESSION_ID".to_string(), "spoofed".to_string()),
+    ]);
+    let ctx = ctx(&dir, &[], &env);
+    for harness in [HarnessKind::Claude, HarnessKind::Agy, HarnessKind::Pi, HarnessKind::Shell] {
+        let spec = provider_for(harness).build_interactive_spec(&profile(harness), &ctx, None);
+        assert_eq!(spec.env["SHARED_TOKEN"], "project", "{harness:?}");
+        assert_eq!(spec.env["PROFILE_ONLY"], "kept", "{harness:?}");
+        assert_eq!(spec.env["ELIV_SESSION_ID"], "s1", "{harness:?}");
+        assert!(!spec.env["NOTES"].starts_with('~'), "values get `~` expanded like profile env");
+    }
+
+    let child = provider_for(HarnessKind::Pi).build_delegate_spec(&profile(HarnessKind::Pi), &ctx, "x", None, None, 2);
+    assert_eq!(child.env["SHARED_TOKEN"], "project");
+    assert_eq!(child.env["ELIV_DELEGATED"], "1");
+    assert_eq!(child.env["ELIV_DELEGATION_DEPTH"], "2");
+}
+
+#[test]
+fn shim_unsafe_characters_are_the_ones_cmd_reads_as_syntax() {
+    for safe in ["--add-dir", SHARED, "/work/shared-docs", r"C:\shared docs\notes", "--model=opus", "a,b;c=d"] {
+        assert_eq!(batch_shim_unsafe_char(safe), None, "{safe}");
+    }
+    for (arg, bad) in [
+        (r"C:\R&D\docs", '&'),
+        ("%USERPROFILE%", '%'),
+        ("hi!", '!'),
+        ("a^b", '^'),
+        ("a|b", '|'),
+        ("a<b", '<'),
+        ("a>b", '>'),
+        (r"C:\docs (old)", '('),
+        ("say \"hi\"", '"'),
+        ("line\nbreak", '\n'),
+    ] {
+        assert_eq!(batch_shim_unsafe_char(arg), Some(bad), "{arg}");
+    }
+}

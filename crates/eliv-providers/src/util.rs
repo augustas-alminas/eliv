@@ -1,5 +1,6 @@
 use crate::SessionContext;
 use eliv_core::config::{ProfileConfig, expand_tilde};
+use eliv_core::launch::overlay_env;
 use eliv_core::transcript::{TranscriptBlock, TranscriptItem, TranscriptRole};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -67,6 +68,8 @@ pub fn quote_exe(exe: &Path) -> String {
     format!("\"{stripped}\"")
 }
 
+/// A spawned child's environment: the profile's `env`, the project's over it (`docs/providers.md` §1.2), then ELIV's
+/// own variables, which neither can override. The daemon's `eliv` directory goes first on the resulting `PATH`.
 pub fn base_env(
     profile: &ProfileConfig,
     ctx: &SessionContext<'_>,
@@ -76,6 +79,12 @@ pub fn base_env(
     for (k, v) in &profile.env {
         env.insert(k.clone(), expand_tilde(v));
     }
+    overlay_env(
+        &mut env,
+        ctx.project_env
+            .iter()
+            .map(|(k, v)| (k.clone(), expand_tilde(v))),
+    );
     env.insert("ELIV_URL".to_string(), ctx.eliv_url.to_string());
     env.insert("ELIV_SESSION_ID".to_string(), ctx.session_id.to_string());
     env.insert("ELIV_PROJECT_ID".to_string(), ctx.project_id.to_string());
