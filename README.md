@@ -83,4 +83,4 @@ To build the Tauri v2 desktop wrapper, run `cargo build --manifest-path desktop/
 
 ## License
 
-Licensed under the [Apache License, Version 2.0](LICENSE). Bundled fonts in `web/packages/veil-tokens/src/fonts/` carry their respective SIL Open Font License (`OFL-*.txt`) notices.
+Licensed under the [MIT License](LICENSE). Bundled fonts in `web/packages/veil-tokens/src/fonts/` carry their respective SIL Open Font License (`OFL-*.txt`) notices.
