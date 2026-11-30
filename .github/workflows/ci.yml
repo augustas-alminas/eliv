@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths-ignore:
       - 'site/**'
+      - 'docs/**'
+      - 'README.md'
+      - 'LICENSE'
+      - 'AGENTS.md'
   pull_request:
 
 permissions:
@@ -32,10 +36,10 @@ jobs:
             exit 0
           fi
           files="$(gh api "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" --paginate --jq '.[].filename')"
-          if [ -z "$files" ] || printf '%s\n' "$files" | grep -qv '^site/'; then
+          if [ -z "$files" ] || printf '%s\n' "$files" | grep -Eqv '^(site/|docs/|README\.md$|LICENSE$|AGENTS\.md$)'; then
             echo "run_build=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Only site/** changed — skipping Windows build."
+            echo "Only site/docs changed — skipping Windows build."
             echo "run_build=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -52,7 +56,25 @@ jobs:
           node-version: 22
 
       - name: Enable Corepack
-        run: corepack enable
+        working-directory: web
+        run: |
+          corepack enable
+          pnpm --version
+
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        shell: pwsh
+        working-directory: web
+        run: |
+          $store = (pnpm store path | Select-Object -Last 1).Trim()
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "store_path=$store" -Encoding utf8
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.store_path }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('web/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
 
       - name: Install web dependencies
         working-directory: web
@@ -68,9 +90,10 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
+          prefix-key: v1-rust
           workspaces: |
             . -> target
-            desktop -> desktop/target
+            desktop -> target
 
       - name: Rust workspace tests, clippy & build
         run: |
