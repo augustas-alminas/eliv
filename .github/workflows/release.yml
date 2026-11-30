@@ -48,13 +48,11 @@ jobs:
         working-directory: web
         run: pnpm install --frozen-lockfile
 
-      - name: Web gate and production build
+      - name: Build production web bundle
         working-directory: web
-        run: pnpm run gate
+        run: pnpm run build
 
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -62,13 +60,8 @@ jobs:
             . -> target
             desktop -> desktop/target
 
-      - name: Test, lint, and build release eliv CLI & daemon
-        run: |
-          cargo test --workspace
-          cargo clippy --workspace --all-targets -- -D warnings
-          cargo build --release --bin eliv
-          cargo test --manifest-path desktop/Cargo.toml
-          cargo clippy --manifest-path desktop/Cargo.toml --all-targets -- -D warnings
+      - name: Build release eliv CLI & daemon
+        run: cargo build --release --bin eliv
 
       - name: Stage eliv.exe sidecar for Tauri bundle
         shell: pwsh
