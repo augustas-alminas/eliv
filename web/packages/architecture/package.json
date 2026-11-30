@@ -2,7 +2,7 @@
   "name": "architecture",
   "version": "0.1.0",
   "private": true,
-  "license": "Apache-2.0",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "check": "tsc -p tsconfig.json",

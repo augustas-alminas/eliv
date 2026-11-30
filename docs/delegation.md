@@ -1,6 +1,5 @@
-# Cross-Harness Delegation (Slice 3)
+# Cross-Harness Delegation
 
-> **Status:** Implemented.
 > **Evidence:** [`delegation-probes.md`](delegation-probes.md) — verified on claude 2.1.330, pi 1.6.0 and agy 1.5.14.
 > **Related:** [`AGENTS.md`](../AGENTS.md) · [`architecture.md`](architecture.md) · [`providers.md`](providers.md) · [`api.md`](api.md) · [`usage.md`](usage.md) · [`skills/eliv/SKILL.md`](../skills/eliv/SKILL.md)
 
@@ -21,13 +20,9 @@ All repo-wide hard constraints (official binaries only, zero global config write
 - **`shell`:** never a delegation target (`supports_delegation = false`).
 
 Delegation-specific invariants:
-1. **Children are real interactive sessions.** Each child is the official CLI in an ELIV PTY (`sessions.kind = 'delegated'`, `parent_session_id` set): same terminal, Transcript View, hover card and resume as any session. No headless mode in v1.
+1. **Children are real interactive sessions.** Each child is the official CLI in an ELIV PTY (`sessions.kind = 'delegated'`, `parent_session_id` set): same terminal, Transcript View, hover card and resume as any session.
 2. **The daemon owns child processes.** The `eliv` CLI is a thin client: a killed CLI call never kills or orphans a child, and a daemon exit tears all children down (ConPTY verified — no orphans, including `pi.cmd` → node).
-
-### Rejected alternatives
-- **Headless `-p` + stream-json runs** (the original Slice 3 plan): no mid-run interaction, permission prompts are auto-denied (silent degradation), and it needs its own run viewer, stream normalizers and a promote step. Deferred; may return later as `--headless` for large batch fan-out.
-- **`--notify-parent` (typing a notice into the parent's PTY):** races the user's own typing, can land in an open permission dialog (Enter = approve) and pushes unrequested updates. Dropped — the parent's own shell tool (blocking or background) is the notification channel.
-- **MCP tool server:** adds tool schemas to every turn and encourages spawn-then-poll patterns because blocking MCP calls hold the tool call open. A plain CLI in a background shell blocks cleanly with zero MCP overhead.
+3. **Pull-only parent replies over plain CLI.** Parents run `eliv delegate` / `eliv runs` in their own shell tool (blocking or background) and never receive pushed PTY keystrokes or MCP tool schemas.
 
 ---
 
@@ -268,13 +263,10 @@ Crate placement:
 
 ---
 
-## 12. Prerequisite Fixes (Shipped in Slice 2c)
+## 12. Runtime & Environment Invariants
 
 1. **Environment hygiene (`SpawnSpec.env_remove`):** strips inherited session-scoped `CLAUDE_*`, `ANTIGRAVITY_*`, and `ELIV_DELEGATION_DEPTH` markers before spawning every child while preserving user config (`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_GIT_BASH_PATH`, `ANTIGRAVITY_APP_DATA_DIR`).
 2. **Claude `idle_prompt` filtering:** `Notification` maps only permission/elicitation prompts to `waiting`/activity; `idle_prompt` (~60 s idle reminder) is ignored.
-
-## 13. Follow-Up & Deferred Items
-
-- **Smoke-test fixes (shipped):** automatic `xterm.js` terminal replies on `/ws/pty/:id` (CPR, DA, DECRPM, OSC/DCS/APC replies, focus reports, passive wheel/motion) no longer mark `user_stepped_in` (`eliv_pty::is_terminal_protocol_input`); Pi turns complete on `agent_settled` and `stopReason: "error"` fails the run; spawned sessions get the daemon's `eliv` directory first on `PATH`.
-- **Antigravity (`agy`) delegation target:** intentionally disabled (`supports_delegation = false`) pending upstream policy clarity. Empirical `agy` probe results are documented in [`delegation-probes.md`](delegation-probes.md).
-- **Optional `--headless` batch mode:** deferred to Slice 4+ if large non-interactive fan-out needs emerge.
+3. **Terminal protocol input filtering:** automatic `xterm.js` terminal replies on `/ws/pty/:id` (CPR, DA, DECRPM, OSC/DCS/APC replies, focus reports, passive wheel/motion) do not mark `user_stepped_in` (`eliv_pty::is_terminal_protocol_input`).
+4. **Pi turn completion & error propagation:** Pi turns complete on `agent_settled` and `stopReason: "error"` fails the run; spawned sessions always receive the daemon's `eliv` directory first on `PATH`.
+5. **Antigravity (`agy`) target policy:** `agy` is disabled as a delegation target (`supports_delegation = false`) while remaining a first-class interactive terminal and delegation parent. Empirical probe notes are documented in [`delegation-probes.md`](delegation-probes.md).

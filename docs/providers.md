@@ -14,7 +14,7 @@ All harness-specific logic sits behind `HarnessProvider` in [`crates/eliv-provid
 - `normalize_hook()` — translates raw provider payloads into `NormalizedHookEvent` (`native_session_id`, `transcript_path`, `prompt_text`, `touched_file`, `next_status`, `record_activity`, `refresh_git`).
 - `resolve_transcript_path()` / `parse_transcript_lines()` — locates and normalizes native JSONL transcripts into `TranscriptDocument`.
 - `discover_importable_sessions()` — read-only discovery of existing native sessions on disk (`claude` `history.jsonl` + bounded head/tail JSONL scans per `CLAUDE_CONFIG_DIR`, `agy` read-only `conversation_summaries.db` + `history.jsonl` fallback, `pi` header-only session scans).
-- `probe_usage()` — extension point for per-provider usage/quota snapshots (Slice 4b).
+- `probe_usage()` — extension point for per-provider usage/quota snapshots.
 
 ### Command Matrix
 

@@ -1,7 +1,7 @@
 {
   "name": "eliv-web-workspace",
   "private": true,
-  "license": "Apache-2.0",
+  "license": "MIT",
   "scripts": {
     "dev": "pnpm --filter eliv-web dev",
     "lint": "oxlint --type-aware",
