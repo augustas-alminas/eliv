@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ELIV — Desktop workbench for first-party coding CLIs</title>
+    <meta
+      name="description"
+      content="ELIV is a local-first desktop workbench for running and coordinating unmodified first-party coding CLIs (claude, agy, pi, and shell) from one window."
+    />
+    <meta name="theme-color" content="#fdfcff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#151418" media="(prefers-color-scheme: dark)" />
+    <meta property="og:title" content="ELIV — Desktop workbench for first-party coding CLIs" />
+    <meta
+      property="og:description"
+      content="Host unmodified Claude Code, Antigravity, Pi, and shell sessions side by side with an attention-first rail, native terminals, searchable transcripts, live diffs, and plain-CLI delegation."
+    />
+    <meta property="og:type" content="website" />
+    <link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
+    <link rel="stylesheet" href="styles/tokens.css" />
+    <link rel="stylesheet" href="styles/site.css" />
+    <script src="scripts/main.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="site-nav">
+      <div class="nav-inner">
+        <a class="nav-brand" href="#top" aria-label="ELIV home">
+          <img src="assets/icon.svg" alt="" width="24" height="24" />
+          <span>ELIV</span>
+        </a>
+
+        <div class="nav-right">
+          <nav class="nav-links" aria-label="Primary">
+            <a href="#features">Workflow</a>
+            <a href="#principles">Principles</a>
+            <a href="https://github.com/augustas-alminas/eliv/tree/main/docs">Docs</a>
+            <a href="https://github.com/augustas-alminas/eliv">GitHub</a>
+          </nav>
+
+          <div class="theme-dropdown" data-theme-dropdown>
+            <button
+              id="theme-trigger"
+              class="theme-trigger"
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-controls="theme-menu"
+              aria-label="Theme: Auto"
+              title="Color theme"
+            >
+              <svg class="theme-icon" data-theme-icon="auto" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true">
+                <rect x="2" y="2.5" width="12" height="8.5" rx="1" />
+                <path d="M5.5 13.5h5M8 11v2.5" stroke-linecap="square" />
+              </svg>
+              <svg class="theme-icon" data-theme-icon="light" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true" hidden>
+                <circle cx="8" cy="8" r="2.75" />
+                <path d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M12.4 3.6l-1.05 1.05M4.65 11.35 3.6 12.4" stroke-linecap="square" />
+              </svg>
+              <svg class="theme-icon" data-theme-icon="dark" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true" hidden>
+                <path d="M12.6 9.8A5.2 5.2 0 0 1 6.2 3.4a5.4 5.4 0 1 0 6.4 6.4Z" stroke-linejoin="round" />
+              </svg>
+            </button>
+
+            <div id="theme-menu" class="theme-menu" role="menu" aria-labelledby="theme-trigger" hidden>
+              <button class="theme-item" type="button" role="menuitemradio" data-theme-choice="auto" aria-checked="true">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true">
+                  <rect x="2" y="2.5" width="12" height="8.5" rx="1" />
+                  <path d="M5.5 13.5h5M8 11v2.5" stroke-linecap="square" />
+                </svg>
+                <span>Auto</span>
+                <svg class="theme-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                  <path d="M3.5 8.2 6.6 11.3 12.5 5" stroke-linecap="square" />
+                </svg>
+              </button>
+              <button class="theme-item" type="button" role="menuitemradio" data-theme-choice="light" aria-checked="false">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true">
+                  <circle cx="8" cy="8" r="2.75" />
+                  <path d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M12.4 3.6l-1.05 1.05M4.65 11.35 3.6 12.4" stroke-linecap="square" />
+                </svg>
+                <span>Light</span>
+                <svg class="theme-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                  <path d="M3.5 8.2 6.6 11.3 12.5 5" stroke-linecap="square" />
+                </svg>
+              </button>
+              <button class="theme-item" type="button" role="menuitemradio" data-theme-choice="dark" aria-checked="false">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true">
+                  <path d="M12.6 9.8A5.2 5.2 0 0 1 6.2 3.4a5.4 5.4 0 1 0 6.4 6.4Z" stroke-linejoin="round" />
+                </svg>
+                <span>Dark</span>
+                <svg class="theme-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                  <path d="M3.5 8.2 6.6 11.3 12.5 5" stroke-linecap="square" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <a class="btn btn-primary btn-sm nav-cta" href="#download">Download</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="wrap">
+      <section id="top" class="hero">
+        <div class="eyebrow" aria-label="Supported CLIs: claude, agy, pi, shell">
+          <span class="eyebrow-item">
+            <svg class="hm hm-claude" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <g fill="currentColor">
+                <rect x="8.9" y="2" width="2.2" height="16" rx="1.1" />
+                <rect x="8.9" y="2" width="2.2" height="16" rx="1.1" transform="rotate(45 10 10)" />
+                <rect x="8.9" y="2" width="2.2" height="16" rx="1.1" transform="rotate(90 10 10)" />
+                <rect x="8.9" y="2" width="2.2" height="16" rx="1.1" transform="rotate(135 10 10)" />
+              </g>
+            </svg>
+            claude
+          </span>
+          <span class="eyebrow-sep" aria-hidden="true">·</span>
+          <span class="eyebrow-item">
+            <svg class="hm hm-agy" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path
+                fill="currentColor"
+                fill-rule="evenodd"
+                d="M10 2.3c.72 0 1.32.42 1.62 1.08l5.55 12.4c.46 1.03-.3 2.22-1.44 2.22h-.56c-.64 0-1.22-.38-1.48-.97l-1.2-2.75a5.6 5.6 0 0 0-4.98 0l-1.2 2.75c-.26.59-.84.97-1.48.97h-.56c-1.14 0-1.9-1.19-1.44-2.22l5.55-12.4C8.68 2.72 9.28 2.3 10 2.3Zm0 4.6-1.78 4.2a7.5 7.5 0 0 1 3.56 0L10 6.9Z"
+              />
+            </svg>
+            agy
+          </span>
+          <span class="eyebrow-sep" aria-hidden="true">·</span>
+          <span class="eyebrow-item">
+            <svg class="hm hm-pi" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <g fill="currentColor">
+                <rect x="2.5" y="3.8" width="15" height="2.3" rx="1.15" />
+                <rect x="5.5" y="5" width="2.3" height="11.5" rx="1.15" />
+                <path d="M12.1 5h2.3v8.15c0 1.05.5 1.5 1.4 1.5h.45a1.15 1.15 0 0 1 0 2.3h-.7c-2.2 0-3.45-1.28-3.45-3.65V5Z" />
+              </g>
+            </svg>
+            pi
+          </span>
+          <span class="eyebrow-sep" aria-hidden="true">·</span>
+          <span class="eyebrow-item">
+            <svg class="hm hm-shell" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path d="M3.8 6l4.6 4-4.6 4" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
+              <rect x="10.2" y="13.4" width="6.3" height="2.1" rx="1.05" fill="currentColor" />
+            </svg>
+            shell
+          </span>
+        </div>
+
+        <h1>One window for every coding CLI you run.</h1>
+        <p class="hero-lead">
+          ELIV is a local-first desktop workbench for developers running multiple coding CLI sessions across
+          repositories. Keep your real terminals unmodified — with an attention-first rail, searchable transcripts,
+          side-by-side diffs, and plain-CLI delegation.
+        </p>
+
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="https://github.com/augustas-alminas/eliv/releases/latest">
+            Download for Windows (x64)
+          </a>
+          <a class="btn btn-secondary" href="https://github.com/augustas-alminas/eliv">View on GitHub</a>
+        </div>
+
+        <div class="hero-meta">
+          <span>Windows 10/11 x64 · Signed auto-updates</span>
+          <span>Local Rust daemon + SQLite</span>
+          <span>MIT open source</span>
+        </div>
+      </section>
+
+      <!-- Real ELIV desktop capture (Dark & Light swap automatically with theme) -->
+      <section class="stage" aria-label="ELIV desktop workbench">
+        <div class="stage-frame">
+          <img
+            class="stage-img stage-img-light"
+            src="assets/screenshots/workbench-light.png"
+            width="3200"
+            height="1840"
+            alt="ELIV desktop workbench in light mode showing the attention-first session rail, live Claude Code terminal, side diff panel, and Activity sidebar"
+          />
+          <img
+            class="stage-img stage-img-dark"
+            src="assets/screenshots/workbench-dark.png"
+            width="3200"
+            height="1840"
+            alt="ELIV desktop workbench in dark mode showing the attention-first session rail, live Claude Code terminal, side diff panel, and Activity sidebar"
+          />
+        </div>
+
+        <div class="stage-caption">
+          <span>Attention-first rail · Live ConPTY terminal · Side diff Panel · Activity sidebar</span>
+          <span>Veil design system · Light &amp; Dark</span>
+        </div>
+      </section>
+
+      <!-- Workflow Bento Grid -->
+      <section id="features" class="section">
+        <div class="sec-head">
+          <div>
+            <div class="sec-eyebrow">WORKFLOW</div>
+            <h2 class="sec-title">Built for parallel sessions across repos.</h2>
+          </div>
+          <p class="sec-sub">
+            Keep live agents, diffs, PR checks, and finished transcripts organized by what needs your input next.
+          </p>
+        </div>
+
+        <div class="bento">
+          <article class="card span-7">
+            <h3>One rail ordered by attention</h3>
+            <p>
+              Real CLI hooks pin approval prompts to <strong>Waiting</strong>, warn before idle prompt caches expire,
+              track active background subagents, and keep finished work tucked away in <strong>Settled</strong>
+              history. View sessions flat or grouped by project.
+            </p>
+            <div class="micro" aria-label="Example rail states">
+              <div class="micro-row">
+                <span class="micro-left"><span class="dot dot-warn"></span><span>Waiting · Migrate billing hooks</span></span>
+                <span class="ink-warn">Approval prompt</span>
+              </div>
+              <div class="micro-row">
+                <span class="micro-left"><span class="dot dot-warn"></span><span>Cache expiring · Query planner cleanup</span></span>
+                <span class="ink-warn">~6m left</span>
+              </div>
+              <div class="micro-row">
+                <span class="micro-left"><span class="dot dot-info"></span><span>Working · Refactor webhook retry</span></span>
+                <span class="ink-ok">pi · perf/planner</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="card span-5">
+            <h3>Native terminals and instant transcripts</h3>
+            <p>
+              Active sessions run inside a native PTY so TUIs, slash commands, and prompts behave unmodified. Stopped
+              or settled sessions open straight into a full-text searchable transcript with one-click
+              <strong>Resume</strong>.
+            </p>
+            <div class="micro" aria-label="Example transcript search">
+              <div class="ink-dim">Search transcripts: "cas_generation"</div>
+              <div style="margin-top: 6px"><span class="ink-acc">Auth token rotation</span> · 3 matches</div>
+              <div class="ink-dim">…atomic CAS check on fam.gen closes the 5ms race…</div>
+            </div>
+          </article>
+
+          <article class="card span-5">
+            <h3>Files, diffs, PRs, and actions beside the terminal</h3>
+            <p>
+              Inspect working or branch diffs across single repos and multi-repo worktrees, preview Markdown, Mermaid,
+              sandboxed HTML, and images with live reload, check GitHub PR status via <code>gh</code>, and run
+              per-project actions.
+            </p>
+            <div class="micro" aria-label="Example eliv open commands">
+              <div><span class="ink-dim">$</span> eliv open docs/notes.md</div>
+              <div><span class="ink-dim">$</span> eliv open src/auth/refresh.rs:18</div>
+            </div>
+          </article>
+
+          <article class="card span-7">
+            <h3>Plain-CLI delegation, zero MCP bloat</h3>
+            <p>
+              Let an active agent hand a subtask to another enabled profile with plain CLI commands. Delegated children
+              open as live, watchable terminals nested under their parent — with opt-in defaults
+              (<code>pi</code> on, <code>claude</code> opt-in, <code>agy</code> interactive-only).
+            </p>
+            <div class="micro" aria-label="Example delegation CLI commands">
+              <div><span class="ink-dim">$</span> eliv delegate --to pi --wait "Audit src/auth/refresh.rs"</div>
+              <div><span class="ink-dim">$</span> eliv runs send 01JV9K "Also check family revocation"</div>
+              <div class="ink-ok">✓ Child session 01JV9K replied · full transcript saved locally</div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- Design Principles -->
+      <section id="principles" class="section">
+        <div class="sec-head">
+          <div>
+            <div class="sec-eyebrow">PRINCIPLES</div>
+            <h2 class="sec-title">Local-first, zero config drift.</h2>
+          </div>
+          <p class="sec-sub">
+            ELIV coordinates the CLIs you already installed without hijacking their credentials or global settings.
+          </p>
+        </div>
+
+        <div class="principles">
+          <article class="prin">
+            <div class="prin-k">01 / FIRST-PARTY CLIS</div>
+            <h3>Official binaries only</h3>
+            <p>Spawns your installed <code>claude</code>, <code>agy</code>, and <code>pi</code> binaries directly. Never extracts, replays, or proxies consumer OAuth tokens.</p>
+          </article>
+          <article class="prin">
+            <div class="prin-k">02 / CLEAN HOST</div>
+            <h3>Zero global edits</h3>
+            <p>Never modifies <code>~/.claude</code>, <code>~/.gemini</code>, or <code>~/.pi</code>. Uses ephemeral per-launch hooks or explicit per-project opt-in.</p>
+          </article>
+          <article class="prin">
+            <div class="prin-k">03 / PLAIN CLI</div>
+            <h3>Zero MCP overhead</h3>
+            <p>Agent helpers (<code>eliv open</code>, <code>eliv delegate</code>, <code>eliv runs</code>) are plain CLI commands — no persistent MCP tool schemas eating context.</p>
+          </article>
+          <article class="prin">
+            <div class="prin-k">04 / LOCAL-FIRST</div>
+            <h3>Safe on large repos</h3>
+            <p>Local SQLite state, lock-free async git probes (<code>--no-optional-locks</code>), non-recursive file watching, and sandboxed HTML previews.</p>
+          </article>
+        </div>
+      </section>
+
+      <!-- Download & Quickstart -->
+      <section id="download" class="section dl-section">
+        <div class="dl-band">
+          <div>
+            <div class="sec-eyebrow">GET STARTED</div>
+            <h2 class="sec-title" style="margin-bottom: 10px">Install ELIV on Windows</h2>
+            <p class="sec-sub">
+              Per-user Windows x64 installer with no UAC prompt. Installs <code>eliv-desktop</code>, adds
+              <code>eliv.exe</code> to your user <code>PATH</code>, and checks Ed25519-signed updates automatically.
+              Fresh installs start at zero profiles with one-click CLI detection.
+            </p>
+            <div class="dl-actions">
+              <a class="btn btn-primary" href="https://github.com/augustas-alminas/eliv/releases/latest">
+                Download latest installer
+              </a>
+              <a class="btn btn-ghost" href="https://github.com/augustas-alminas/eliv#build-from-source">
+                Build from source
+              </a>
+            </div>
+            <p class="dl-note">
+              Releases are currently unsigned open-source binaries, so Windows SmartScreen may prompt on first run
+              (choose <em>More info → Run anyway</em>). Standalone CLI zip and <code>SHA256SUMS.txt</code> are
+              included in every release.
+            </p>
+          </div>
+
+          <div class="dl-code-wrap">
+            <div class="dl-code-head">
+              <span>CLI quickstart</span>
+              <button class="copy-btn" type="button" data-copy="cli-quickstart">Copy</button>
+            </div>
+            <pre
+              id="cli-quickstart"
+              class="dl-code"
+              data-copy-text="eliv doctor
+eliv serve
+eliv open src/auth/refresh.rs:18"
+            ><span class="ink-dim"># Check detected CLIs &amp; local paths</span>
+$ eliv doctor
+$ eliv serve
+$ eliv open src/auth/refresh.rs:18
+<span class="ink-dim"># UI: ELIV desktop or http://127.0.0.1:7420</span></pre>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-foot">
+      <div class="foot-inner">
+        <span>ELIV — Execution Layer &amp; Interactive View · MIT</span>
+        <div class="foot-links">
+          <a href="https://github.com/augustas-alminas/eliv">GitHub</a>
+          <a href="https://github.com/augustas-alminas/eliv/releases">Releases</a>
+          <a href="https://github.com/augustas-alminas/eliv/tree/main/docs">Docs</a>
+          <a href="https://github.com/augustas-alminas/eliv/blob/main/LICENSE">License</a>
+        </div>
+        <span>Independent open-source project · Not affiliated with Anthropic, Google, or Pi</span>
+      </div>
+    </footer>
+  </body>
+</html>
