@@ -1,7 +1,5 @@
 import type { HarnessKind, HookMode } from './types';
 
-export type ProfileSource = 'db' | 'config';
-
 export interface CacheWarningRule {
   readonly warn_after_mins: number;
   readonly expire_after_mins: number;
@@ -25,7 +23,6 @@ export interface ProfilePublic {
   readonly effort: string | null;
   readonly config_dir?: string;
   readonly cache_warning?: CacheWarningRule;
-  readonly source?: ProfileSource;
 }
 
 export interface ProfileDetails {
@@ -44,12 +41,10 @@ export interface ProfileDetails {
   readonly models: readonly string[];
   readonly effort: string | null;
   readonly cache_warning?: CacheWarningRule;
-  readonly effective_cache_warning?: CacheWarningRule;
   readonly config_dir?: string;
   readonly available: boolean;
   readonly is_batch_shim: boolean;
   readonly hook_mode: HookMode;
-  readonly source: ProfileSource;
 }
 
 export interface ProfilePreset {

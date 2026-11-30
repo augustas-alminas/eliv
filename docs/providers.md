@@ -51,7 +51,7 @@ A session started from a draft ([`architecture.md`](architecture.md) "Session Dr
 - `ELIV_PROJECT_ID=<project_id>`
 - `ELIV_PROFILE=<profile_name>`
 - `TERM=xterm-256color` and `COLORTERM=truecolor` (for PTY sessions)
-- Any key/value pairs configured under `[profiles.<name>.env]` (with `~` expanded).
+- Any key/value pairs configured in the profile's `env` settings (with `~` expanded).
 - `PATH` with the running daemon's own `eliv` binary directory prepended (on top of a profile `PATH` override if one is set, matched case-insensitively on Windows), so agents can run plain `eliv open` / `eliv delegate` / `eliv runs` and always reach the matching build.
 
 **Environment scrubbing:** `eliv-pty` removes session-scoped harness markers and daemon-only env vars listed in `SpawnSpec.env_remove` (`CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_EXECPATH`, `CLAUDE_CODE_MESSAGING_SOCKET`, `CLAUDE_CODE_MESSAGING_TOKEN`, `CLAUDE_CODE_CHILD_NOTES_DIR`, `CLAUDE_PID`, `CLAUDE_EFFORT`, `ANTIGRAVITY_*` session markers, `ELIV_DELEGATION_DEPTH`, `ELIV_LAUNCH_PROMPT`, `ELIV_SHUTDOWN_TOKEN`, and inherited `NO_COLOR`) before applying `SpawnSpec.env`, while preserving user config variables (`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_GIT_BASH_PATH`, `ANTIGRAVITY_APP_DATA_DIR`). Starting `eliv serve` inside an existing Claude Code or Antigravity session (or from a non-colorized parent environment) therefore cannot leak parent session markers or monochrome mode into children.

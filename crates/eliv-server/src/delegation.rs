@@ -256,8 +256,8 @@ impl DelegationCoordinator {
 
         if !profile.allows_delegation() {
             return Err(DelegationError::Forbidden(format!(
-                "Profile '{}' is not enabled for delegation. Enable 'Allow delegation' in Settings → Profiles (or set `allow_delegation = true` under [profiles.{}] in config.toml).",
-                req.profile, req.profile
+                "Profile '{}' is not enabled for delegation. Enable 'Allow delegation' in Settings → Profiles.",
+                req.profile
             )));
         }
 

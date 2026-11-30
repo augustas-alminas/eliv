@@ -11,7 +11,7 @@ Guide for contributors and coding agents working in `eliv` (**ELIV — Execution
    - Never pass a theme-name string to Pi's `ctx.ui.setTheme(string)` (that writes `~/.pi/agent/settings.json`); pass an in-memory `Theme` instance only.
    - Never auto-answer a harness trust or permission prompt (accepting workspace trust writes global harness config); surface it to the user via the `Waiting` strip instead.
 3. **Zero MCP bloat.** Agent helpers (`eliv open`, `eliv delegate`, `eliv runs`) are plain CLI commands documented in [`skills/eliv/SKILL.md`](skills/eliv/SKILL.md).
-4. **No machine-specific paths in git.** Profile overrides, `CLAUDE_CONFIG_DIR` paths, and registered projects belong only in local `config.toml`. Keep personal scratch notes under `.local/` (git-ignored).
+4. **No machine-specific paths in git.** Profile settings, custom `CLAUDE_CONFIG_DIR` paths, and registered projects belong only in local SQLite / `config.toml`, never in git. Keep personal scratch notes under `.local/` (git-ignored).
 5. **Large-repo safety.** Target repositories may contain tens of thousands of files:
    - Never run blocking `git` commands inline on HTTP/hook handlers; always dispatch deduplicated async probes with `--no-optional-locks`.
    - Never create recursive directory watchers; `FileWatcher` watches only non-recursive parent directories of actively previewed files with zero-syscall sibling filtering.
@@ -20,7 +20,7 @@ Guide for contributors and coding agents working in `eliv` (**ELIV — Execution
    - Keep `Content-Security-Policy: frame-src 'none'` on ELIV's own pages and keep the daemon restricted to its own origin and host (`same_origin_only`).
    - Always validate preview file paths after symlink canonicalization.
 7. **Never drive a harness by typing into its PTY.** Delegated children and sessions started from a draft get their first prompt via official launch arguments or the provider's own extension, and later messages via official hook/extension channels; ELIV never pushes updates into a parent session (see [`docs/delegation.md`](docs/delegation.md)). Free text is never an argument to a `.cmd`/`.bat` shim ([`docs/providers.md`](docs/providers.md) §1.1).
-8. **Delegation target policy (ToS-safe defaults).** `pi` (BYOK/API-key) allows delegation by default; `claude` requires explicit per-profile opt-in (`allow_delegation = true` in local `config.toml`, recommended with an `ANTHROPIC_API_KEY` profile); `agy` is disabled as a delegation target (`supports_delegation = false`, kept first-class as an interactive terminal and parent session); `shell` is never a delegation target.
+8. **Delegation target policy (ToS-safe defaults).** `pi` (BYOK/API-key) allows delegation by default; `claude` requires explicit per-profile opt-in (`allow_delegation = true` in Settings → Profiles, recommended with an `ANTHROPIC_API_KEY` profile); `agy` is disabled as a delegation target (`supports_delegation = false`, kept first-class as an interactive terminal and parent session); `shell` is never a delegation target.
 
 ## Workspace Layout
 

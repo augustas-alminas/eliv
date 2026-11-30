@@ -16,11 +16,10 @@
   const store = useWorkbench();
   const toaster = useToaster();
 
-  const locked = $derived(ctrl.isLocked);
   const configDirKey = $derived(CONFIG_DIR_ENV_KEY[ctrl.harness]);
   const dirConflicts = $derived(findConfigDirConflicts(store.profiles, ctrl.editingName, ctrl.harness, ctrl.configDir));
   const previewBadge = $derived(ctrl.badge === '' ? null : ctrl.badge);
-  const canSubmit = $derived(!locked && !ctrl.saving && ctrl.label.trim() !== '' && ctrl.binary.trim() !== '');
+  const canSubmit = $derived(!ctrl.saving && ctrl.label.trim() !== '' && ctrl.binary.trim() !== '');
   const showBatchWarning = $derived(ctrl.isPromptArgHarness && ctrl.binaryCheck?.is_batch_shim === true);
 </script>
 
@@ -39,13 +38,6 @@
     <Notice tone="fail" title="Profile error">{ctrl.error}</Notice>
   {/if}
 
-  {#if locked}
-    <Notice tone="info" title="Set in config.toml">
-      This profile is defined under <code>[profiles.{ctrl.name}]</code> in config.toml. Edit config.toml and restart
-      ELIV to change or remove it.
-    </Notice>
-  {/if}
-
   <section class="eliv-set-card">
     <header class="eliv-set-card-head">
       <div class="eliv-prof-head-lead">
@@ -62,9 +54,6 @@
           </p>
         </div>
       </div>
-      {#if locked}
-        <span class="eliv-proj-locked"><Icon name="lock" />Set in config.toml</span>
-      {/if}
     </header>
 
     <div class="eliv-set-card-body">
@@ -94,8 +83,7 @@
               <Input
                 bind:value={() => ctrl.label, (v) => ctrl.onLabelInput(v)}
                 label="Profile label"
-                placeholder="e.g. Claude Alt"
-                disabled={locked}
+                placeholder="e.g. Claude API"
               />
             </div>
           {/snippet}
@@ -104,7 +92,7 @@
         <Row
           title="Profile ID"
           desc={ctrl.mode === 'create'
-            ? 'Used by `eliv delegate --to <id>` and config.toml. Fixed after creation.'
+            ? 'Used by `eliv delegate --to <id>` and sessions. Fixed after creation.'
             : 'Used by CLI commands and sessions.'}
         >
           {#snippet control()}
@@ -113,7 +101,7 @@
                 <Input
                   bind:value={() => ctrl.name, (v) => ctrl.onIdInput(v)}
                   label="Profile ID"
-                  placeholder="claude-alt"
+                  placeholder="claude-api"
                   mono
                 />
               </div>
@@ -138,7 +126,6 @@
                   label="Icon badge"
                   placeholder="B"
                   mono
-                  disabled={locked}
                 />
               </div>
             </div>
@@ -168,7 +155,6 @@
                   label="CLI binary"
                   placeholder={ctrl.harness}
                   mono
-                  disabled={locked}
                 />
               </div>
             </div>
@@ -186,7 +172,7 @@
         {#if configDirKey !== undefined}
           <Row
             title="Config directory"
-            desc={`Optional ${configDirKey} path to isolate a second account's login and transcripts.`}
+            desc={`Optional ${configDirKey} path for a separate config, API-key setup, and transcript store.`}
           >
             {#snippet control()}
               <div class="eliv-prof-field">
@@ -195,15 +181,22 @@
                   label="Config directory"
                   placeholder={CONFIG_DIR_PLACEHOLDER[ctrl.harness] ?? 'Default'}
                   mono
-                  disabled={locked}
                 />
               </div>
             {/snippet}
             {#snippet body()}
+              {#if ctrl.harness === 'claude' || ctrl.harness === 'agy'}
+                <p class="eliv-prof-warn">
+                  {ctrl.harness === 'claude'
+                    ? 'Running multiple consumer Claude accounts on the same machine is not recommended. Use extra profiles for ANTHROPIC_API_KEY setups or model/flag presets.'
+                    : 'Running multiple consumer Antigravity accounts on the same machine is not recommended. Use extra profiles for model/flag presets or alternate binaries.'}
+                </p>
+              {/if}
               {#if dirConflicts.length > 0}
                 <p class="eliv-prof-warn">
                   Shares {ctrl.configDir.trim() === '' ? 'the default config directory' : ctrl.configDir.trim()} with
-                  {dirConflicts.join(', ')}. Set a distinct folder to isolate accounts.
+                  {dirConflicts.join(', ')} (fine for flag/model presets; set a distinct folder to keep config and
+                  transcripts separate).
                 </p>
               {/if}
             {/snippet}
@@ -220,7 +213,6 @@
             {#snippet control()}
               <Checkbox
                 checked={ctrl.allowDelegation}
-                disabled={locked}
                 onchange={(e) => (ctrl.allowDelegation = (e.currentTarget as HTMLInputElement).checked)}
               >
                 Enabled
@@ -245,26 +237,24 @@
     </div>
 
     {#if ctrl.advancedOpen}
-      <ProfileAdvancedFields {ctrl} {locked} />
+      <ProfileAdvancedFields {ctrl} />
     {/if}
 
-    {#if !locked}
-      <footer class="eliv-prof-foot">
-        <Button variant="ghost" size="sm" onclick={() => ctrl.backToList(store)}>Cancel</Button>
-        <Button
-          variant="primary"
-          size="sm"
-          disabled={!canSubmit}
-          busy={ctrl.saving}
-          onclick={() => void ctrl.save(store, toaster)}
-        >
-          {ctrl.mode === 'create' ? 'Create profile' : 'Save changes'}
-        </Button>
-      </footer>
-    {/if}
+    <footer class="eliv-prof-foot">
+      <Button variant="ghost" size="sm" onclick={() => ctrl.backToList(store)}>Cancel</Button>
+      <Button
+        variant="primary"
+        size="sm"
+        disabled={!canSubmit}
+        busy={ctrl.saving}
+        onclick={() => void ctrl.save(store, toaster)}
+      >
+        {ctrl.mode === 'create' ? 'Create profile' : 'Save changes'}
+      </Button>
+    </footer>
   </section>
 
-  {#if ctrl.mode === 'edit' && !locked}
+  {#if ctrl.mode === 'edit'}
     <section class="eliv-set-card">
       <header class="eliv-set-card-head">
         <div class="eliv-set-card-copy">

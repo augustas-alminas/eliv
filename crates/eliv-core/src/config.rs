@@ -1,9 +1,13 @@
 use crate::error::Result;
-use crate::types::{CacheWarningConfig, HarnessKind, ProfilePublic, ProjectAction};
+use crate::types::{CacheWarningConfig, HarnessKind};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+/// Daemon/bootstrap configuration stored in `config.toml`.
+///
+/// User-managed profiles, registered projects, UI/terminal preferences, and prompt-cache
+/// warning rules live exclusively in SQLite.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ElivConfig {
     #[serde(default = "default_version")]
@@ -18,13 +22,6 @@ pub struct ElivConfig {
     pub hooks: HooksConfig,
     #[serde(default)]
     pub delegation: DelegationConfig,
-    /// Per-harness prompt-cache expiry warning defaults (e.g. `[cache_warnings.claude]`).
-    #[serde(default)]
-    pub cache_warnings: BTreeMap<String, CacheWarningConfig>,
-    #[serde(default)]
-    pub projects: Vec<ProjectConfig>,
-    #[serde(default)]
-    pub profiles: BTreeMap<String, ProfileConfig>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -49,12 +46,6 @@ impl Default for ServerConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UiConfig {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub theme: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub register: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub wide_layout: Option<String>,
     #[serde(default = "default_editor_command")]
     pub editor_command: String,
 }
@@ -62,9 +53,6 @@ pub struct UiConfig {
 impl Default for UiConfig {
     fn default() -> Self {
         Self {
-            theme: None,
-            register: None,
-            wide_layout: None,
             editor_command: default_editor_command(),
         }
     }
@@ -74,24 +62,12 @@ impl Default for UiConfig {
 pub struct TerminalConfig {
     #[serde(default = "default_scrollback_bytes")]
     pub scrollback_bytes: usize,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub font_size: Option<u16>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub font_family: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub line_height: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub renderer: Option<String>,
 }
 
 impl Default for TerminalConfig {
     fn default() -> Self {
         Self {
             scrollback_bytes: default_scrollback_bytes(),
-            font_size: None,
-            font_family: None,
-            line_height: None,
-            renderer: None,
         }
     }
 }
@@ -142,23 +118,6 @@ impl Default for DelegationConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ProjectConfig {
-    pub id: Option<String>,
-    pub name: String,
-    pub path: String,
-    pub default_profile: Option<String>,
-    /// Optional extra base refs for Branch diff mode (e.g. `["origin/staging", "origin/main"]`).
-    #[serde(default)]
-    pub base_branches: Vec<String>,
-    /// `single` or `wrapper`, overriding the detected layout (`docs/workspaces.md`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub layout: Option<String>,
-    /// Optional custom runnable project actions (`config.toml` wins when non-empty).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub actions: Vec<ProjectAction>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProfileConfig {
     pub harness: HarnessKind,
     #[serde(default)]
@@ -181,7 +140,7 @@ pub struct ProfileConfig {
     pub models: Vec<String>,
     #[serde(default)]
     pub effort: Option<String>,
-    /// Optional per-profile prompt-cache warning override (takes precedence over `[cache_warnings.<harness>]`).
+    /// Optional per-profile prompt-cache warning override (takes precedence over harness defaults).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_warning: Option<CacheWarningConfig>,
 }
@@ -258,7 +217,7 @@ impl ProfileConfig {
 
     /// Whether this profile is enabled as a delegation target.
     /// Defaults to `true` for `pi` (BYOK/API-key) and `false` for `claude` unless opted in
-    /// via `allow_delegation = true` in `config.toml`.
+    /// via the profile's settings.
     pub fn allows_delegation(&self) -> bool {
         if !self.harness_supports_delegation() {
             return false;
@@ -312,26 +271,7 @@ impl Default for ElivConfig {
             terminal: TerminalConfig::default(),
             hooks: HooksConfig::default(),
             delegation: DelegationConfig::default(),
-            cache_warnings: BTreeMap::new(),
-            projects: Vec::new(),
-            profiles: BTreeMap::new(),
         }
-    }
-}
-
-impl ElivConfig {
-    /// Config populated with starter `claude`, `agy`, `pi`, and `shell` profiles (primarily for tests).
-    pub fn with_starter_profiles() -> Self {
-        let mut cfg = Self::default();
-        cfg.profiles
-            .insert("claude".to_string(), ProfileConfig::starter_for(HarnessKind::Claude));
-        cfg.profiles
-            .insert("agy".to_string(), ProfileConfig::starter_for(HarnessKind::Agy));
-        cfg.profiles
-            .insert("pi".to_string(), ProfileConfig::starter_for(HarnessKind::Pi));
-        cfg.profiles
-            .insert("shell".to_string(), ProfileConfig::starter_for(HarnessKind::Shell));
-        cfg
     }
 }
 
@@ -401,204 +341,6 @@ impl ElivConfig {
             Ok(cfg)
         }
     }
-
-    /// The `[[projects]]` entry for a project, matched by ID or normalized path.
-    fn project_entry(&self, project_id: &str, root_path: &str) -> Option<&ProjectConfig> {
-        let target_key = normalize_match_key(root_path);
-        self.projects.iter().find(|proj| {
-            let id_match = proj.id.as_deref() == Some(project_id)
-                || (proj.id.is_none() && slugify_id(&proj.name) == project_id);
-            let expanded = expand_tilde(&proj.path);
-            id_match || normalize_match_key(&normalize_path(Path::new(&expanded))) == target_key
-        })
-    }
-
-    /// Returns configured diff base branch refs for a project (matched by ID or normalized path).
-    pub fn base_branches_for_project(&self, project_id: &str, root_path: &str) -> Vec<String> {
-        self.project_entry(project_id, root_path)
-            .map(|proj| proj.base_branches.clone())
-            .unwrap_or_default()
-    }
-
-    /// The layout a project's `config.toml` entry sets, when it sets a valid one.
-    pub fn layout_for_project(
-        &self,
-        project_id: &str,
-        root_path: &str,
-    ) -> Option<crate::workspace::WorkspaceLayout> {
-        self.project_entry(project_id, root_path)
-            .and_then(|proj| proj.layout.as_deref())
-            .and_then(crate::workspace::WorkspaceLayout::parse)
-    }
-
-    /// Returns configured runnable actions for a project (matched by ID or normalized path), filling missing IDs.
-    pub fn actions_for_project(&self, project_id: &str, root_path: &str) -> Vec<ProjectAction> {
-        let Some(proj) = self.project_entry(project_id, root_path) else {
-            return Vec::new();
-        };
-        normalize_config_actions(&proj.actions)
-    }
-
-    /// What a project's `config.toml` entry sets, which the UI shows read-only; `None` when it has no entry.
-    pub fn project_config_keys(
-        &self,
-        project_id: &str,
-        root_path: &str,
-    ) -> Option<crate::types::ProjectConfigKeys> {
-        let proj = self.project_entry(project_id, root_path)?;
-        let actions = normalize_config_actions(&proj.actions);
-        Some(crate::types::ProjectConfigKeys {
-            name: Some(proj.name.clone()),
-            default_profile: proj.default_profile.clone(),
-            layout: proj
-                .layout
-                .as_deref()
-                .and_then(crate::workspace::WorkspaceLayout::parse)
-                .map(|layout| layout.as_str().to_string()),
-            base_branches: (!proj.base_branches.is_empty()).then(|| proj.base_branches.clone()),
-            actions: (!actions.is_empty()).then_some(actions),
-        })
-    }
-
-    /// Preference keys explicitly set in `config.toml` (locked read-only in the UI).
-    pub fn preference_config_keys(&self) -> crate::preferences::PreferenceConfigKeys {
-        use crate::preferences::{
-            normalize_cache_warning_rule, normalize_font_family, normalize_register,
-            normalize_renderer, normalize_theme, normalize_wide_layout,
-        };
-        let mut cache_warnings = Vec::new();
-        for harness in ["claude", "agy", "pi"] {
-            if self
-                .cache_warnings
-                .get(harness)
-                .copied()
-                .and_then(normalize_cache_warning_rule)
-                .is_some()
-            {
-                cache_warnings.push(harness.to_string());
-            }
-        }
-        crate::preferences::PreferenceConfigKeys {
-            theme: self.ui.theme.as_deref().and_then(normalize_theme).is_some(),
-            register: self
-                .ui
-                .register
-                .as_deref()
-                .and_then(normalize_register)
-                .is_some(),
-            wide_layout: self
-                .ui
-                .wide_layout
-                .as_deref()
-                .and_then(normalize_wide_layout)
-                .is_some(),
-            font_family: self
-                .terminal
-                .font_family
-                .as_deref()
-                .and_then(normalize_font_family)
-                .is_some(),
-            font_size: self.terminal.font_size.is_some(),
-            line_height: self.terminal.line_height.is_some_and(f32::is_finite),
-            renderer: self
-                .terminal
-                .renderer
-                .as_deref()
-                .and_then(normalize_renderer)
-                .is_some(),
-            cache_warnings,
-        }
-    }
-
-    pub fn public_profiles(&self) -> Vec<ProfilePublic> {
-        self.profiles
-            .iter()
-            .map(|(name, profile)| {
-                crate::profiles::profile_to_public(
-                    self,
-                    name,
-                    profile,
-                    crate::types::ProfileSource::Config,
-                )
-            })
-            .collect()
-    }
-
-    /// Resolves the prompt-cache warning policy from `config.toml`: profile override wins over `[cache_warnings.<harness>]`.
-    pub fn cache_warning_for(&self, profile: &ProfileConfig) -> Option<CacheWarningConfig> {
-        if let Some(override_cfg) = profile.cache_warning {
-            return Some(override_cfg);
-        }
-        let harness = profile.harness.as_str();
-        self.cache_warnings
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(harness))
-            .map(|(_, v)| *v)
-    }
-
-    /// Returns `(expanded_dir, profile_names)` for any `CLAUDE_CONFIG_DIR` shared by two or more Claude profiles.
-    pub fn claude_config_dir_collisions(&self) -> Vec<(String, Vec<String>)> {
-        let default_dir = dirs::home_dir()
-            .map(|h| h.join(".claude").to_string_lossy().into_owned())
-            .unwrap_or_else(|| "~/.claude".to_string());
-        let mut by_key: BTreeMap<String, (String, Vec<String>)> = BTreeMap::new();
-        for (name, profile) in &self.profiles {
-            if profile.harness != HarnessKind::Claude {
-                continue;
-            }
-            let resolved = profile
-                .env
-                .get("CLAUDE_CONFIG_DIR")
-                .map(|v| expand_tilde(v.trim()))
-                .filter(|v| !v.is_empty())
-                .unwrap_or_else(|| default_dir.clone());
-            let key = normalize_match_key(&resolved);
-            let entry = by_key
-                .entry(key)
-                .or_insert_with(|| (resolved, Vec::new()));
-            entry.1.push(name.clone());
-        }
-        by_key
-            .into_values()
-            .filter(|(_, names)| names.len() > 1)
-            .collect()
-    }
-}
-
-fn normalize_config_actions(raw: &[ProjectAction]) -> Vec<ProjectAction> {
-    let mut used = std::collections::HashSet::new();
-    let mut out = Vec::new();
-    for action in raw {
-        let label = action.label.trim().to_string();
-        let command = action.command.trim().to_string();
-        if label.is_empty() || command.is_empty() {
-            continue;
-        }
-        let base_id = if action.id.trim().is_empty() {
-            slugify_id(&label)
-        } else {
-            action.id.trim().to_string()
-        };
-        let mut id = base_id.clone();
-        let mut suffix = 2u32;
-        while !used.insert(id.clone()) {
-            id = format!("{base_id}-{suffix}");
-            suffix += 1;
-        }
-        out.push(ProjectAction {
-            id,
-            label,
-            command,
-            cwd: action
-                .cwd
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string),
-            mode: action.mode,
-        });
-    }
-    out
 }
 
 pub(crate) fn profile_config_dir_raw(profile: &ProfileConfig) -> Option<&str> {
@@ -689,7 +431,7 @@ mod tests {
     }
 
     #[test]
-    fn default_config_round_trips_toml() {
+    fn default_config_round_trips_toml_and_ignores_retired_sections() {
         let cfg = ElivConfig::default();
         let text = toml::to_string_pretty(&cfg).expect("serialize");
         let parsed: ElivConfig = toml::from_str(&text).expect("deserialize");
@@ -699,15 +441,37 @@ mod tests {
         assert_eq!(parsed.delegation.reply_cap_bytes, 32 * 1024);
         assert_eq!(parsed.delegation.startup_prompt_timeout_secs, 20);
         assert_eq!(parsed.delegation.idle_child_stop_secs, 600);
-        assert!(parsed.profiles.is_empty());
 
-        let starter = ElivConfig::with_starter_profiles();
-        assert!(starter.profiles.contains_key("claude"));
-        assert!(starter.profiles.contains_key("agy"));
-        assert!(starter.profiles.contains_key("pi"));
-        assert!(starter.profiles["pi"].allows_delegation());
-        assert!(!starter.profiles["claude"].allows_delegation());
-        assert!(!starter.profiles["agy"].allows_delegation());
+        // Legacy UI/profile/project keys left in an older config.toml are ignored cleanly.
+        let legacy = r#"
+version = 1
+
+[server]
+port = 7421
+
+[ui]
+theme = "light"
+editor_command = "code -g {path}:{line}"
+
+[terminal]
+renderer = "dom"
+scrollback_bytes = 131072
+
+[cache_warnings.claude]
+warn_after_mins = 50
+expire_after_mins = 60
+
+[[projects]]
+name = "Old"
+path = "/tmp/old"
+
+[profiles.claude]
+harness = "claude"
+binary = "claude"
+"#;
+        let parsed_legacy: ElivConfig = toml::from_str(legacy).expect("parse legacy toml");
+        assert_eq!(parsed_legacy.server.port, 7421);
+        assert_eq!(parsed_legacy.terminal.scrollback_bytes, 131_072);
     }
 
     #[test]
@@ -733,111 +497,5 @@ mod tests {
     fn slugify_handles_punctuation() {
         assert_eq!(slugify_id("My Project!"), "my-project");
         assert_eq!(slugify_id("my_repo 2"), "my-repo-2");
-    }
-
-    #[test]
-    fn detects_claude_config_dir_collisions_and_exposes_config_dir() {
-        let mut cfg = ElivConfig::with_starter_profiles();
-        let mut alt = cfg.profiles["claude"].clone();
-        alt.label = Some("Claude Alt".to_string());
-        // Without CLAUDE_CONFIG_DIR, both claude and claude-alt collide on default ~/.claude.
-        cfg.profiles.insert("claude-alt".to_string(), alt.clone());
-        let collisions = cfg.claude_config_dir_collisions();
-        assert_eq!(collisions.len(), 1);
-        assert_eq!(collisions[0].1, vec!["claude", "claude-alt"]);
-
-        // Setting an isolated dir clears the collision and surfaces config_dir on ProfilePublic.
-        alt.env
-            .insert("CLAUDE_CONFIG_DIR".to_string(), "~/.claude-alt".to_string());
-        cfg.profiles.insert("claude-alt".to_string(), alt);
-        assert!(cfg.claude_config_dir_collisions().is_empty());
-
-        let public = cfg.public_profiles();
-        let pub_default = public.iter().find(|p| p.name == "claude").unwrap();
-        let pub_alt = public.iter().find(|p| p.name == "claude-alt").unwrap();
-        assert_eq!(pub_default.config_dir, None);
-        assert_eq!(pub_alt.config_dir.as_deref(), Some("~/.claude-alt"));
-    }
-
-    #[test]
-    fn resolves_cache_warnings_with_profile_override_over_harness_default() {
-        let raw = r#"
-version = 1
-
-[cache_warnings.claude]
-warn_after_mins = 50
-expire_after_mins = 60
-notify = true
-
-[profiles.claude]
-harness = "claude"
-binary = "claude"
-
-[profiles.claude-fast]
-harness = "claude"
-binary = "claude"
-cache_warning = { warn_after_mins = 4, expire_after_mins = 5, notify = false }
-
-[profiles.pi]
-harness = "pi"
-binary = "pi"
-"#;
-        let cfg: ElivConfig = toml::from_str(raw).expect("parse toml");
-        let public = cfg.public_profiles();
-        let def = public.iter().find(|p| p.name == "claude").unwrap();
-        let fast = public.iter().find(|p| p.name == "claude-fast").unwrap();
-        let pi = public.iter().find(|p| p.name == "pi").unwrap();
-
-        assert_eq!(
-            def.cache_warning,
-            Some(CacheWarningConfig {
-                warn_after_mins: 50,
-                expire_after_mins: 60,
-                notify: true,
-            })
-        );
-        assert_eq!(
-            fast.cache_warning,
-            Some(CacheWarningConfig {
-                warn_after_mins: 4,
-                expire_after_mins: 5,
-                notify: false,
-            })
-        );
-        assert_eq!(pi.cache_warning, None);
-    }
-
-    #[test]
-    fn parses_project_actions_from_config_and_dedupes_ids() {
-        let raw = r#"
-version = 1
-
-[[projects]]
-id = "demo"
-name = "Demo"
-path = "/tmp/demo"
-
-[[projects.actions]]
-label = "Run tests"
-command = "cargo test"
-cwd = "crates"
-
-[[projects.actions]]
-label = "Run tests"
-command = "echo second"
-mode = "background"
-"#;
-        let cfg: ElivConfig = toml::from_str(raw).expect("parse toml");
-        let actions = cfg.actions_for_project("demo", "/tmp/demo");
-        assert_eq!(actions.len(), 2);
-        assert_eq!(actions[0].id, "run-tests");
-        assert_eq!(actions[0].cwd.as_deref(), Some("crates"));
-        assert_eq!(actions[0].mode, crate::types::ProjectActionMode::Terminal);
-        assert_eq!(actions[1].id, "run-tests-2");
-        assert_eq!(actions[1].mode, crate::types::ProjectActionMode::Background);
-        let keys = cfg
-            .project_config_keys("demo", "/tmp/demo")
-            .expect("config keys");
-        assert_eq!(keys.actions.as_ref().map(Vec::len), Some(2));
     }
 }

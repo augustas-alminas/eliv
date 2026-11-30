@@ -33,30 +33,19 @@ export interface ProjectRecord {
   readonly archived: boolean;
   readonly created_at: number;
   readonly updated_at: number;
-  /** The layout chosen in the UI; `null` means detected. `config.toml` wins (see ProjectSettingsView). */
+  /** The layout chosen in Settings; `null` means detected (see ProjectSettingsView). */
   readonly layout: WorkspaceLayout | null;
   readonly base_branches: readonly string[];
   readonly actions: readonly ProjectAction[];
-}
-
-/** What a project's `config.toml` entry sets; these win and show read-only. */
-export interface ProjectConfigKeys {
-  readonly name: string | null;
-  readonly default_profile: string | null;
-  readonly layout: WorkspaceLayout | null;
-  readonly base_branches: readonly string[] | null;
-  readonly actions: readonly ProjectAction[] | null;
 }
 
 export interface ProjectSettingsView {
   readonly project: ProjectRecord;
-  /** In effect: `config.toml`, else the stored choice, else detected. */
+  /** In effect: the stored choice, else detected. */
   readonly layout: WorkspaceLayout;
   readonly layout_detected: WorkspaceLayout;
   readonly base_branches: readonly string[];
   readonly actions: readonly ProjectAction[];
-  /** `null` when the project is not listed in `config.toml`. */
-  readonly config: ProjectConfigKeys | null;
 }
 
 export interface DelegationSummary {
@@ -320,7 +309,6 @@ export type {
   EffortChoice,
   ModelCatalog,
   ModelChoice,
-  PreferenceConfigKeys,
   PreferencesPatch,
   PreferencesServerEvent,
   PreferencesView,
@@ -340,7 +328,6 @@ export type {
   ProfileDetails,
   ProfilePreset,
   ProfilePublic,
-  ProfileSource,
 } from './profile-types';
 export type {
   CompactionBlock,

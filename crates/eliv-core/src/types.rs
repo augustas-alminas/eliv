@@ -204,13 +204,13 @@ pub struct ProjectRecord {
     pub archived: bool,
     pub created_at: i64,
     pub updated_at: i64,
-    /// `single` or `wrapper` as chosen in the UI; `None` means detected (`docs/workspaces.md`). `config.toml` wins.
+    /// `single` or `wrapper` as chosen in Settings; `None` means detected (`docs/workspaces.md`).
     #[serde(default)]
     pub layout: Option<String>,
-    /// Extra base refs for Branch diffs as chosen in the UI. A non-empty `config.toml` list wins.
+    /// Extra base refs for Branch diffs.
     #[serde(default)]
     pub base_branches: Vec<String>,
-    /// Runnable project actions (effective list when served from the API; `config.toml` wins when non-empty).
+    /// Runnable project actions.
     #[serde(default)]
     pub actions: Vec<ProjectAction>,
 }
@@ -236,29 +236,17 @@ where
     Option::<T>::deserialize(deserializer).map(Some)
 }
 
-/// What `config.toml` sets for a project; these win over the UI and show read-only there.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub struct ProjectConfigKeys {
-    pub name: Option<String>,
-    pub default_profile: Option<String>,
-    pub layout: Option<String>,
-    pub base_branches: Option<Vec<String>>,
-    pub actions: Option<Vec<ProjectAction>>,
-}
-
 /// A project's settings as the Projects screen shows them.
 #[derive(Debug, Clone, Serialize)]
 pub struct ProjectSettingsView {
     pub project: ProjectRecord,
-    /// The layout in effect: `config.toml`, else the stored choice, else detected.
+    /// The layout in effect: the stored choice, else detected.
     pub layout: String,
     pub layout_detected: String,
     /// The base refs in effect for Branch diffs.
     pub base_branches: Vec<String>,
-    /// The runnable actions in effect (`config.toml` when non-empty, else SQLite).
+    /// The runnable actions for this project.
     pub actions: Vec<ProjectAction>,
-    /// `None` when the project is not listed in `config.toml`.
-    pub config: Option<ProjectConfigKeys>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -588,14 +576,6 @@ pub struct CacheWarningConfig {
     pub notify: bool,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ProfileSource {
-    #[default]
-    Db,
-    Config,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProfilePublic {
     pub name: String,
@@ -617,15 +597,12 @@ pub struct ProfilePublic {
     #[serde(default)]
     pub models: Vec<String>,
     pub effort: Option<String>,
-    /// Configured isolation directory (e.g. `CLAUDE_CONFIG_DIR = "~/.claude-alt"`), when explicitly set.
+    /// Configured isolation directory (e.g. `CLAUDE_CONFIG_DIR`), when explicitly set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config_dir: Option<String>,
-    /// Resolved prompt-cache expiry warning policy (profile override or harness default).
+    /// Optional per-profile prompt-cache expiry warning override.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_warning: Option<CacheWarningConfig>,
-    /// Where this profile is managed (`db` = editable in Settings → Profiles; `config` = locked in `config.toml`).
-    #[serde(default)]
-    pub source: ProfileSource,
 }
 
 /// Full editable view returned by `GET /api/profiles/:name` (includes `env`, args, and raw overrides).
@@ -653,13 +630,10 @@ pub struct ProfileDetails {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_warning: Option<CacheWarningConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub effective_cache_warning: Option<CacheWarningConfig>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config_dir: Option<String>,
     pub available: bool,
     pub is_batch_shim: bool,
     pub hook_mode: HookMode,
-    pub source: ProfileSource,
 }
 
 /// A `PATH`-probed starter profile preset offered when adding profiles.

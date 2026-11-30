@@ -39,10 +39,10 @@ fn find_shell_profile(state: &AppState) -> ProfileConfig {
     if let Some(prof) = state.profile_config("shell") {
         return prof;
     }
-    if let Some((prof, _)) = state
-        .merged_profiles()
+    if let Some(prof) = state
+        .profiles_map()
         .into_values()
-        .find(|(p, _)| p.harness == HarnessKind::Shell)
+        .find(|p| p.harness == HarnessKind::Shell)
     {
         return prof;
     }
@@ -324,8 +324,8 @@ pub(crate) async fn run_project_action(
         .get_project(&project_id)
         .map_err(|e| ApiError::internal(e.to_string()))?
         .ok_or_else(|| ApiError::not_found(format!("Project {project_id} not found")))?;
-    let actions = state.actions_for(&project);
-    let action = actions
+    let action = project
+        .actions
         .into_iter()
         .find(|a| a.id == action_id)
         .ok_or_else(|| ApiError::not_found(format!("Action {action_id} not found")))?;

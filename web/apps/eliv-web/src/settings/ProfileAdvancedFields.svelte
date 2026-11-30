@@ -2,7 +2,7 @@
   import { Checkbox, Input, Row, Rows, Select } from 'veil-ui';
   import { EFFORT_SELECT_OPTIONS, type ProfilesControl } from './profiles-control.svelte';
 
-  let { ctrl, locked }: { ctrl: ProfilesControl; locked: boolean } = $props();
+  let { ctrl }: { ctrl: ProfilesControl } = $props();
 
   const hasModelControls = $derived(ctrl.harness !== 'shell');
   const hasEffort = $derived(ctrl.harness === 'claude' || ctrl.harness === 'agy');
@@ -19,26 +19,14 @@
       <Row title="Default model" desc="Optional model ID passed when no model is picked in New session.">
         {#snippet control()}
           <div class="eliv-prof-field">
-            <Input
-              bind:value={ctrl.model}
-              label="Default model"
-              placeholder="Harness default"
-              mono
-              disabled={locked}
-            />
+            <Input bind:value={ctrl.model} label="Default model" placeholder="Harness default" mono />
           </div>
         {/snippet}
       </Row>
       <Row title="Extra model presets" desc="Comma-separated model IDs added to the New session picker.">
         {#snippet control()}
           <div class="eliv-prof-field">
-            <Input
-              bind:value={ctrl.modelsText}
-              label="Extra model presets"
-              placeholder="opus, sonnet, haiku"
-              mono
-              disabled={locked}
-            />
+            <Input bind:value={ctrl.modelsText} label="Extra model presets" placeholder="opus, sonnet, haiku" mono />
           </div>
         {/snippet}
       </Row>
@@ -52,7 +40,6 @@
             value={ctrl.effort}
             options={EFFORT_SELECT_OPTIONS}
             fit
-            disabled={locked}
             onchange={(v) => (ctrl.effort = v)}
           />
         {/snippet}
@@ -67,7 +54,6 @@
             label="Interactive arguments"
             placeholder="e.g. --verbose"
             mono
-            disabled={locked}
           />
         </div>
       {/snippet}
@@ -82,7 +68,6 @@
               label="Delegation arguments"
               placeholder="--permission-mode acceptEdits"
               mono
-              disabled={locked}
             />
           </div>
         {/snippet}
@@ -91,14 +76,13 @@
 
     <Row
       title="Extra environment"
-      desc="One KEY=VALUE per line. Prefer OS env or config.toml for API keys and secrets."
+      desc="One KEY=VALUE per line. Prefer OS environment variables for API keys and secrets."
     >
       {#snippet body()}
         <textarea
           class="eliv-prof-textarea"
           rows={3}
           spellcheck="false"
-          disabled={locked}
           aria-label="Extra environment variables"
           placeholder="KEY=value"
           bind:value={ctrl.envText}
@@ -120,7 +104,6 @@
                 type="number"
                 min="0"
                 max="1440"
-                disabled={locked}
                 value={ctrl.cacheWarnMins}
                 aria-label="Warn after minutes"
                 onchange={(e) => {
@@ -138,7 +121,7 @@
                 type="number"
                 min="1"
                 max="1440"
-                disabled={locked || ctrl.cacheWarnMins <= 0}
+                disabled={ctrl.cacheWarnMins <= 0}
                 value={ctrl.cacheExpireMins}
                 aria-label="Cache expires after minutes"
                 onchange={(e) => (ctrl.cacheExpireMins = clampMins(e.currentTarget.value))}
@@ -147,7 +130,7 @@
             </label>
             <Checkbox
               checked={ctrl.cacheNotify}
-              disabled={locked || ctrl.cacheWarnMins <= 0}
+              disabled={ctrl.cacheWarnMins <= 0}
               onchange={(e) => (ctrl.cacheNotify = (e.currentTarget as HTMLInputElement).checked)}
             >
               Notify

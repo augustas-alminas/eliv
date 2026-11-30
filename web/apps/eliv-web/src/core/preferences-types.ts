@@ -13,17 +13,6 @@ export interface TerminalPreferences {
   readonly renderer: TerminalRendererPreference;
 }
 
-export interface PreferenceConfigKeys {
-  readonly theme: boolean;
-  readonly register: boolean;
-  readonly wide_layout: boolean;
-  readonly font_family: boolean;
-  readonly font_size: boolean;
-  readonly line_height: boolean;
-  readonly renderer: boolean;
-  readonly cache_warnings: readonly string[];
-}
-
 export interface PreferencesView {
   readonly theme: ThemePreference;
   readonly register: RegisterPreference;
@@ -32,7 +21,6 @@ export interface PreferencesView {
   readonly cache_warnings: Readonly<Record<string, CacheWarningRule>>;
   readonly recent_models: Readonly<Record<string, readonly string[]>>;
   readonly last_draft_project_id?: string | null;
-  readonly config: PreferenceConfigKeys;
 }
 
 export interface PreferencesPatch {
@@ -117,17 +105,6 @@ export type PreferencesServerEvent =
       readonly state: SessionUiServerState;
     };
 
-export const EMPTY_PREFERENCE_LOCKS: PreferenceConfigKeys = {
-  theme: false,
-  register: false,
-  wide_layout: false,
-  font_family: false,
-  font_size: false,
-  line_height: false,
-  renderer: false,
-  cache_warnings: [],
-};
-
 export const DEFAULT_PREFERENCES_VIEW: PreferencesView = {
   theme: 'dark',
   register: 'current',
@@ -141,7 +118,6 @@ export const DEFAULT_PREFERENCES_VIEW: PreferencesView = {
   cache_warnings: {},
   recent_models: {},
   last_draft_project_id: null,
-  config: EMPTY_PREFERENCE_LOCKS,
 };
 
 export const DEFAULT_WORKBENCH_STATE: WorkbenchState = {

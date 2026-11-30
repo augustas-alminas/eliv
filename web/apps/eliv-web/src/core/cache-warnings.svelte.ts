@@ -15,7 +15,7 @@ export interface ExpiringSession {
   readonly notify: boolean;
 }
 
-/** Resolves the active cache warning rule for a profile: `config.toml` wins over UI settings. */
+/** Resolves the active cache warning rule for a profile: per-profile override wins over harness defaults. */
 export function resolveCacheWarningRule(
   profile: ProfilePublic | undefined,
   uiRules: HarnessCacheRules,

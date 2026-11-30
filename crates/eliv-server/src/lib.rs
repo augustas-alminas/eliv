@@ -44,7 +44,6 @@ pub fn create_state(
     std::fs::create_dir_all(&data_dir)?;
     let db = Db::open(&ElivConfig::db_path(&data_dir))?;
     db.reconcile_on_startup()?;
-    db.sync_config_projects(&config)?;
 
     let eliv_exe = std::env::current_exe().ok();
     if let Some(ref exe) = eliv_exe {

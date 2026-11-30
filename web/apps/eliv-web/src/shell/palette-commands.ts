@@ -93,7 +93,7 @@ function settingsNavCommands(store: WorkbenchStore): readonly PaletteCommand[] {
       label: 'Manage profiles',
       group,
       icon: 'sliders',
-      words: ['claude', 'agy', 'pi', 'shell', 'cli', 'accounts', 'harnesses'],
+      words: ['claude', 'agy', 'pi', 'shell', 'cli', 'presets', 'harnesses'],
       act: () => {
         store.openSettings('profiles');
       },

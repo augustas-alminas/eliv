@@ -27,9 +27,9 @@ export const CONFIG_DIR_ENV_KEY: Readonly<Partial<Record<HarnessKind, string>>> 
 };
 
 export const CONFIG_DIR_PLACEHOLDER: Readonly<Partial<Record<HarnessKind, string>>> = {
-  claude: '~/.claude-alt',
-  agy: '~/.gemini/antigravity-alt',
-  pi: '~/.pi-alt',
+  claude: '~/.claude-api',
+  agy: '~/.gemini/antigravity-custom',
+  pi: '~/.pi-custom',
 };
 
 export interface HarnessStarter {
@@ -160,7 +160,6 @@ export function toPublicFromDetails(d: ProfileDetails): ProfilePublic {
     models: d.models,
     effort: d.effort,
     ...(d.config_dir === undefined ? {} : { config_dir: d.config_dir }),
-    ...(d.effective_cache_warning === undefined ? {} : { cache_warning: d.effective_cache_warning }),
-    source: d.source,
+    ...(d.cache_warning === undefined ? {} : { cache_warning: d.cache_warning }),
   };
 }

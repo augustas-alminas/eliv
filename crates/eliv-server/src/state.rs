@@ -5,9 +5,8 @@ use eliv_core::db::{Db, SessionCompaction};
 use eliv_core::preferences::{PreferencesView, SessionAttention, WorkbenchState, resolve_preferences};
 use eliv_core::transcript::TranscriptDocument;
 use eliv_core::types::{
-    CompanionTerminalView, DelegationSummary, ProfilePublic, ProfileSource, ProjectAction,
-    ProjectRecord, ProjectSettingsView, ServerEvent, SessionRecord, SessionView, SessionWork,
-    now_ms,
+    CompanionTerminalView, DelegationSummary, ProfilePublic, ProjectRecord, ProjectSettingsView,
+    ServerEvent, SessionRecord, SessionView, SessionWork, now_ms,
 };
 use eliv_core::workspace::{self, WorkspaceLayout};
 use eliv_pty::PtyManager;
@@ -59,7 +58,7 @@ impl TranscriptCache {
     }
 }
 
-/// A project's layout as detected, and the one in effect (`config.toml`, else the UI's choice, else detected).
+/// A project's layout as detected, and the one in effect (the stored choice, else detected).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ProjectLayout {
     pub detected: WorkspaceLayout,
@@ -223,35 +222,27 @@ impl AppState {
         }
     }
 
-    /// Returns every active profile merged from SQLite and `config.toml` (`config.toml` wins on ID collision).
-    pub fn merged_profiles(&self) -> BTreeMap<String, (ProfileConfig, ProfileSource)> {
+    /// Returns every active profile stored in SQLite, keyed by profile name.
+    pub fn profiles_map(&self) -> BTreeMap<String, ProfileConfig> {
         let db_profiles = self.db.list_profiles().unwrap_or_default();
-        eliv_core::profiles::merge_profiles(&self.config, &db_profiles)
+        eliv_core::profiles::profiles_map(&db_profiles)
     }
 
-    /// Looks up one profile (`config.toml` wins over SQLite).
-    pub fn profile_entry(&self, name: &str) -> Option<(ProfileConfig, ProfileSource)> {
-        if let Some(cfg) = self.config.profiles.get(name) {
-            return Some((cfg.clone(), ProfileSource::Config));
-        }
+    pub fn profile_config(&self, name: &str) -> Option<ProfileConfig> {
         self.db
             .get_profile(name)
             .ok()
             .flatten()
-            .map(|rec| (rec.config, ProfileSource::Db))
-    }
-
-    pub fn profile_config(&self, name: &str) -> Option<ProfileConfig> {
-        self.profile_entry(name).map(|(p, _)| p)
+            .map(|rec| rec.config)
     }
 
     pub fn has_profile(&self, name: &str) -> bool {
-        self.profile_entry(name).is_some()
+        self.profile_config(name).is_some()
     }
 
     pub fn public_profiles(&self) -> Vec<ProfilePublic> {
-        let merged = self.merged_profiles();
-        eliv_core::profiles::public_profiles_from(&self.config, &merged)
+        let profiles = self.profiles_map();
+        eliv_core::profiles::public_profiles_from(&profiles)
     }
 
     /// Settles every project's layout before the server answers, so no client sees a layout change mid-session.
@@ -262,16 +253,16 @@ impl AppState {
     }
 
     /// Detects a project's layout with a bounded stat-only walk off the async runtime (always, so the Projects screen
-    /// can say what detection found), then applies `config.toml`, else the layout chosen in the UI.
+    /// can say what detection found), then applies any stored layout choice.
     pub async fn refresh_project_layout(&self, project: &ProjectRecord) {
         let root = project.root_path.clone();
         let detected = tokio::task::spawn_blocking(move || workspace::detect_layout(Path::new(&root)))
             .await
             .unwrap_or_default();
-        let effective = self
-            .config
-            .layout_for_project(&project.id, &project.root_path)
-            .or_else(|| project.layout.as_deref().and_then(WorkspaceLayout::parse))
+        let effective = project
+            .layout
+            .as_deref()
+            .and_then(WorkspaceLayout::parse)
             .unwrap_or(detected);
         self.project_layouts
             .lock()
@@ -290,34 +281,6 @@ impl AppState {
 
     pub fn layout_of(&self, project_id: &str) -> WorkspaceLayout {
         self.project_layout(project_id).effective
-    }
-
-    /// Extra base refs for Branch diffs: a non-empty `config.toml` list wins over the UI's.
-    pub fn base_branches_for(&self, project: &ProjectRecord) -> Vec<String> {
-        let configured = self.config.base_branches_for_project(&project.id, &project.root_path);
-        if configured.is_empty() {
-            project.base_branches.clone()
-        } else {
-            configured
-        }
-    }
-
-    /// Effective runnable project actions: a non-empty `config.toml` list wins over SQLite.
-    pub fn actions_for(&self, project: &ProjectRecord) -> Vec<ProjectAction> {
-        let configured = self
-            .config
-            .actions_for_project(&project.id, &project.root_path);
-        if configured.is_empty() {
-            project.actions.clone()
-        } else {
-            configured
-        }
-    }
-
-    /// Returns a `ProjectRecord` populated with its effective actions (`config.toml` wins when non-empty).
-    pub fn with_effective_project(&self, mut project: ProjectRecord) -> ProjectRecord {
-        project.actions = self.actions_for(&project);
-        project
     }
 
     /// Kills and removes every companion side terminal attached to `session_id`.
@@ -342,13 +305,11 @@ impl AppState {
     /// A project's settings as the Projects screen shows them.
     pub fn project_settings(&self, project: ProjectRecord) -> ProjectSettingsView {
         let layout = self.project_layout(&project.id);
-        let actions = self.actions_for(&project);
         ProjectSettingsView {
             layout: layout.effective.as_str().to_string(),
             layout_detected: layout.detected.as_str().to_string(),
-            base_branches: self.base_branches_for(&project),
-            actions,
-            config: self.config.project_config_keys(&project.id, &project.root_path),
+            base_branches: project.base_branches.clone(),
+            actions: project.actions.clone(),
             project,
         }
     }
@@ -546,7 +507,7 @@ impl AppState {
 
     pub fn preferences_view(&self) -> PreferencesView {
         let stored = self.db.get_stored_preferences().unwrap_or_default();
-        resolve_preferences(&self.config, &stored)
+        resolve_preferences(&stored)
     }
 
     pub fn workbench_state(&self) -> WorkbenchState {

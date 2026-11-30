@@ -1,13 +1,15 @@
 # Configuration, CLI & Usage Guide
 
-## 1. Machine-Local Configuration (`config.toml`)
+## 1. Machine-Local Configuration (`config.toml` & SQLite)
 
-All machine-specific paths, profile credentials directories, binary overrides, and registered projects stay outside the repository.
+ELIV keeps all machine-specific settings outside your repositories:
+- **SQLite (`eliv.db` in the data dir)** is the sole source of truth for **Profiles**, **Projects** (layout, base branches, actions), **UI & Terminal preferences**, **Prompt-cache warning rules**, sessions, and drafts — managed live in **Settings** (or via `eliv projects`).
+- **`config.toml`** holds daemon/bootstrap settings only (`[server]`, `[ui]` editor command, `[terminal]` scrollback cap, `[hooks]`, and `[delegation]` limits).
 
 ### Default Paths
 | Purpose | Env Override | Windows Default | macOS / Linux Default |
 | --- | --- | --- | --- |
-| Config file | `ELIV_CONFIG` | `%APPDATA%\eliv\config.toml` | `~/.config/eliv/config.toml` |
+| Daemon config | `ELIV_CONFIG` | `%APPDATA%\eliv\config.toml` | `~/.config/eliv/config.toml` |
 | Data dir (SQLite, transcript search index `search.db`, ephemeral hooks, desktop daemon log) | `ELIV_DATA_DIR` | `%LOCALAPPDATA%\eliv\` | `~/.local/share/eliv/` |
 
 `~` in any config path or profile `env` value is expanded on load. Running `eliv serve` or `eliv doctor` creates a starter `config.toml` if one does not exist yet.
@@ -22,16 +24,10 @@ host = "127.0.0.1"
 port = 7420
 
 [ui]
-theme = "dark"                            # "dark" | "light" | "auto"
-register = "default"                      # "default" (IBM Plex) | "studio" | "grid" | "terminal"
 editor_command = "code -g {path}:{line}"  # Shell-free argv template for "Open in editor"
 
 [terminal]
 scrollback_bytes = 262144                 # 256 KiB per live PTY ring buffer
-font_size = 14
-font_family = "Cascadia Mono"
-line_height = 1.0
-renderer = "webgl"                        # "webgl" | "dom" (same ClearType text; WebGL is faster)
 
 [hooks]
 discover_external = false
@@ -43,55 +39,13 @@ max_depth = 1                             # Children cannot delegate further by 
 reply_cap_bytes = 32768                   # 32 KiB cap on CLI stdout replies
 startup_prompt_timeout_secs = 20          # Seconds before unstarted child lands in Waiting
 idle_child_stop_secs = 600                # Stop a finished child's idle terminal (0 = never); `eliv runs send` restarts it
-
-# Optional per-harness prompt-cache expiry warning defaults (also editable in Settings → Profiles)
-# [cache_warnings.claude]
-# warn_after_mins = 50                    # Promote unsettled idle sessions (stopped terminals too, but not ones left at a compaction) into the "Cache expiring" strip
-# expire_after_mins = 60                  # Drop the warning automatically once expired
-# notify = true                           # Send a one-shot OS desktop notification
-
-# Registered projects (also addable from the UI or `eliv projects add`)
-[[projects]]
-id = "my-project"
-name = "my-project"
-path = "~/projects/my-project"
-default_profile = "claude"
-# base_branches = ["origin/develop"]      # Optional extra base refs for Branch diffs; the nearest existing one wins (an open PR's base wins outright)
-# layout = "wrapper"                      # Optional: "single" | "wrapper", overriding detection (docs/workspaces.md)
-#                                         # Settings → Projects edits the same settings; a key set here wins there
-#                                         # (also tried: origin/HEAD, origin/main, origin/master, main, master)
-#
-# Optional custom runnable actions shown in Activity & Command Palette (also editable in Project settings)
-# [[projects.actions]]
-# label = "Run tests"
-# command = "cargo test"
-# cwd = "crates"                          # Optional: relative to project root, "{session_cwd}", or "{project_root}"
-# mode = "terminal"                       # "terminal" (default, opens a side terminal tab) | "background"
-
-# Profiles can be managed in Settings → Profiles (stored in SQLite, starting at 0 profiles with 1-click PATH presets),
-# or declared here under [profiles.<id>]. Entries in config.toml overlay matching IDs and show read-only in the UI.
-# [profiles.claude]
-# harness = "claude"
-# label = "Claude"
-# binary = "claude"
-# badge = "A"                               # Optional 1-2 char alphanumeric icon badge
-# Uses default ~/.claude when CLAUDE_CONFIG_DIR is omitted.
-# models = ["opus", "sonnet", "haiku"]      # Optional extra model presets shown in New session
-# cache_warning = { warn_after_mins = 4, expire_after_mins = 5, notify = false } # Optional per-profile override
-# interactive_args = []
-# delegate_args = ["--permission-mode", "acceptEdits"]
-# allow_delegation = true                   # Claude requires explicit opt-in (recommended with ANTHROPIC_API_KEY)
-
-# Optional isolated second Claude account (distinct credentials, history, and transcripts)
-# [profiles.claude-alt]
-# harness = "claude"
-# label = "Claude Alt"
-# binary = "claude"
-# badge = "B"
-# env = { CLAUDE_CONFIG_DIR = "~/.claude-alt" }
-# interactive_args = []
-# delegate_args = ["--permission-mode", "acceptEdits"]
 ```
+
+### Profiles (`Settings → Profiles`)
+
+Fresh installs start with **0 profiles** and probe `PATH` for official CLIs (`claude`, `agy`, `pi`, and your local shell) so you can add them in one click. You can create additional profiles for ToS-friendly workflows such as `ANTHROPIC_API_KEY` profiles, model/flag presets, alternate binaries, or separate config directories (`CLAUDE_CONFIG_DIR`, `PI_CODING_AGENT_DIR`, `ANTIGRAVITY_APP_DATA_DIR`).
+
+> **Note:** Running multiple consumer accounts on the same machine for **Claude** or **Antigravity** is **not recommended**. Use extra profiles for API-key setups, model/flag presets, or alternate binaries instead.
 
 ---
 
@@ -196,7 +150,7 @@ Inside a terminal, xterm.js turns a plain `Ctrl+letter` into a control character
 - **Transcript & Markdown links:** Clicking local file paths in Transcript View or a Markdown preview opens them in Panel (relative paths resolve against the current file or session `cwd`).
 - **Panel tabs:** single-click opens a file in a transient preview tab that the next file replaces; double-click or interacting with it pins it; middle-click closes a tab.
 - **Per-session layout:** whether Panel is open, its wide mode and width, the file tree's root, open tabs and the active tab, file and line, and `Terminal` vs `Transcript` mode are remembered independently per session.
-- **Wide windows:** with Panel closed on a stage wider than 1900px, the terminal is a centered 1680px column. Settings → Terminal → `Wide layout` (or `Fill window with terminal` in the command palette) switches it to the full width; the choice is kept in the browser profile.
+- **Wide windows:** with Panel closed on a stage wider than 1900px, the terminal is a centered 1680px column. Settings → Terminal → `Wide layout` (or `Fill window with terminal` in the command palette) switches it to the full width.
 - **Agent helper snippet:** Point your agent instructions to [`skills/eliv/SKILL.md`](../skills/eliv/SKILL.md) so agents know `eliv open`, `eliv delegate`, and `eliv runs` without any MCP overhead.
 
 ---
@@ -204,11 +158,11 @@ Inside a terminal, xterm.js turns a plain `Ctrl+letter` into a control character
 ## 5. Troubleshooting
 
 - **Transcript search misses a session or looks stale:** the index is derived data. Stop ELIV, delete `search.db` (and `search.db-wal`, `search.db-shm`) from the data dir, and start it again; every transcript is indexed afresh in the background (seconds to a minute).
-- **`eliv doctor` reports a missing binary:** Ensure `claude`, `agy`, or `pi` is on `PATH`, or set an explicit `binary = "/path/to/cli"` on that profile in `config.toml`.
+- **`eliv doctor` reports a missing binary:** Ensure `claude`, `agy`, or `pi` is on `PATH`, or set an explicit binary path on that profile in **Settings → Profiles**.
 - **"… runs through a batch file …, which cannot take a prompt safely":** the profile's `binary` resolves to a `.cmd`/`.bat` shim, and ELIV never passes free text through one ([`providers.md`](providers.md) §1.1). Point `binary` at the program itself (for Claude, `claude.exe`), or start the session without text and type the prompt in the terminal.
-- **Antigravity launch returns `409 Conflict`:** Enable project-local hooks for that repo in **Settings → Projects → <project> → Harnesses** (the New session composer and the rail's profile menu lead there), or `eliv hooks enable --project <id> --harness agy`. If you rebuilt or moved the `eliv` binary, click **Sync** (or re-run `eliv hooks enable`).
+- **Antigravity launch returns `409 Conflict`:** Enable project-local hooks for that repo in **Settings → Projects → <project> → Profiles** (the New session composer and the rail's profile menu lead there), or `eliv hooks enable --project <id> --harness agy`. If you rebuilt or moved the `eliv` binary, click **Sync** (or re-run `eliv hooks enable`).
 - **Web UI says "eliv daemon running" placeholder:** Build the frontend (`pnpm --dir web run build`) or pass `--ui-dir <path/to/dist>`.
 - **Antigravity sits at "Do you trust the contents of this project?":** agy requires per-folder trust (subfolders do not inherit it, and `--dangerously-skip-permissions` does not skip it). Answer it once in the terminal; ELIV never answers trust prompts for you.
-- **Agents inside ELIV report `eliv: command not found`:** Every spawned session gets the running daemon's `eliv` directory prepended to `PATH`. Restart sessions that were started by an older daemon build; if a profile sets its own `PATH` in `[profiles.<name>.env]`, ELIV prepends to that value.
+- **Agents inside ELIV report `eliv: command not found`:** Every spawned session gets the running daemon's `eliv` directory prepended to `PATH`. Restart sessions that were started by an older daemon build; if a profile sets its own `PATH` in its extra environment variables, ELIV prepends to that value.
 - **Claude children lose their transcript ("Transcript saving is off — inherited CLAUDE_CODE_CHILD_SESSION marker"):** Rebuild/restart `eliv` so the daemon includes the child env-scrubbing fix (session-scoped `CLAUDE_*` / `ANTIGRAVITY_*` markers are stripped before spawning every child).
 - **Frontend hot reload during development:** Run `eliv serve` in one terminal and `pnpm --dir web --filter eliv-web run dev` in another; Vite proxies `/api/*` and `/ws/*` to `127.0.0.1:7420`.

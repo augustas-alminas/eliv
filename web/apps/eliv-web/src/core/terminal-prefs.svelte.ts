@@ -1,8 +1,6 @@
 import {
   DEFAULT_PREFERENCES_VIEW,
-  EMPTY_PREFERENCE_LOCKS,
   type ModelCatalog,
-  type PreferenceConfigKeys,
   type PreferencesPatch,
   type PreferencesView,
   type RegisterPreference,
@@ -52,7 +50,6 @@ export class TerminalPrefsStore {
   fontSize = $state(DEFAULT_PREFERENCES_VIEW.terminal.font_size);
   lineHeight = $state(DEFAULT_PREFERENCES_VIEW.terminal.line_height);
   renderer = $state<TerminalRenderer>(DEFAULT_PREFERENCES_VIEW.terminal.renderer);
-  configLocks = $state.raw<PreferenceConfigKeys>(EMPTY_PREFERENCE_LOCKS);
   recentModels = $state.raw<Readonly<Record<string, readonly string[]>>>({});
   lastDraftProjectId = $state<string | null>(null);
   modelCatalog = $state.raw<ModelCatalog | null>(null);
@@ -78,7 +75,6 @@ export class TerminalPrefsStore {
     this.fontSize = prefs.terminal.font_size;
     this.lineHeight = prefs.terminal.line_height;
     this.renderer = prefs.terminal.renderer === 'dom' ? 'dom' : 'webgl';
-    this.configLocks = prefs.config;
     this.recentModels = prefs.recent_models;
     this.lastDraftProjectId = prefs.last_draft_project_id ?? null;
     if (catalog !== undefined) this.modelCatalog = catalog;
@@ -92,46 +88,40 @@ export class TerminalPrefsStore {
   }
 
   setTheme(theme: ThemePreference): void {
-    if (this.configLocks.theme) return;
     this.theme = theme;
     this.#save({ theme });
   }
 
   setRegister(register: RegisterPreference): void {
-    if (this.configLocks.register) return;
     this.register = register;
     this.#save({ register });
   }
 
   setFontFamily(family: string): void {
     const trimmed = family.trim();
-    if (this.configLocks.font_family || trimmed === '') return;
+    if (trimmed === '') return;
     this.fontFamily = trimmed;
     this.#save({ font_family: trimmed });
   }
 
   setFontSize(size: number): void {
-    if (this.configLocks.font_size) return;
     const clamped = Math.min(22, Math.max(11, Math.round(size)));
     this.fontSize = clamped;
     this.#save({ font_size: clamped });
   }
 
   setLineHeight(height: number): void {
-    if (this.configLocks.line_height) return;
     const clamped = Math.min(1.4, Math.max(1, height));
     this.lineHeight = clamped;
     this.#save({ line_height: clamped });
   }
 
   setRenderer(renderer: TerminalRenderer): void {
-    if (this.configLocks.renderer) return;
     this.renderer = renderer;
     this.#save({ renderer });
   }
 
   setWideLayout(layout: TerminalWideLayout): void {
-    if (this.configLocks.wide_layout) return;
     this.wideLayout = layout;
     this.#save({ wide_layout: layout });
   }

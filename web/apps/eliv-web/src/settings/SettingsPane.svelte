@@ -13,12 +13,10 @@
     asThemePreference,
     FONT_SIZE_OPTIONS,
     REGISTER_OPTIONS,
-    registerLabel,
     RENDERER_SEGMENTS,
     SETTINGS_NAV,
     SettingsControl,
     THEME_SEGMENTS,
-    themeLabel,
     WIDE_LAYOUT_SEGMENTS,
   } from './settings-control.svelte';
   import ProfilesTab from './ProfilesTab.svelte';
@@ -32,7 +30,6 @@
   const toaster = useToaster();
   const ctrl = new SettingsControl();
 
-  const locks = $derived(store.termPrefs.configLocks);
   const fontSelectValue = $derived(
     TERMINAL_FONT_PRESETS.some((p) => p.value === store.termPrefs.fontFamily)
       ? store.termPrefs.fontFamily
@@ -44,17 +41,13 @@
   );
 </script>
 
-{#snippet fromConfig(value: string)}
-  <span class="eliv-proj-locked" title="Set in config.toml"><Icon name="lock" />{value}</span>
-{/snippet}
-
 <div class="eliv-set">
   <div class="eliv-set-scroll">
     <div class="eliv-set-wrap">
       <header class="eliv-set-head">
         <div class="eliv-set-head-copy">
           <h1 class="eliv-set-title">Settings</h1>
-          <p class="eliv-set-subtitle">Settings in config.toml override matching options here.</p>
+          <p class="eliv-set-subtitle">Profiles, projects, and preferences save automatically.</p>
         </div>
         {#if store.configPath !== ''}
           <div class="eliv-set-config-pill">
@@ -131,93 +124,71 @@
                   <Rows>
                     <Row title="Font family" desc="Nerd Font fallback is appended automatically.">
                       {#snippet control()}
-                        {#if locks.font_family}
-                          {@render fromConfig(store.termPrefs.fontFamily)}
-                        {:else}
-                          <Select
-                            label="Terminal font family"
-                            value={fontSelectValue}
-                            options={TERMINAL_FONT_PRESETS}
-                            fit
-                            onchange={(val) => store.termPrefs.setFontFamily(val)}
-                          />
-                        {/if}
+                        <Select
+                          label="Terminal font family"
+                          value={fontSelectValue}
+                          options={TERMINAL_FONT_PRESETS}
+                          fit
+                          onchange={(val) => store.termPrefs.setFontFamily(val)}
+                        />
                       {/snippet}
                     </Row>
-                    {#if !locks.font_family}
-                      <Row title="Custom font" desc="Any locally installed font family name (e.g. Hack Nerd Font Mono).">
-                        {#snippet control()}
-                          <div class="eliv-set-inline">
-                            <Input
-                              bind:value={ctrl.customFont}
-                              label="Custom font family"
-                              placeholder={store.termPrefs.fontFamily}
-                              mono
-                              fit
-                            />
-                            <Button variant="secondary" size="sm" onclick={() => ctrl.applyCustomFont(store, toaster)}>
-                              Apply
-                            </Button>
-                          </div>
-                        {/snippet}
-                      </Row>
-                    {/if}
+                    <Row title="Custom font" desc="Any locally installed font family name (e.g. Hack Nerd Font Mono).">
+                      {#snippet control()}
+                        <div class="eliv-set-inline">
+                          <Input
+                            bind:value={ctrl.customFont}
+                            label="Custom font family"
+                            placeholder={store.termPrefs.fontFamily}
+                            mono
+                            fit
+                          />
+                          <Button variant="secondary" size="sm" onclick={() => ctrl.applyCustomFont(store, toaster)}>
+                            Apply
+                          </Button>
+                        </div>
+                      {/snippet}
+                    </Row>
                     <Row title="Font size" desc="Terminal cell size in pixels.">
                       {#snippet control()}
-                        {#if locks.font_size}
-                          {@render fromConfig(`${String(store.termPrefs.fontSize)} px`)}
-                        {:else}
-                          <Select
-                            label="Terminal font size"
-                            value={String(store.termPrefs.fontSize)}
-                            options={FONT_SIZE_OPTIONS}
-                            fit
-                            onchange={(val) => store.termPrefs.setFontSize(Number(val))}
-                          />
-                        {/if}
+                        <Select
+                          label="Terminal font size"
+                          value={String(store.termPrefs.fontSize)}
+                          options={FONT_SIZE_OPTIONS}
+                          fit
+                          onchange={(val) => store.termPrefs.setFontSize(Number(val))}
+                        />
                       {/snippet}
                     </Row>
                     <Row title="Line height" desc="1.0 keeps TUI borders and block art flush.">
                       {#snippet control()}
-                        {#if locks.line_height}
-                          {@render fromConfig(String(store.termPrefs.lineHeight))}
-                        {:else}
-                          <Select
-                            label="Terminal line height"
-                            value={String(store.termPrefs.lineHeight)}
-                            options={TERMINAL_LINE_HEIGHTS}
-                            fit
-                            onchange={(val) => store.termPrefs.setLineHeight(Number(val))}
-                          />
-                        {/if}
+                        <Select
+                          label="Terminal line height"
+                          value={String(store.termPrefs.lineHeight)}
+                          options={TERMINAL_LINE_HEIGHTS}
+                          fit
+                          onchange={(val) => store.termPrefs.setLineHeight(Number(val))}
+                        />
                       {/snippet}
                     </Row>
                     <Row title="Renderer" desc="WebGL keeps full frame rate under heavy output.">
                       {#snippet control()}
-                        {#if locks.renderer}
-                          {@render fromConfig(store.termPrefs.renderer === 'webgl' ? 'WebGL' : 'DOM')}
-                        {:else}
-                          <Segmented
-                            label="Terminal renderer"
-                            value={store.termPrefs.renderer}
-                            segments={RENDERER_SEGMENTS}
-                            onchange={(val) => store.termPrefs.setRenderer(val === 'webgl' ? 'webgl' : 'dom')}
-                          />
-                        {/if}
+                        <Segmented
+                          label="Terminal renderer"
+                          value={store.termPrefs.renderer}
+                          segments={RENDERER_SEGMENTS}
+                          onchange={(val) => store.termPrefs.setRenderer(val === 'webgl' ? 'webgl' : 'dom')}
+                        />
                       {/snippet}
                     </Row>
                     <Row title="Wide layout" desc="1680px column or full width.">
                       {#snippet control()}
-                        {#if locks.wide_layout}
-                          {@render fromConfig(store.termPrefs.wideLayout === 'fill' ? 'Fill' : 'Center')}
-                        {:else}
-                          <Segmented
-                            label="Terminal wide layout"
-                            value={store.termPrefs.wideLayout}
-                            segments={WIDE_LAYOUT_SEGMENTS}
-                            onchange={(val) => store.termPrefs.setWideLayout(val === 'fill' ? 'fill' : 'center')}
-                          />
-                        {/if}
+                        <Segmented
+                          label="Terminal wide layout"
+                          value={store.termPrefs.wideLayout}
+                          segments={WIDE_LAYOUT_SEGMENTS}
+                          onchange={(val) => store.termPrefs.setWideLayout(val === 'fill' ? 'fill' : 'center')}
+                        />
                       {/snippet}
                     </Row>
                   </Rows>
@@ -234,31 +205,23 @@
                   <Rows>
                     <Row title="Theme">
                       {#snippet control()}
-                        {#if locks.theme}
-                          {@render fromConfig(themeLabel(store.termPrefs.theme))}
-                        {:else}
-                          <Segmented
-                            label="Theme"
-                            value={store.termPrefs.theme}
-                            segments={THEME_SEGMENTS}
-                            onchange={(val) => store.termPrefs.setTheme(asThemePreference(val))}
-                          />
-                        {/if}
+                        <Segmented
+                          label="Theme"
+                          value={store.termPrefs.theme}
+                          segments={THEME_SEGMENTS}
+                          onchange={(val) => store.termPrefs.setTheme(asThemePreference(val))}
+                        />
                       {/snippet}
                     </Row>
                     <Row title="Interface style" desc="Font and density.">
                       {#snippet control()}
-                        {#if locks.register}
-                          {@render fromConfig(registerLabel(store.termPrefs.register))}
-                        {:else}
-                          <Select
-                            label="Interface style"
-                            value={store.termPrefs.register}
-                            options={REGISTER_OPTIONS}
-                            fit
-                            onchange={(val) => store.termPrefs.setRegister(asRegisterChoice(val))}
-                          />
-                        {/if}
+                        <Select
+                          label="Interface style"
+                          value={store.termPrefs.register}
+                          options={REGISTER_OPTIONS}
+                          fit
+                          onchange={(val) => store.termPrefs.setRegister(asRegisterChoice(val))}
+                        />
                       {/snippet}
                     </Row>
                   </Rows>

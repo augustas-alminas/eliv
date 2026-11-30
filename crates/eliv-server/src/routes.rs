@@ -357,10 +357,7 @@ async fn bootstrap(
     let projects: Vec<eliv_core::ProjectRecord> = state
         .db
         .list_projects(false)
-        .map_err(|e| ApiError::internal(e.to_string()))?
-        .into_iter()
-        .map(|p| state.with_effective_project(p))
-        .collect();
+        .map_err(|e| ApiError::internal(e.to_string()))?;
     let alive = state.pty.alive_ids();
     let delegations = state.db.list_delegation_summaries().unwrap_or_default();
     let sessions = state
@@ -431,10 +428,7 @@ async fn list_projects(
     let projects = state
         .db
         .list_projects(query.include_archived)
-        .map_err(|e| ApiError::internal(e.to_string()))?
-        .into_iter()
-        .map(|p| state.with_effective_project(p))
-        .collect();
+        .map_err(|e| ApiError::internal(e.to_string()))?;
     Ok(Json(projects))
 }
 
@@ -659,7 +653,6 @@ async fn create_project(
         .db
         .upsert_project(&id, &name, &root_path, req.default_profile.as_deref())
         .map_err(|e| ApiError::internal(e.to_string()))?;
-    let project = state.with_effective_project(project);
     state.refresh_project_layout(&project).await;
     state.prs.invalidate_open_feed();
     crate::pulls::spawn_open_pr_refresh(&state, PrRefresh::Forced);
@@ -932,14 +925,13 @@ async fn list_importable_sessions(
             vec![(name.to_string(), prof)]
         }
         None => state
-            .merged_profiles()
+            .profiles_map()
             .into_iter()
-            .filter(|(_, (p, _))| {
+            .filter(|(_, p)| {
                 eliv_providers::provider_for(p.harness)
                     .capabilities()
                     .supports_import
             })
-            .map(|(k, (v, _))| (k, v))
             .collect(),
     };
 
@@ -1275,12 +1267,12 @@ async fn import_sessions_batch(
     }
 
     // Preload existing sessions per harness once for O(1) deduplication.
-    let merged_profiles = state.merged_profiles();
+    let profiles_map = state.profiles_map();
     let mut existing_map: std::collections::HashMap<(String, String), eliv_core::SessionRecord> =
         std::collections::HashMap::new();
     let mut loaded_harnesses = std::collections::HashSet::new();
     for item in &req.items {
-        if let Some((profile, _)) = merged_profiles.get(&item.profile) {
+        if let Some(profile) = profiles_map.get(&item.profile) {
             let h_key = profile.harness.as_str().to_string();
             if loaded_harnesses.insert(h_key.clone()) {
                 for s in state
@@ -1303,7 +1295,7 @@ async fn import_sessions_batch(
     let mut git_refresh_target: Option<(String, String)> = None;
 
     for item in req.items {
-        let Some((profile, _)) = merged_profiles.get(&item.profile).cloned() else {
+        let Some(profile) = profiles_map.get(&item.profile).cloned() else {
             skipped_count += 1;
             continue;
         };
@@ -2121,10 +2113,10 @@ async fn get_session_diff(
     };
 
     let project = state.db.get_project(&session.project_id).ok().flatten();
-    let base_branches = match &project {
-        Some(project) => state.base_branches_for(project),
-        None => state.config.base_branches_for_project(&session.project_id, &session.cwd),
-    };
+    let base_branches = project
+        .as_ref()
+        .map(|p| p.base_branches.clone())
+        .unwrap_or_default();
     let mode = eliv_core::git::DiffMode::parse(query.mode.as_deref());
     let explicit_base = query.base;
     let rel_path = query.path;
@@ -2898,8 +2890,17 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("eliv-srv-imp-{}", ulid::Ulid::new()));
         std::fs::create_dir_all(&dir).unwrap();
         let db = Db::open_in_memory().unwrap();
+        for (name, harness) in [
+            ("claude", eliv_core::HarnessKind::Claude),
+            ("agy", eliv_core::HarnessKind::Agy),
+            ("pi", eliv_core::HarnessKind::Pi),
+            ("shell", eliv_core::HarnessKind::Shell),
+        ] {
+            db.create_profile(name, &eliv_core::config::ProfileConfig::starter_for(harness))
+                .unwrap();
+        }
         let state = Arc::new(AppState::new(
-            ElivConfig::with_starter_profiles(),
+            ElivConfig::default(),
             dir.join("config.toml"),
             dir.join("data"),
             None,

@@ -8,7 +8,6 @@ import {
   type HarnessKind,
   type ProfileDetails,
   type ProfilePreset,
-  type ProfileSource,
   type UpdateProfileInput,
   type WorkbenchStore,
 } from '$core';
@@ -41,7 +40,6 @@ function toErrorMessage(err: unknown, fallback: string): string {
 export class ProfilesControl {
   mode = $state<'list' | 'create' | 'edit'>('list');
   editingName = $state<string | null>(null);
-  source = $state<ProfileSource>('db');
   presets = $state.raw<readonly ProfilePreset[]>([]);
   presetsLoading = $state(false);
   busyPresetId = $state<string | null>(null);
@@ -73,10 +71,6 @@ export class ProfilesControl {
   binaryCheck = $state.raw<CheckBinaryResponse | null>(null);
   #checkTimer: ReturnType<typeof setTimeout> | undefined;
   #checkSeq = 0;
-
-  get isLocked(): boolean {
-    return this.mode === 'edit' && this.source === 'config';
-  }
 
   get supportsDelegation(): boolean {
     return this.harness === 'claude' || this.harness === 'pi';
@@ -123,7 +117,6 @@ export class ProfilesControl {
     const starter = PROFILE_STARTERS[kind];
     this.mode = 'create';
     this.editingName = null;
-    this.source = 'db';
     this.error = null;
     this.advancedOpen = false;
     this.harness = kind;
@@ -221,7 +214,7 @@ export class ProfilesControl {
   }
 
   async save(store: WorkbenchStore, toaster: Toaster): Promise<void> {
-    if (this.saving || this.isLocked) return;
+    if (this.saving) return;
     this.saving = true;
     this.error = null;
     try {
@@ -258,7 +251,6 @@ export class ProfilesControl {
   }
 
   #hydrate(d: ProfileDetails): void {
-    this.source = d.source;
     this.harness = d.harness;
     this.name = d.name;
     this.label = d.label;
