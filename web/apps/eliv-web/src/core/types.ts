@@ -10,6 +10,9 @@ import type { ProjectAction } from './preview-types';
 import type { ProfilePublic } from './profile-types';
 
 export type HarnessKind = 'claude' | 'agy' | 'pi' | 'shell';
+/** Harnesses a project can attach extra CLI arguments to; shells take none. */
+export type LaunchHarness = Exclude<HarnessKind, 'shell'>;
+export type ProjectLaunchArgs = Readonly<Partial<Record<LaunchHarness, readonly string[]>>>;
 export type HookMode = 'none' | 'ephemeral_cli' | 'project_local';
 export type SessionKind = 'interactive' | 'delegated' | 'external';
 export type SessionStatus = 'starting' | 'working' | 'waiting' | 'idle' | 'settled' | 'error';
@@ -46,6 +49,8 @@ export interface ProjectSettingsView {
   readonly layout_detected: WorkspaceLayout;
   readonly base_branches: readonly string[];
   readonly actions: readonly ProjectAction[];
+  readonly launch_args: ProjectLaunchArgs;
+  readonly env: Readonly<Record<string, string>>;
 }
 
 export interface DelegationSummary {

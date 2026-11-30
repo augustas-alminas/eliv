@@ -1,0 +1,380 @@
+/* Shared structured launch-argument and environment-variable editors (Project Launch & Profile Advanced). */
+
+.eliv-launch-card {
+  display: grid;
+}
+
+.eliv-launch-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: var(--vl-space-1);
+  padding: 0 var(--vl-space-4);
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+  background: var(--vl-sunken);
+  overflow-x: auto;
+}
+
+.eliv-launch-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  height: var(--vl-tab-h);
+  padding: 0 var(--vl-space-3);
+  border: 0;
+  background: transparent;
+  color: var(--vl-ink-2);
+  font: var(--vl-type-label-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.eliv-launch-tab:hover {
+  color: var(--vl-ink);
+}
+
+.eliv-launch-tab[aria-selected='true'] {
+  color: var(--vl-ink);
+}
+
+.eliv-launch-tab[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  left: var(--vl-space-2);
+  right: var(--vl-space-2);
+  bottom: 0;
+  height: var(--vl-focus-width);
+  background: var(--vl-accent-edge);
+}
+
+.eliv-launch-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 var(--vl-space-1);
+  border-radius: var(--vl-radius-sm);
+  background: var(--vl-surface);
+  border: var(--vl-line-width) solid var(--vl-line);
+  color: var(--vl-ink-2);
+  font: var(--vl-type-mono-sm);
+}
+
+.eliv-launch-tab[aria-selected='true'] .eliv-launch-tab-count {
+  background: var(--vl-accent-soft);
+  border-color: var(--vl-accent-edge);
+  color: var(--vl-accent-soft-ink);
+}
+
+.eliv-launch-section {
+  display: grid;
+  gap: var(--vl-space-3);
+  padding: var(--vl-space-4) var(--vl-space-5);
+}
+
+.eliv-launch-section + .eliv-launch-section {
+  border-top: var(--vl-line-width) solid var(--vl-line);
+}
+
+.eliv-launch-subhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--vl-space-1) var(--vl-space-4);
+}
+
+.eliv-launch-subtitle {
+  margin: 0;
+  font: var(--vl-type-label-sm);
+  color: var(--vl-ink);
+}
+
+.eliv-launch-note {
+  margin: 0;
+  font: var(--vl-type-meta);
+  color: var(--vl-ink-3);
+}
+
+/* Argument list editor */
+
+.eliv-arg-editor {
+  display: grid;
+  gap: var(--vl-space-2);
+  min-width: 0;
+}
+
+.eliv-arg-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: var(--vl-line-width) solid var(--vl-line);
+  border-radius: var(--vl-radius);
+  background: var(--vl-sunken);
+  overflow: hidden;
+}
+
+.eliv-arg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vl-space-2);
+  min-height: 36px;
+  padding: var(--vl-space-1) var(--vl-space-2) var(--vl-space-1) var(--vl-space-3);
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+}
+
+.eliv-arg-row:last-child {
+  border-bottom: 0;
+}
+
+.eliv-arg-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--vl-space-2);
+  padding: var(--vl-space-1) var(--vl-space-1);
+  margin: calc(-1 * var(--vl-space-1)) 0 calc(-1 * var(--vl-space-1)) calc(-1 * var(--vl-space-1));
+  border: 0;
+  border-radius: var(--vl-radius-sm);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.eliv-arg-body:hover:not(:disabled) {
+  background: var(--vl-hover);
+}
+
+.eliv-arg-body:disabled {
+  cursor: default;
+}
+
+.eliv-arg-flag {
+  font: var(--vl-type-mono-sm);
+  font-weight: var(--vl-weight-mono-strong);
+  color: var(--vl-accent-ink);
+  overflow-wrap: anywhere;
+}
+
+.eliv-arg-joined {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.eliv-arg-eq {
+  font: var(--vl-type-mono-sm);
+  color: var(--vl-ink-3);
+}
+
+.eliv-arg-val {
+  font: var(--vl-type-mono-sm);
+  color: var(--vl-ink);
+  overflow-wrap: anywhere;
+}
+
+.eliv-arg-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.eliv-arg-acts .vl-button[data-variant='ghost']:disabled {
+  border-color: transparent;
+}
+
+.eliv-arg-edit {
+  display: grid;
+  gap: var(--vl-space-1);
+  width: 100%;
+  padding: var(--vl-space-1) 0;
+}
+
+.eliv-arg-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  min-width: 0;
+}
+
+.eliv-arg-grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.eliv-arg-preview {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--vl-space-2);
+  padding: var(--vl-space-2) var(--vl-space-3);
+  border: var(--vl-line-width) solid var(--vl-line);
+  border-radius: var(--vl-radius);
+  background: var(--vl-sunken);
+}
+
+.eliv-arg-preview-lbl {
+  font: var(--vl-type-meta);
+  color: var(--vl-ink-3);
+}
+
+.eliv-arg-preview-cmd {
+  min-width: 0;
+  font: var(--vl-type-mono-sm);
+  color: var(--vl-ink-2);
+  overflow-wrap: break-word;
+}
+
+.eliv-arg-hint {
+  margin: 0;
+  font: var(--vl-type-meta);
+  color: var(--vl-ink-3);
+}
+
+/* Environment variables editor */
+
+.eliv-env-editor {
+  display: grid;
+  gap: var(--vl-space-2);
+  min-width: 0;
+}
+
+.eliv-env-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: var(--vl-line-width) solid var(--vl-line);
+  border-radius: var(--vl-radius);
+  background: var(--vl-sunken);
+  overflow: hidden;
+}
+
+.eliv-env-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vl-space-2);
+  min-height: 36px;
+  padding: var(--vl-space-1) var(--vl-space-2) var(--vl-space-1) var(--vl-space-3);
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+}
+
+.eliv-env-row:last-child {
+  border-bottom: 0;
+}
+
+/* Flowing KEY = value keeps long names unbroken on one line whenever the row fits. */
+.eliv-env-expr {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  padding: var(--vl-space-1) var(--vl-space-1);
+  margin: calc(-1 * var(--vl-space-1)) 0 calc(-1 * var(--vl-space-1)) calc(-1 * var(--vl-space-1));
+  border: 0;
+  border-radius: var(--vl-radius-sm);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.eliv-env-expr:hover:not(:disabled) {
+  background: var(--vl-hover);
+}
+
+.eliv-env-expr:disabled {
+  cursor: default;
+}
+
+.eliv-env-key {
+  font: var(--vl-type-mono-sm);
+  font-weight: var(--vl-weight-mono-strong);
+  color: var(--vl-ink);
+  overflow-wrap: anywhere;
+}
+
+.eliv-env-eq {
+  font: var(--vl-type-mono-sm);
+  color: var(--vl-ink-3);
+  user-select: none;
+}
+
+.eliv-env-val {
+  font: var(--vl-type-mono-sm);
+  color: var(--vl-ink-2);
+  overflow-wrap: anywhere;
+}
+
+.eliv-env-empty {
+  font: var(--vl-type-meta);
+  font-style: italic;
+  color: var(--vl-ink-3);
+}
+
+.eliv-env-acts {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.eliv-env-add {
+  display: grid;
+  grid-template-columns: minmax(140px, 1.15fr) minmax(140px, 1fr) auto;
+  gap: var(--vl-space-2);
+  align-items: center;
+}
+
+.eliv-env-edit {
+  display: grid;
+  gap: var(--vl-space-2);
+  width: 100%;
+  padding: var(--vl-space-1) 0;
+}
+
+.eliv-env-edit-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 1.15fr) minmax(120px, 1fr) auto;
+  gap: var(--vl-space-2);
+  align-items: center;
+}
+
+.eliv-env-edit-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+}
+
+.eliv-env-err {
+  margin: 0;
+  font: var(--vl-type-meta);
+  color: var(--vl-fail-ink);
+}
+
+.eliv-prof-field-body {
+  padding-bottom: var(--vl-space-3);
+}
+
+@container (max-width: 560px) {
+  .eliv-env-add,
+  .eliv-env-edit-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .eliv-launch-tab,
+  .eliv-arg-body,
+  .eliv-env-expr {
+    transition:
+      background var(--vl-duration-1) var(--vl-ease),
+      color var(--vl-duration-1) var(--vl-ease);
+  }
+}

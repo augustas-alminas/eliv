@@ -11,6 +11,7 @@
   } from '$core';
   import BaseBranchesEditor from './BaseBranchesEditor.svelte';
   import ProjectActionsEditor from './ProjectActionsEditor.svelte';
+  import ProjectLaunchEditor from './ProjectLaunchEditor.svelte';
   import {
     asLayoutChoice,
     layoutOptions,
@@ -143,6 +144,18 @@
         </Row>
       </Rows>
     </div>
+  </section>
+
+  <section class="eliv-set-card">
+    <header class="eliv-set-card-head">
+      <div class="eliv-set-card-copy">
+        <h2 class="eliv-set-card-title">Launch</h2>
+        <p class="eliv-set-card-desc">
+          Extra CLI arguments and environment variables applied when launching sessions in this project.
+        </p>
+      </div>
+    </header>
+    <ProjectLaunchEditor {ctrl} />
   </section>
 
   <section class="eliv-set-card">

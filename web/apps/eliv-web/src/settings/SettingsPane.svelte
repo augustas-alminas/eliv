@@ -25,6 +25,7 @@
   import UpdatesSection from './UpdatesSection.svelte';
   import './settings.css';
   import './projects.css';
+  import './launch-editor.css';
 
   const store = useWorkbench();
   const toaster = useToaster();

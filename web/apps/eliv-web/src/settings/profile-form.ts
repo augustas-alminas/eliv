@@ -37,7 +37,7 @@ export interface HarnessStarter {
   readonly binary: string;
   readonly supportsDelegation: boolean;
   readonly allowDelegation: boolean;
-  readonly delegateArgs: string;
+  readonly delegateArgs: readonly string[];
 }
 
 export const PROFILE_STARTERS: Readonly<Record<HarnessKind, HarnessStarter>> = {
@@ -46,11 +46,11 @@ export const PROFILE_STARTERS: Readonly<Record<HarnessKind, HarnessStarter>> = {
     binary: 'claude',
     supportsDelegation: true,
     allowDelegation: false,
-    delegateArgs: '--permission-mode acceptEdits',
+    delegateArgs: ['--permission-mode', 'acceptEdits'],
   },
-  agy: { label: 'Antigravity', binary: 'agy', supportsDelegation: false, allowDelegation: false, delegateArgs: '' },
-  pi: { label: 'Pi', binary: 'pi', supportsDelegation: true, allowDelegation: true, delegateArgs: '' },
-  shell: { label: 'Shell', binary: 'pwsh', supportsDelegation: false, allowDelegation: false, delegateArgs: '' },
+  agy: { label: 'Antigravity', binary: 'agy', supportsDelegation: false, allowDelegation: false, delegateArgs: [] },
+  pi: { label: 'Pi', binary: 'pi', supportsDelegation: true, allowDelegation: true, delegateArgs: [] },
+  shell: { label: 'Shell', binary: 'pwsh', supportsDelegation: false, allowDelegation: false, delegateArgs: [] },
 };
 
 export function slugifyProfileId(raw: string): string {
@@ -69,60 +69,11 @@ export function cleanBadgeDraft(raw: string): string {
     .slice(0, 2);
 }
 
-export function parseArgsLine(raw: string): readonly string[] {
-  const out: string[] = [];
-  let current = '';
-  let quote: '"' | "'" | null = null;
-  for (const ch of raw) {
-    if (quote !== null) {
-      if (ch === quote) quote = null;
-      else current += ch;
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (/\s/u.test(ch)) {
-      if (current !== '') {
-        out.push(current);
-        current = '';
-      }
-    } else {
-      current += ch;
-    }
-  }
-  if (current !== '') out.push(current);
-  return out;
-}
-
-export function formatArgsLine(args: readonly string[]): string {
-  return args.map((a) => (/\s/u.test(a) ? `"${a}"` : a)).join(' ');
-}
-
 export function parseModelsLine(raw: string): readonly string[] {
   return raw
     .split(/[,\n]/u)
     .map((s) => s.trim())
     .filter((s) => s !== '');
-}
-
-export function parseEnvLines(raw: string): Readonly<Record<string, string>> {
-  const out: Record<string, string> = {};
-  for (const line of raw.split(/\r?\n/u)) {
-    const trimmed = line.trim();
-    if (trimmed === '' || trimmed.startsWith('#')) continue;
-    const eq = trimmed.indexOf('=');
-    if (eq <= 0) continue;
-    const key = trimmed.slice(0, eq).trim();
-    const val = trimmed.slice(eq + 1).trim();
-    if (key !== '') out[key] = val;
-  }
-  return out;
-}
-
-export function formatEnvLines(env: Readonly<Record<string, string>>, excludeKey?: string): string {
-  const lines: string[] = [];
-  for (const [k, v] of Object.entries(env)) {
-    if (k !== excludeKey) lines.push(`${k}=${v}`);
-  }
-  return lines.join('\n');
 }
 
 function normalizeDirKey(raw: string | undefined): string {
