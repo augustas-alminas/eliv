@@ -1,6 +1,9 @@
 ; Custom ELIV NSIS installer template based on upstream Tauri tauri-cli-v2.12.6 installer.nsi.
-; Difference from upstream: installs currentUser builds under "$LOCALAPPDATA\Programs\${PRODUCTNAME}"
-; so binaries stay separate from ELIV's runtime data directory ("%LOCALAPPDATA%\eliv").
+; Differences from upstream:
+;   - Installs currentUser builds under "$LOCALAPPDATA\Programs\${PRODUCTNAME}" so binaries stay
+;     separate from ELIV's runtime data directory ("%LOCALAPPDATA%\eliv").
+;   - Applies Veil sidebar/header bitmaps with AspectFitHeight DPI scaling, right-aligned header
+;     artwork, matching uninstaller branding, and concise Welcome copy.
 Unicode true
 ManifestDPIAware true
 ; Add in `dpiAwareness` `PerMonitorV2` to manifest for Windows 10 1607+ (note this should not affect lower versions since they should be able to ignore this and pick up `dpiAware` `true` set by `ManifestDPIAware true`)
@@ -81,7 +84,7 @@ Var WixMode
 Var OldMainBinaryName
 
 Name "${PRODUCTNAME}"
-BrandingText "${COPYRIGHT}"
+BrandingText "${PRODUCTNAME}"
 OutFile "${OUTFILE}"
 
 ; We don't actually use this value as default install path,
@@ -136,26 +139,33 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
   !define MUI_ICON "${INSTALLERICON}"
 !endif
 
-; Installer sidebar image
+; Installer & uninstaller sidebar image (2x bitmap scaled cleanly across DPIs)
 !if "${SIDEBARIMAGE}" != ""
   !define MUI_WELCOMEFINISHPAGE_BITMAP "${SIDEBARIMAGE}"
+  !define MUI_WELCOMEFINISHPAGE_BITMAP_STRETCH AspectFitHeight
+  !define MUI_UNWELCOMEFINISHPAGE_BITMAP "${SIDEBARIMAGE}"
+  !define MUI_UNWELCOMEFINISHPAGE_BITMAP_STRETCH AspectFitHeight
 !endif
 
-; Enable header images for installer and uninstaller pages when either image is configured.
+; Enable right-aligned header images for installer and uninstaller pages when configured.
 !if "${HEADERIMAGE}" != ""
   !define MUI_HEADERIMAGE
+  !define MUI_HEADERIMAGE_RIGHT
 !else if "${UNINSTALLERHEADERIMAGE}" != ""
   !define MUI_HEADERIMAGE
+  !define MUI_HEADERIMAGE_RIGHT
 !endif
 
 ; Installer header image
 !if "${HEADERIMAGE}" != ""
   !define MUI_HEADERIMAGE_BITMAP "${HEADERIMAGE}"
+  !define MUI_HEADERIMAGE_BITMAP_STRETCH AspectFitHeight
 !endif
 
 ; Uninstaller header image
 !if "${UNINSTALLERHEADERIMAGE}" != ""
   !define MUI_HEADERIMAGE_UNBITMAP "${UNINSTALLERHEADERIMAGE}"
+  !define MUI_HEADERIMAGE_UNBITMAP_STRETCH AspectFitHeight
 !endif
 
 ; Uninstaller icon
@@ -170,6 +180,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 
 ; Installer pages, must be ordered as they appear
 ; 1. Welcome Page
+!define MUI_WELCOMEPAGE_TEXT "Setup will guide you through the installation of ${PRODUCTNAME} and the eliv CLI.$\r$\n$\r$\nClick Next to continue."
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
 !insertmacro MUI_PAGE_WELCOME
 
