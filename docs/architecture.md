@@ -1,12 +1,11 @@
 # ELIV Architecture
 
-> **Status:** Active v1 architecture (**Slices 1, 2a, 2b, 2c, 3 & 4a implemented**; see [`roadmap.md`](roadmap.md) for Slice 4b).
-> **Related docs:** [`AGENTS.md`](../AGENTS.md) · [`providers.md`](providers.md) · [`api.md`](api.md) · [`usage.md`](usage.md) · [`delegation.md`](delegation.md) · [`roadmap.md`](roadmap.md) · [`web/README.md`](../web/README.md)
+> **Related docs:** [`AGENTS.md`](../AGENTS.md) · [`providers.md`](providers.md) · [`api.md`](api.md) · [`usage.md`](usage.md) · [`delegation.md`](delegation.md) · [`workspaces.md`](workspaces.md) · [`web/README.md`](../web/README.md)
 
-## 1. Goals, Non-Goals & Hard Constraints
+## 1. Goals, Design Boundaries & Hard Constraints
 
 ### Goals
-- **One host for `claude`, `agy`, `pi`, and `shell`** across multiple machine-local profiles (e.g. `claude`, `claude-alt`, `agy`, `pi`, `shell`).
+- **One host for `claude`, `agy`, `pi`, and `shell`** across user-configured SQLite profiles (e.g. `claude`, `claude-api`, `agy`, `pi`, `shell`).
 - **Real unmodified interactive CLIs** inside embedded PTYs—preserving every harness's native TUI, slash commands, approval prompts, and upstream cadence.
 - **Zero-global-config lifecycle hooks** driving accurate session state (`working`, `waiting`, `idle`, `error`, true last-turn timestamps, captured files, and native resume IDs) without mutating global harness config directories.
 - **Fast read-only Transcript View** so settled or active sessions can be reviewed cleanly without spawning a PTY, with one-click native resume back into the live terminal.
@@ -17,16 +16,16 @@
 ### Hard Constraints
 All non-negotiable constraints (first-party binaries only, zero global config writes, zero MCP, delegation policy, preview security, large-repo safety, no PTY keystroke injection) are maintained canonically in [`AGENTS.md`](../AGENTS.md#hard-constraints-non-negotiable).
 
-### Non-Goals for v1
-- Replacing the interactive PTY with a custom chat composer (v1 provides a read-only Transcript View for reviewing history; interactive turns always run in the official CLI PTY).
-- Built-in git worktree orchestration, issue trackers, or PR management engines.
-- Multi-user authentication or cloud sync (local loopback daemon by default).
+### Design Boundaries
+- Interactive turns always run in the official CLI PTY (Transcript View is a read-only history reader rather than a custom chat replacement).
+- No built-in git worktree orchestration, issue tracker, or PR management engine (read-only git/GitHub visibility only).
+- Local loopback daemon by default (no multi-user auth or cloud sync).
 
 ---
 
 ## 2. Repository & Workspace Boundaries
 
-Core logic lives in Rust library crates with `eliv` as a thin CLI binary, so a future thin desktop wrapper (e.g. Tauri) can embed `eliv-server` or talk to `eliv serve` without duplicating backend or UI code.
+Core logic lives in Rust library crates with `eliv` as a thin CLI binary and `eliv-desktop` (`desktop/`) as a thin Tauri v2 desktop wrapper talking to `eliv serve` without duplicating backend or UI code.
 
 ```text
 eliv/
@@ -59,10 +58,8 @@ eliv/
 │       └── eliv-web/       # ELIV Svelte 5 web/PWA frontend
 ├── desktop/                # Thin Tauri v2 desktop wrapper (frameless custom titlebar, tray,
 │                           # single-instance, attach-or-spawn sibling `eliv` daemon, OS toast notifications)
-├── scripts/
-│   └── dev-install.ps1     # Local Windows release build & %LOCALAPPDATA%\eliv\bin install script
 ├── docs/                   # Topic documentation (architecture, providers, api, usage, delegation,
-│                           # delegation-probes, workspaces, roadmap)
+│                           # delegation-probes, workspaces)
 └── skills/
     └── eliv/
         └── SKILL.md        # Minimal agent skill for CLI helpers
@@ -83,7 +80,7 @@ Stored at `<data_dir>/eliv.db` with `WAL` mode, `foreign_keys = ON`, `synchronou
 High-volume streams never write row-by-row into SQLite:
 - Live PTY output stays in an in-memory bounded ring buffer per session (`eliv-pty`).
 - Native transcripts remain in each harness's on-disk JSONL files and are read on demand through a 24-entry `(path, len, mtime)` LRU cache.
-- Delegated children (Slice 3) are ordinary PTY sessions, so their output uses the same ring buffer and native transcripts; only run state, parent messages and replies go into SQLite (no NDJSON run logs).
+- Delegated children are ordinary PTY sessions, so their output uses the same ring buffer and native transcripts; only run state, parent messages and replies go into SQLite (no NDJSON run logs).
 
 ```sql
 CREATE TABLE projects (

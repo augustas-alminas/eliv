@@ -44,7 +44,6 @@ Read only the doc relevant to your task:
 - [`docs/delegation.md`](docs/delegation.md) — Delegated children as interactive PTY sessions, ToS-safe target policy, notification contract, parent → child messages, CLI/API/schema design.
 - [`docs/delegation-probes.md`](docs/delegation-probes.md) — Empirical evidence for the delegation design.
 - [`docs/workspaces.md`](docs/workspaces.md) — Wrapper vs single-repo workspaces, session attribution, pull requests, per-project settings, and the Projects screen.
-- [`docs/roadmap.md`](docs/roadmap.md) — Roadmap and milestone progress.
 - [`web/README.md`](web/README.md) — Veil design system workspace (`veil-tokens`, `veil-ui`, `architecture` rules).
 
 ## Code & Architecture Rules

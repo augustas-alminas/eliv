@@ -55,21 +55,10 @@ Fresh installs start with **0 profiles** and probe `PATH` for official CLIs (`cl
 
 Release tags (`v*.*.*`) build a per-user Windows NSIS installer (`ELIV_x.y.z_x64-setup.exe`) via `.github/workflows/release.yml`:
 - Installs per-user into `%LOCALAPPDATA%\Programs\ELIV\` (no UAC prompt) with `eliv.exe` bundled as a sibling sidecar and adds `%LOCALAPPDATA%\Programs\ELIV` to your user `PATH` (removed cleanly on uninstall), keeping binaries cleanly separate from runtime data in `%LOCALAPPDATA%\eliv\`.
-- **Signed auto-updates:** `eliv-desktop` checks GitHub Releases (`latest.json`) on startup, every 6 hours, from **Settings → General**, and from the tray menu (**Check for Updates…**). Installing an update verifies the Ed25519 signature first, asks before stopping live sessions, and shuts down the managed `eliv.exe` daemon cleanly before launching NSIS.
-- To enable Ed25519 release signing on a fork or new release pipeline, run `cargo tauri signer generate -w ~/.tauri/eliv.key`, commit the generated public key to `plugins.updater.pubkey` in `desktop/tauri.conf.json`, and store the private key and password in GitHub Actions Secrets (`TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`).
-
-### Local Development Install from Source
-
-To build and install ELIV locally from source on Windows (Start Menu shortcut + automatic daemon lifecycle + system tray):
-
-```pwsh
-.\scripts\dev-install.ps1
-```
-
-This builds the embedded frontend, `eliv.exe`, and `eliv-desktop.exe` (release), copies both binaries into `%LOCALAPPDATA%\eliv\bin\` (avoiding Windows file locks in `target/` during development), and creates a Start Menu shortcut (`ELIV.lnk`) you can pin to the taskbar.
-
 - **Attach or auto-start:** if `eliv serve` is already listening on the configured `host:port`, the desktop app attaches to it; otherwise it starts the sibling `eliv.exe serve` silently (no console window) and writes daemon logs to `%LOCALAPPDATA%\eliv\eliv-daemon.log`.
 - **Single instance & tray:** launching ELIV again focuses the existing window. Closing the window (`×`) minimizes to the system tray so active agent PTYs keep running; choose **Quit ELIV** from the tray menu to shut down an auto-started daemon cleanly (an externally started `eliv serve` is left untouched).
+- **Signed auto-updates:** `eliv-desktop` checks GitHub Releases (`latest.json`) on startup, every 6 hours, from **Settings → General**, and from the tray menu (**Check for Updates…**). Installing an update verifies the Ed25519 signature first, asks before stopping live sessions, and shuts down the managed `eliv.exe` daemon cleanly before launching NSIS.
+- To enable Ed25519 release signing on a fork or new release pipeline, run `cargo tauri signer generate -w ~/.tauri/eliv.key`, commit the generated public key to `plugins.updater.pubkey` in `desktop/tauri.conf.json`, and store the private key and password in GitHub Actions Secrets (`TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`).
 
 ---
 
