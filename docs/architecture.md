@@ -91,9 +91,9 @@ CREATE TABLE projects (
     archived        INTEGER NOT NULL DEFAULT 0,
     created_at      INTEGER NOT NULL,
     updated_at      INTEGER NOT NULL,
-    layout          TEXT,           -- Migration V5: 'single' | 'wrapper' chosen in the UI; NULL = detected
-    base_branches   TEXT,           -- Migration V5: JSON array of extra base refs chosen in the UI
-    actions         TEXT            -- Migration V8: JSON array of user-configured runnable ProjectActions
+    layout          TEXT,           -- 'single' | 'wrapper' chosen in the UI; NULL = detected
+    base_branches   TEXT,           -- JSON array of extra base refs chosen in the UI
+    actions         TEXT            -- JSON array of user-configured runnable ProjectActions
 );
 
 CREATE TABLE sessions (
@@ -166,15 +166,15 @@ CREATE TABLE delegation_messages (
     UNIQUE(session_id, seq)
 );
 
--- Migration V3 + V6: repos and files a session wrote (hooks + streaming transcript indexer)
+-- Repos and files a session wrote (hooks + streaming transcript indexer)
 CREATE TABLE session_repos (session_id TEXT, repo_root TEXT, last_seen_at INTEGER, repo_slug TEXT, branch TEXT, PRIMARY KEY (session_id, repo_root));
 CREATE TABLE session_touched_paths (session_id TEXT, path TEXT, last_seen_at INTEGER, PRIMARY KEY (session_id, path));
 
--- Migration V6 (+ V7 cleanup): transcript PR links and incremental (file_len, mtime_ms) scan cursors
-CREATE TABLE session_pr_links (session_id TEXT, repo_slug TEXT, pr_number INTEGER, url TEXT, PRIMARY KEY (session_id, repo_slug, pr_number));
-CREATE TABLE session_transcript_scans (session_id TEXT PRIMARY KEY, transcript_path TEXT, file_len INTEGER, mtime_ms INTEGER, scanned_at INTEGER);
+-- Transcript PR links and incremental (file_len, mtime_ms) scan cursors
+CREATE TABLE session_pr_links (session_id TEXT, pr_url TEXT, last_seen_at INTEGER, PRIMARY KEY (session_id, pr_url));
+CREATE TABLE session_transcript_scans (session_id TEXT PRIMARY KEY, file_len INTEGER, mtime_ms INTEGER, scanned_at INTEGER);
 
--- Migration V9: whether the session's transcript ends in a compaction, and the cursor it was read at
+-- Whether the session's transcript ends in a compaction, and the cursor it was read at
 -- (docs/providers.md §3.1). A hook sets or clears compacted_at ahead of the file and zeroes the cursor.
 CREATE TABLE session_compactions (
     session_id   TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
@@ -184,7 +184,7 @@ CREATE TABLE session_compactions (
     scanned_at   INTEGER NOT NULL
 );
 
--- Migration V10: new sessions being composed ("Session Drafts" below)
+-- New sessions being composed ("Session Drafts" below)
 CREATE TABLE session_drafts (
     id           TEXT PRIMARY KEY,   -- becomes the session's ID when the draft is sent
     project_id   TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -198,7 +198,7 @@ CREATE TABLE session_drafts (
     updated_at   INTEGER NOT NULL
 );
 
--- Migration V11: user-managed CLI profiles stored in SQLite
+-- User-managed CLI profiles stored in SQLite
 CREATE TABLE profiles (
     name             TEXT PRIMARY KEY,
     harness          TEXT NOT NULL,   -- claude | agy | pi | shell
@@ -217,7 +217,7 @@ CREATE TABLE profiles (
     updated_at       INTEGER NOT NULL
 );
 
--- Migration V12: Rust-owned preferences, workbench UI state, per-session UI state, and attention flags
+-- Rust-owned preferences, workbench UI state, per-session UI state, and attention flags
 CREATE TABLE kv_state (
     key        TEXT PRIMARY KEY,     -- 'preferences' | 'workbench_state'
     value_json TEXT NOT NULL,
@@ -237,7 +237,7 @@ CREATE TABLE session_attention (
     updated_at                 INTEGER NOT NULL
 );
 
--- Migration V4: a wrapper-workspace session's own work summary (docs/workspaces.md)
+-- A wrapper-workspace session's own work summary (docs/workspaces.md)
 CREATE TABLE session_work (
     session_id  TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
     label       TEXT NOT NULL,      -- latest task, else branch / repo
