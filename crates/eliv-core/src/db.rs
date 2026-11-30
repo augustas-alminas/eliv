@@ -23,7 +23,10 @@ CREATE TABLE IF NOT EXISTS projects (
     default_profile TEXT,
     archived        INTEGER NOT NULL DEFAULT 0,
     created_at      INTEGER NOT NULL,
-    updated_at      INTEGER NOT NULL
+    updated_at      INTEGER NOT NULL,
+    layout          TEXT,
+    base_branches   TEXT,
+    actions         TEXT
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -90,15 +93,12 @@ CREATE TABLE IF NOT EXISTS delegation_runs (
     log_path        TEXT NOT NULL,
     result_summary  TEXT,
     started_at      INTEGER NOT NULL,
-    finished_at     INTEGER
+    finished_at     INTEGER,
+    state           TEXT NOT NULL DEFAULT 'queued',
+    last_message    TEXT,
+    replied_seq     INTEGER,
+    user_stepped_in INTEGER NOT NULL DEFAULT 0
 );
-"#;
-
-const MIGRATION_V2: &str = r#"
-ALTER TABLE delegation_runs ADD COLUMN state TEXT NOT NULL DEFAULT 'queued';
-ALTER TABLE delegation_runs ADD COLUMN last_message TEXT;
-ALTER TABLE delegation_runs ADD COLUMN replied_seq INTEGER;
-ALTER TABLE delegation_runs ADD COLUMN user_stepped_in INTEGER NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS delegation_messages (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -113,13 +113,13 @@ CREATE TABLE IF NOT EXISTS delegation_messages (
 
 CREATE INDEX IF NOT EXISTS idx_delegation_messages_session_seq
     ON delegation_messages(session_id, seq ASC);
-"#;
 
-const MIGRATION_V3: &str = r#"
 CREATE TABLE IF NOT EXISTS session_repos (
     session_id    TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
     repo_root     TEXT NOT NULL,
     last_seen_at  INTEGER NOT NULL,
+    repo_slug     TEXT,
+    branch        TEXT,
     PRIMARY KEY (session_id, repo_root)
 );
 
@@ -135,10 +135,7 @@ CREATE TABLE IF NOT EXISTS session_touched_paths (
 
 CREATE INDEX IF NOT EXISTS idx_session_touched_paths_session
     ON session_touched_paths(session_id, last_seen_at DESC);
-"#;
 
-/// A wrapper-workspace session's own work summary (`docs/workspaces.md`), shown on its rail card.
-const MIGRATION_V4: &str = r#"
 CREATE TABLE IF NOT EXISTS session_work (
     session_id  TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
     label       TEXT NOT NULL,
@@ -148,19 +145,6 @@ CREATE TABLE IF NOT EXISTS session_work (
     deletions   INTEGER NOT NULL,
     probed_at   INTEGER NOT NULL
 );
-"#;
-
-/// Per-project settings (`docs/workspaces.md` §6).
-const MIGRATION_V5: &str = r#"
-ALTER TABLE projects ADD COLUMN layout TEXT;
-ALTER TABLE projects ADD COLUMN base_branches TEXT;
-"#;
-
-/// Persisted branch identity and transcript PR links so open PRs match sessions across restarts,
-/// settled sessions, and deleted worktrees (`docs/workspaces.md` §5).
-const MIGRATION_V6: &str = r#"
-ALTER TABLE session_repos ADD COLUMN repo_slug TEXT;
-ALTER TABLE session_repos ADD COLUMN branch TEXT;
 
 CREATE TABLE IF NOT EXISTS session_pr_links (
     session_id   TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
@@ -178,22 +162,7 @@ CREATE TABLE IF NOT EXISTS session_transcript_scans (
     mtime_ms   INTEGER NOT NULL,
     scanned_at INTEGER NOT NULL
 );
-"#;
 
-/// Clears transcript-scraped PR links and scan cursors so transcripts re-index with text-only PR link filtering.
-const MIGRATION_V7: &str = r#"
-DELETE FROM session_pr_links;
-DELETE FROM session_transcript_scans;
-"#;
-
-/// User-configured runnable actions per project (JSON array).
-const MIGRATION_V8: &str = r#"
-ALTER TABLE projects ADD COLUMN actions TEXT;
-"#;
-
-/// Whether each session's transcript ends in a compaction (`compacted_at`, NULL once a turn follows it), with the
-/// `(file_len, mtime_ms)` the transcript had when that was last read from the file.
-const MIGRATION_V9: &str = r#"
 CREATE TABLE IF NOT EXISTS session_compactions (
     session_id   TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
     compacted_at INTEGER,
@@ -201,11 +170,7 @@ CREATE TABLE IF NOT EXISTS session_compactions (
     mtime_ms     INTEGER NOT NULL,
     scanned_at   INTEGER NOT NULL
 );
-"#;
 
-/// New sessions being composed (`drafts.rs`): the prompt so far and where it will start. A draft becomes a session
-/// when it is sent, and the session takes its ID.
-const MIGRATION_V10: &str = r#"
 CREATE TABLE IF NOT EXISTS session_drafts (
     id           TEXT PRIMARY KEY,
     project_id   TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -221,10 +186,7 @@ CREATE TABLE IF NOT EXISTS session_drafts (
 
 CREATE INDEX IF NOT EXISTS idx_session_drafts_updated
     ON session_drafts(updated_at DESC);
-"#;
 
-/// User-managed harness profiles stored in SQLite (`profiles.rs`).
-const MIGRATION_V11: &str = r#"
 CREATE TABLE IF NOT EXISTS profiles (
     name             TEXT PRIMARY KEY,
     harness          TEXT NOT NULL,
@@ -242,10 +204,7 @@ CREATE TABLE IF NOT EXISTS profiles (
     created_at       INTEGER NOT NULL,
     updated_at       INTEGER NOT NULL
 );
-"#;
 
-/// Rust-owned preferences, workbench layout state, per-session UI state, and session attention (`preferences.rs`).
-const MIGRATION_V12: &str = r#"
 CREATE TABLE IF NOT EXISTS kv_state (
     key        TEXT PRIMARY KEY,
     value_json TEXT NOT NULL,
@@ -338,90 +297,6 @@ impl Db {
             "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (1, ?1)",
             params![now_ms()],
         )?;
-        let current_version: i64 = conn
-            .query_row(
-                "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap_or(0);
-        if current_version < 2 {
-            conn.execute_batch(MIGRATION_V2)?;
-            conn.execute(
-                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (2, ?1)",
-                params![now_ms()],
-            )?;
-        }
-        if current_version < 3 {
-            conn.execute_batch(MIGRATION_V3)?;
-            conn.execute(
-                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (3, ?1)",
-                params![now_ms()],
-            )?;
-        }
-        if current_version < 4 {
-            conn.execute_batch(MIGRATION_V4)?;
-            conn.execute(
-                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (4, ?1)",
-                params![now_ms()],
-            )?;
-        }
-        if current_version < 5 {
-            conn.execute_batch(MIGRATION_V5)?;
-            conn.execute(
-                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (5, ?1)",
-                params![now_ms()],
-            )?;
-        }
-        if current_version < 6 {
-            conn.execute_batch(MIGRATION_V6)?;
-            conn.execute(
-                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (6, ?1)",
-                params![now_ms()],
-            )?;
-        }
-        if current_version < 7 {
-            conn.execute_batch(MIGRATION_V7)?;
-            conn.execute(
-                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (7, ?1)",
-                params![now_ms()],
-            )?;
-        }
-        if current_version < 8 {
-            conn.execute_batch(MIGRATION_V8)?;
-            conn.execute(
-                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (8, ?1)",
-                params![now_ms()],
-            )?;
-        }
-        if current_version < 9 {
-            conn.execute_batch(MIGRATION_V9)?;
-            conn.execute(
-                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (9, ?1)",
-                params![now_ms()],
-            )?;
-        }
-        if current_version < 10 {
-            conn.execute_batch(MIGRATION_V10)?;
-            conn.execute(
-                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (10, ?1)",
-                params![now_ms()],
-            )?;
-        }
-        if current_version < 11 {
-            conn.execute_batch(MIGRATION_V11)?;
-            conn.execute(
-                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (11, ?1)",
-                params![now_ms()],
-            )?;
-        }
-        if current_version < 12 {
-            conn.execute_batch(MIGRATION_V12)?;
-            conn.execute(
-                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (12, ?1)",
-                params![now_ms()],
-            )?;
-        }
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -2040,23 +1915,21 @@ mod tests {
     }
 
     #[test]
-    fn migrates_v1_database_to_v2() {
+    fn initializes_v1_schema_idempotently() {
         let dir = std::env::temp_dir().join(format!(
-            "eliv-mig-v2-{}",
+            "eliv-mig-v1-{}",
             ulid::Ulid::new().to_string().to_lowercase()
         ));
         let path = dir.join("eliv.db");
-        std::fs::create_dir_all(&dir).expect("mkdir");
         {
-            let conn = Connection::open(&path).expect("raw open");
-            conn.execute_batch(MIGRATION_V1).expect("v1");
-            conn.execute(
-                "INSERT INTO schema_migrations (version, applied_at) VALUES (1, 100)",
-                [],
-            )
-            .expect("v1 mark");
+            let db = Db::open(&path).expect("first open");
+            let ver: i64 = db
+                .lock()
+                .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0))
+                .expect("schema version");
+            assert_eq!(ver, 1);
         }
-        let db = Db::open(&path).expect("upgrade to v3");
+        let db = Db::open(&path).expect("reopen existing v1 db");
         assert!(db.list_delegation_runs(None).expect("list").is_empty());
         assert_eq!(db.count_undelivered_messages("missing").expect("cnt"), 0);
         assert!(db.list_session_repos("missing").expect("repos").is_empty());

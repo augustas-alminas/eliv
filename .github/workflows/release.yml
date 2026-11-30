@@ -88,7 +88,18 @@ jobs:
           args: --config tauri.release.conf.json
           tagName: ${{ github.ref_name }}
           releaseName: 'ELIV ${{ github.ref_name }}'
-          releaseBody: 'Review release notes and smoke-test the Windows installer before publishing this draft.'
+          releaseBody: |
+            ## What's Changed
+
+            <!-- Add release highlights before publishing -->
+
+            ## Downloads (Windows x64)
+
+            - **Desktop installer:** `ELIV_*_x64-setup.exe` (per-user install, adds `eliv.exe` to user `PATH`, Ed25519-signed auto-updates)
+            - **Standalone CLI:** `eliv-${{ github.ref_name }}-x86_64-pc-windows-msvc.zip`
+            - **Checksums:** `SHA256SUMS.txt`
+
+            > Binaries are currently unsigned open-source builds, so Windows SmartScreen may prompt on first run (**More info -> Run anyway**).
           releaseDraft: true
           prerelease: false
 
