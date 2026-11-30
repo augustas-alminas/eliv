@@ -3,7 +3,7 @@
 ## 1. Machine-Local Configuration (`config.toml` & SQLite)
 
 ELIV keeps all machine-specific settings outside your repositories:
-- **SQLite (`eliv.db` in the data dir)** is the sole source of truth for **Profiles**, **Projects** (layout, base branches, actions), **UI & Terminal preferences**, **Prompt-cache warning rules**, sessions, and drafts — managed live in **Settings** (or via `eliv projects`).
+- **SQLite (`eliv.db` in the data dir)** is the sole source of truth for **Profiles**, **Projects** (layout, base branches, launch arguments & environment, actions), **UI & Terminal preferences**, **Prompt-cache warning rules**, sessions, and drafts — managed live in **Settings** (or via `eliv projects`).
 - **`config.toml`** holds daemon/bootstrap settings only (`[server]`, `[ui]` editor command, `[terminal]` scrollback cap, `[hooks]`, and `[delegation]` limits).
 
 ### Default Paths
@@ -12,7 +12,7 @@ ELIV keeps all machine-specific settings outside your repositories:
 | Daemon config | `ELIV_CONFIG` | `%APPDATA%\eliv\config.toml` | `~/.config/eliv/config.toml` |
 | Data dir (SQLite, transcript search index `search.db`, ephemeral hooks, desktop daemon log) | `ELIV_DATA_DIR` | `%LOCALAPPDATA%\eliv\` | `~/.local/share/eliv/` |
 
-`~` in any config path or profile `env` value is expanded on load. Running `eliv serve` or `eliv doctor` creates a starter `config.toml` if one does not exist yet.
+`~` in any config path, profile `env`, or project `env` value is expanded on load. Running `eliv serve` or `eliv doctor` creates a starter `config.toml` if one does not exist yet.
 
 ### Example `config.toml`
 

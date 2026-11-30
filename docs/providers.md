@@ -45,14 +45,22 @@ A session started from a draft ([`architecture.md`](architecture.md) "Session Dr
 - **Length.** A prompt is at most 24,000 UTF-16 units (`LAUNCH_PROMPT_MAX_CHARS`): Windows caps a whole command line at 32,767, and the prompt shares it with the harness's other arguments. The same limit applies to a pulled prompt, so a draft starts the same way under every profile.
 - **Verification status:** `claude` (positional argument) and `pi` (`session_start` pull) are verified end to end through the draft composer on Windows 11. Behaviour of `agy --prompt-interactive` from the composer and behaviour when any harness stops at an initial trust dialog remain unverified.
 
+### 1.2 Per-Project Launch Arguments & Environment
+
+Projects may store per-harness CLI arguments (`launch_args` for `claude`, `agy`, `pi` — never `shell`) and environment variables (`env`) in SQLite ([`workspaces.md`](workspaces.md) §6).
+
+- **Argument order:** Project arguments are appended **after** profile `interactive_args` (or `delegate_args` on delegated runs) on every interactive launch, resume, and delegated child spawn/resume — and always **before** Claude's `-- "<prompt>"` positional separator so an option flag cannot swallow the prompt.
+- **Batch-shim guard (`batch_shim_unsafe_char`):** If a profile's `binary` resolves to a `.cmd`/`.bat` shim on Windows (such as `pi.cmd`), launches refuse project arguments containing `cmd.exe` metacharacters (`"`, `%`, `!`, `^`, `&`, `|`, `<`, `>`, `(`, `)`) or control characters (`400 Bad Request`). Point the profile at the executable directly or remove those characters.
+- **Environment layering:** Profile `env` is applied first, then project `env` overrides it (matching keys case-insensitively on Windows, with `~` expanded), and ELIV's own `ELIV_*` variables and prepended `PATH` always win last. Project `env` also applies to companion side terminals and background project actions.
+
 ### Environment Injected Into Spawned Children
 - `ELIV_URL=http://127.0.0.1:<port>`
 - `ELIV_SESSION_ID=<session_id>`
 - `ELIV_PROJECT_ID=<project_id>`
 - `ELIV_PROFILE=<profile_name>`
 - `TERM=xterm-256color` and `COLORTERM=truecolor` (for PTY sessions)
-- Any key/value pairs configured in the profile's `env` settings (with `~` expanded).
-- `PATH` with the running daemon's own `eliv` binary directory prepended (on top of a profile `PATH` override if one is set, matched case-insensitively on Windows), so agents can run plain `eliv open` / `eliv delegate` / `eliv runs` and always reach the matching build.
+- Any key/value pairs configured in the profile's `env` settings, overlaid by the project's `env` settings (both with `~` expanded).
+- `PATH` with the running daemon's own `eliv` binary directory prepended (on top of a profile or project `PATH` override if one is set, matched case-insensitively on Windows), so agents can run plain `eliv open` / `eliv delegate` / `eliv runs` and always reach the matching build.
 
 **Environment scrubbing:** `eliv-pty` removes session-scoped harness markers and daemon-only env vars listed in `SpawnSpec.env_remove` (`CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_EXECPATH`, `CLAUDE_CODE_MESSAGING_SOCKET`, `CLAUDE_CODE_MESSAGING_TOKEN`, `CLAUDE_CODE_CHILD_NOTES_DIR`, `CLAUDE_PID`, `CLAUDE_EFFORT`, `ANTIGRAVITY_*` session markers, `ELIV_DELEGATION_DEPTH`, `ELIV_LAUNCH_PROMPT`, `ELIV_SHUTDOWN_TOKEN`, and inherited `NO_COLOR`) before applying `SpawnSpec.env`, while preserving user config variables (`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_GIT_BASH_PATH`, `ANTIGRAVITY_APP_DATA_DIR`). Starting `eliv serve` inside an existing Claude Code or Antigravity session (or from a non-colorized parent environment) therefore cannot leak parent session markers or monochrome mode into children.
 
