@@ -1,18 +1,19 @@
 use crate::git_exclude::{ensure_excluded, is_git_tracked, remove_excluded};
 use crate::import_util::{
-    ACTIVE_EXTERNALLY_WINDOW_MS, decode_file_uri, parse_timestamp_ms, path_matches_project,
-    read_tail_lines, summarize_import_text,
+    ACTIVE_EXTERNALLY_WINDOW_MS, decode_file_uri, file_mtime_ms, parse_timestamp_ms,
+    path_matches_project, read_tail_lines, summarize_import_text,
 };
 use crate::util::{
     base_env, json_str, push_or_merge_assistant, quote_exe, resolve_binary, scrub_env_keys,
     summarize_tool_args, truncate_output,
 };
 use crate::{
-    HarnessProvider, ImportDiscoveryQuery, LaunchPromptDelivery, NormalizedHookEvent, SessionContext,
-    SubagentHookEvent,
+    HarnessProvider, ImportDiscoveryQuery, LaunchPromptDelivery, NativeTitle, NativeTitleKind,
+    NativeTitleProbe, NormalizedHookEvent, SessionContext, SubagentHookEvent, TitleCursor,
 };
 use eliv_core::config::{ProfileConfig, expand_tilde, normalize_path};
 use eliv_core::error::{CoreError, Result};
+use eliv_core::titles::clean_native_title;
 use eliv_core::transcript::{TranscriptBlock, TranscriptDocument, TranscriptItem, TranscriptRole};
 use eliv_core::types::{
     HarnessKind, HookMode, ImportableSession, ProjectProviderStatus, ProviderCapabilities,
@@ -338,6 +339,7 @@ impl HarnessProvider for AgyProvider {
             native_session_id,
             transcript_path,
             prompt_text,
+            native_title: None,
             touched_file,
             next_status,
             record_activity: matches!(event_name, "PreInvocation" | "PostToolUse" | "Stop"),
@@ -387,6 +389,84 @@ impl HarnessProvider for AgyProvider {
         });
         all.truncate(query.limit);
         all
+    }
+
+    fn probe_native_title(
+        &self,
+        session: &SessionRecord,
+        profile: Option<&ProfileConfig>,
+        known_cursor: Option<TitleCursor>,
+    ) -> Option<NativeTitleProbe> {
+        let native_id = session.native_session_id.as_deref()?;
+        let db_path = resolve_agy_summaries_db(profile)?;
+        let cursor = agy_summaries_db_cursor(&db_path)?;
+        if known_cursor == Some(cursor) {
+            return None;
+        }
+        let conn = open_agy_summaries_ro(&db_path)?;
+        let title = query_agy_summary_title(&conn, native_id);
+        Some(NativeTitleProbe { title, cursor })
+    }
+
+    fn probe_native_titles_batch(
+        &self,
+        jobs: &[(&SessionRecord, Option<&ProfileConfig>, Option<TitleCursor>)],
+    ) -> Vec<Option<NativeTitleProbe>> {
+        struct DbTitleBatch<'a> {
+            cursor: TitleCursor,
+            entries: Vec<(usize, &'a str)>,
+        }
+
+        let mut results: Vec<Option<NativeTitleProbe>> = vec![None; jobs.len()];
+        let mut by_db: HashMap<PathBuf, DbTitleBatch<'_>> = HashMap::new();
+        for (idx, (session, profile, known_cursor)) in jobs.iter().enumerate() {
+            let Some(native_id) = session.native_session_id.as_deref() else {
+                continue;
+            };
+            let Some(db_path) = resolve_agy_summaries_db(*profile) else {
+                continue;
+            };
+            let Some(cursor) = agy_summaries_db_cursor(&db_path) else {
+                continue;
+            };
+            if *known_cursor == Some(cursor) {
+                continue;
+            }
+            by_db
+                .entry(db_path)
+                .or_insert_with(|| DbTitleBatch {
+                    cursor,
+                    entries: Vec::new(),
+                })
+                .entries
+                .push((idx, native_id));
+        }
+
+        for (db_path, batch) in by_db {
+            let Some(conn) = open_agy_summaries_ro(&db_path) else {
+                continue;
+            };
+            let Ok(mut stmt) = conn.prepare(
+                "SELECT title FROM conversation_summaries WHERE conversation_id = ?1 LIMIT 1",
+            ) else {
+                continue;
+            };
+            for (idx, native_id) in batch.entries {
+                let raw: Option<String> = stmt.query_row([native_id], |r| r.get(0)).ok();
+                let title = raw
+                    .as_deref()
+                    .and_then(clean_native_title)
+                    .map(|t| NativeTitle {
+                        title: t,
+                        kind: NativeTitleKind::Auto,
+                    });
+                results[idx] = Some(NativeTitleProbe {
+                    title,
+                    cursor: batch.cursor,
+                });
+            }
+        }
+        results
     }
 
     fn parse_transcript_lines(
@@ -528,6 +608,7 @@ impl HarnessProvider for AgyProvider {
             source_path: None,
             model,
             suggested_title: None,
+            suggested_title_is_custom: false,
             total_input_tokens: total_in,
             total_output_tokens: total_out,
             total_items,
@@ -553,6 +634,55 @@ fn agy_app_data_dirs(profile: Option<&ProfileConfig>) -> Vec<PathBuf> {
         }
     }
     dirs_out
+}
+
+fn resolve_agy_summaries_db(profile: Option<&ProfileConfig>) -> Option<PathBuf> {
+    for app_dir in agy_app_data_dirs(profile) {
+        let candidate = app_dir.join("conversation_summaries.db");
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+/// Combines `conversation_summaries.db` and its `-wal` journal metadata so SQLite WAL appends
+/// invalidate the sweep cursor without opening the database on every unchanged check.
+fn agy_summaries_db_cursor(db_path: &Path) -> Option<TitleCursor> {
+    let meta = std::fs::metadata(db_path).ok()?;
+    let mut file_len = i64::try_from(meta.len()).ok()?;
+    let mut mtime_ms = file_mtime_ms(&meta);
+    let mut wal_os = db_path.as_os_str().to_os_string();
+    wal_os.push("-wal");
+    if let Ok(wal_meta) = std::fs::metadata(PathBuf::from(wal_os)) {
+        file_len = file_len.saturating_add(i64::try_from(wal_meta.len()).unwrap_or(0));
+        mtime_ms = mtime_ms.max(file_mtime_ms(&wal_meta));
+    }
+    Some(TitleCursor { file_len, mtime_ms })
+}
+
+fn open_agy_summaries_ro(db_path: &Path) -> Option<Connection> {
+    let conn = Connection::open_with_flags(
+        db_path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .ok()?;
+    let _ = conn.busy_timeout(std::time::Duration::from_millis(500));
+    Some(conn)
+}
+
+fn query_agy_summary_title(conn: &Connection, native_id: &str) -> Option<NativeTitle> {
+    let raw: String = conn
+        .query_row(
+            "SELECT title FROM conversation_summaries WHERE conversation_id = ?1 LIMIT 1",
+            [native_id],
+            |row| row.get(0),
+        )
+        .ok()?;
+    clean_native_title(&raw).map(|title| NativeTitle {
+        title,
+        kind: NativeTitleKind::Auto,
+    })
 }
 
 fn resolve_agy_brain_transcript(app_dir: &Path, native_id: &str) -> Option<PathBuf> {
@@ -1056,6 +1186,130 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].native_session_id, "conv-hist-1");
         assert_eq!(found[0].title, "Inspect fallback history");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn agy_probes_single_and_batched_titles_from_summaries_db_with_cursor_cache() {
+        let dir = std::env::temp_dir().join(format!("eliv-agy-title-{}", uuid::Uuid::new_v4()));
+        let app_dir = dir.join("antigravity-cli");
+        std::fs::create_dir_all(&app_dir).unwrap();
+        let db_path = app_dir.join("conversation_summaries.db");
+
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE conversation_summaries (
+                conversation_id text PRIMARY KEY,
+                title text NOT NULL DEFAULT ''
+            );",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO conversation_summaries VALUES ('conv-1', 'AI Session Naming Design')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO conversation_summaries VALUES ('conv-2', 'Fix Terminal Resize')",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+
+        let mut env = std::collections::BTreeMap::new();
+        env.insert(
+            "ANTIGRAVITY_APP_DATA_DIR".to_string(),
+            normalize_path(&app_dir),
+        );
+        let profile = ProfileConfig {
+            harness: HarnessKind::Agy,
+            label: Some("Antigravity".to_string()),
+            binary: "agy".to_string(),
+            badge: None,
+            env,
+            interactive_args: vec![],
+            delegate_args: vec![],
+            allow_delegation: Some(false),
+            model: None,
+            models: vec![],
+            effort: None,
+            cache_warning: None,
+        };
+        let make_session = |id: &str, native_id: &str| SessionRecord {
+            id: id.to_string(),
+            project_id: "p1".to_string(),
+            profile_name: "agy".to_string(),
+            harness: HarnessKind::Agy,
+            kind: eliv_core::types::SessionKind::Interactive,
+            parent_session_id: None,
+            title: "Antigravity session".to_string(),
+            title_source: eliv_core::types::TitleSource::Auto,
+            status: SessionStatus::Idle,
+            cwd: normalize_path(&dir),
+            git_branch: None,
+            git_dirty_files: None,
+            git_insertions: None,
+            git_deletions: None,
+            native_session_id: Some(native_id.to_string()),
+            transcript_path: None,
+            exit_code: None,
+            error_message: None,
+            created_at: 0,
+            updated_at: 0,
+            last_activity_at: 0,
+            settled_at: None,
+        };
+        let s1 = make_session("s1", "conv-1");
+        let s2 = make_session("s2", "conv-2");
+
+        let batch = AgyProvider.probe_native_titles_batch(&[
+            (&s1, Some(&profile), None),
+            (&s2, Some(&profile), None),
+        ]);
+        let p1 = batch[0].as_ref().expect("probe s1");
+        let p2 = batch[1].as_ref().expect("probe s2");
+        assert_eq!(
+            p1.title,
+            Some(NativeTitle {
+                title: "AI Session Naming Design".to_string(),
+                kind: NativeTitleKind::Auto,
+            })
+        );
+        assert_eq!(
+            p2.title,
+            Some(NativeTitle {
+                title: "Fix Terminal Resize".to_string(),
+                kind: NativeTitleKind::Auto,
+            })
+        );
+
+        // Matching cursor skips reopening SQLite.
+        assert!(
+            AgyProvider
+                .probe_native_title(&s1, Some(&profile), Some(p1.cursor))
+                .is_none()
+        );
+
+        // Updating the title in WAL mode changes the cursor and returns the updated title.
+        let conn = Connection::open(&db_path).unwrap();
+        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+        conn.execute(
+            "UPDATE conversation_summaries SET title = 'Updated Naming Design' WHERE conversation_id = 'conv-1'",
+            [],
+        )
+        .unwrap();
+        let updated = AgyProvider
+            .probe_native_title(&s1, Some(&profile), Some(p1.cursor))
+            .expect("updated probe");
+        assert_eq!(
+            updated.title,
+            Some(NativeTitle {
+                title: "Updated Naming Design".to_string(),
+                kind: NativeTitleKind::Auto,
+            })
+        );
+        drop(conn);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

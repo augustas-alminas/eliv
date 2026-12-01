@@ -1,5 +1,6 @@
 use crate::error::{CoreError, Result};
 use crate::git::GitSnapshot;
+use crate::titles::TitleOrigin;
 use crate::types::{
     DelegationMessageRecord, DelegationRunRecord, DelegationState, DelegationSummary, FileSource,
     HarnessKind, ProjectPatch, ProjectRecord, SessionFileRecord, SessionKind, SessionRecord, SessionStatus,
@@ -234,6 +235,34 @@ ALTER TABLE projects ADD COLUMN launch_args TEXT;
 ALTER TABLE projects ADD COLUMN env TEXT;
 "#;
 
+/// Per-session title provenance (`TitleOrigin`) and read cursor for native harness title syncing.
+const MIGRATION_V3: &str = r#"
+CREATE TABLE IF NOT EXISTS session_titles (
+    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+    origin     TEXT NOT NULL,
+    file_len   INTEGER NOT NULL DEFAULT 0,
+    mtime_ms   INTEGER NOT NULL DEFAULT 0,
+    scanned_at INTEGER NOT NULL
+);
+"#;
+
+/// One `session_titles` row: how the current title was produced and the backing file/DB cursor last checked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionTitleMeta {
+    pub origin: TitleOrigin,
+    pub file_len: i64,
+    pub mtime_ms: i64,
+}
+
+/// Outcome of an atomic [`Db::apply_session_title`] attempt.
+#[derive(Debug, Clone)]
+pub enum TitleApplyResult {
+    NotFound,
+    LockedByUser(SessionRecord),
+    Unchanged(SessionRecord),
+    Updated(SessionRecord),
+}
+
 /// One `session_compactions` row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SessionCompaction {
@@ -314,6 +343,13 @@ impl Db {
             conn.execute_batch(MIGRATION_V2)?;
             conn.execute(
                 "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (2, ?1)",
+                params![now_ms()],
+            )?;
+        }
+        if current_version < 3 {
+            conn.execute_batch(MIGRATION_V3)?;
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (3, ?1)",
                 params![now_ms()],
             )?;
         }
@@ -698,18 +734,153 @@ impl Db {
         title: &str,
         source: TitleSource,
     ) -> Result<Option<SessionRecord>> {
+        let origin = TitleOrigin::infer(title, source);
+        match self.apply_session_title(id, title, origin, None, true)? {
+            TitleApplyResult::NotFound => Ok(None),
+            TitleApplyResult::LockedByUser(rec)
+            | TitleApplyResult::Unchanged(rec)
+            | TitleApplyResult::Updated(rec) => Ok(Some(rec)),
+        }
+    }
+
+    /// Atomically applies a session title update under the SQLite lock, enforcing [`TitleOrigin`] precedence
+    /// and a strict `TitleSource::User` lock (unless `force` is `true`). Never modifies `last_activity_at`.
+    pub fn apply_session_title(
+        &self,
+        id: &str,
+        title: &str,
+        origin: TitleOrigin,
+        cursor: Option<(i64, i64)>,
+        force: bool,
+    ) -> Result<TitleApplyResult> {
         let conn = self.lock();
+        let Some(session) = query_session_by_id(&conn, id)? else {
+            return Ok(TitleApplyResult::NotFound);
+        };
+        let existing_meta = query_session_title_meta(&conn, id)?;
+        let current_origin = if session.title_source == TitleSource::User {
+            TitleOrigin::User
+        } else {
+            existing_meta
+                .map(|m| m.origin)
+                .unwrap_or_else(|| TitleOrigin::infer(&session.title, session.title_source))
+        };
+
         let ts = now_ms();
-        let changed = conn.execute(
+
+        if !force && current_origin == TitleOrigin::User && origin != TitleOrigin::User {
+            return Ok(TitleApplyResult::LockedByUser(session));
+        }
+
+        if !force && !current_origin.can_be_replaced_by(origin) {
+            if let Some((file_len, mtime_ms)) = cursor {
+                upsert_session_title_meta(
+                    &conn,
+                    id,
+                    SessionTitleMeta {
+                        origin: current_origin,
+                        file_len,
+                        mtime_ms,
+                    },
+                    ts,
+                )?;
+            }
+            return Ok(TitleApplyResult::Unchanged(session));
+        }
+
+        let next_source = origin.to_title_source();
+        let (file_len, mtime_ms) = cursor.unwrap_or_else(|| {
+            existing_meta
+                .map(|m| (m.file_len, m.mtime_ms))
+                .unwrap_or((0, 0))
+        });
+
+        upsert_session_title_meta(
+            &conn,
+            id,
+            SessionTitleMeta {
+                origin,
+                file_len,
+                mtime_ms,
+            },
+            ts,
+        )?;
+
+        if session.title == title && session.title_source == next_source {
+            return Ok(TitleApplyResult::Unchanged(session));
+        }
+
+        conn.execute(
             "UPDATE sessions
              SET title = ?1, title_source = ?2, updated_at = ?3
              WHERE id = ?4",
-            params![title, source.as_str(), ts, id],
+            params![title, next_source.as_str(), ts, id],
         )?;
-        if changed == 0 {
-            return Ok(None);
+        let updated = query_session_by_id(&conn, id)?
+            .ok_or_else(|| CoreError::NotFound(format!("session {id}")))?;
+        Ok(TitleApplyResult::Updated(updated))
+    }
+
+    pub fn list_session_titles(&self) -> Result<HashMap<String, SessionTitleMeta>> {
+        let conn = self.lock();
+        let mut stmt =
+            conn.prepare("SELECT session_id, origin, file_len, mtime_ms FROM session_titles")?;
+        let mut out = HashMap::new();
+        for row in stmt.query_map([], |r| {
+            let origin_str: String = r.get(1)?;
+            Ok((
+                r.get::<_, String>(0)?,
+                SessionTitleMeta {
+                    origin: TitleOrigin::parse(&origin_str).unwrap_or(TitleOrigin::Prompt),
+                    file_len: r.get(2)?,
+                    mtime_ms: r.get(3)?,
+                },
+            ))
+        })? {
+            let (id, meta) = row?;
+            out.insert(id, meta);
         }
-        query_session_by_id(&conn, id)
+        Ok(out)
+    }
+
+    pub fn get_session_title_meta(&self, session_id: &str) -> Result<Option<SessionTitleMeta>> {
+        let conn = self.lock();
+        query_session_title_meta(&conn, session_id)
+    }
+
+    pub fn set_session_title_meta(&self, session_id: &str, meta: SessionTitleMeta) -> Result<()> {
+        let conn = self.lock();
+        upsert_session_title_meta(&conn, session_id, meta, now_ms())
+    }
+
+    /// Updates only the scanned cursor for `session_id`, preserving its recorded (or inferred) `TitleOrigin`.
+    pub fn set_session_title_cursor(
+        &self,
+        session_id: &str,
+        file_len: i64,
+        mtime_ms: i64,
+    ) -> Result<()> {
+        let conn = self.lock();
+        let Some(session) = query_session_by_id(&conn, session_id)? else {
+            return Ok(());
+        };
+        let origin = if session.title_source == TitleSource::User {
+            TitleOrigin::User
+        } else {
+            query_session_title_meta(&conn, session_id)?
+                .map(|m| m.origin)
+                .unwrap_or_else(|| TitleOrigin::infer(&session.title, session.title_source))
+        };
+        upsert_session_title_meta(
+            &conn,
+            session_id,
+            SessionTitleMeta {
+                origin,
+                file_len,
+                mtime_ms,
+            },
+            now_ms(),
+        )
     }
 
     pub fn set_session_settled(&self, id: &str, settled: bool) -> Result<Option<SessionRecord>> {
@@ -1479,6 +1650,42 @@ fn query_descendant_session_ids(conn: &Connection, id: &str) -> Result<Vec<Strin
     Ok(out)
 }
 
+fn query_session_title_meta(conn: &Connection, id: &str) -> Result<Option<SessionTitleMeta>> {
+    conn.query_row(
+        "SELECT origin, file_len, mtime_ms FROM session_titles WHERE session_id = ?1",
+        params![id],
+        |r| {
+            let origin_str: String = r.get(0)?;
+            Ok(SessionTitleMeta {
+                origin: TitleOrigin::parse(&origin_str).unwrap_or(TitleOrigin::Prompt),
+                file_len: r.get(1)?,
+                mtime_ms: r.get(2)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(Into::into)
+}
+
+fn upsert_session_title_meta(
+    conn: &Connection,
+    session_id: &str,
+    meta: SessionTitleMeta,
+    ts: i64,
+) -> Result<()> {
+    conn.execute(
+        "INSERT INTO session_titles (session_id, origin, file_len, mtime_ms, scanned_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(session_id) DO UPDATE SET
+             origin = excluded.origin,
+             file_len = excluded.file_len,
+             mtime_ms = excluded.mtime_ms,
+             scanned_at = excluded.scanned_at",
+        params![session_id, meta.origin.as_str(), meta.file_len, meta.mtime_ms, ts],
+    )?;
+    Ok(())
+}
+
 fn query_session_by_id(conn: &Connection, id: &str) -> Result<Option<SessionRecord>> {
     conn.query_row(
         "SELECT id, project_id, profile_name, harness, kind, parent_session_id,
@@ -1982,12 +2189,12 @@ mod tests {
             )
             .expect("v1 mark");
         }
-        let db = Db::open(&path).expect("upgrade to v2");
+        let db = Db::open(&path).expect("upgrade to v2+");
         let ver: i64 = db
             .lock()
             .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0))
             .expect("schema version");
-        assert_eq!(ver, 2);
+        assert!(ver >= 2);
 
         let project = db.upsert_project("p1", "Demo", "/tmp/demo", None).expect("project");
         assert!(project.launch_args.is_empty());
@@ -2135,5 +2342,126 @@ mod tests {
         assert!(db.list_session_touched_paths("s-multi").expect("after del").is_empty());
         assert!(db.list_session_pr_links("s-multi").expect("pr links del").is_empty());
         assert!(db.list_transcript_scan_cursors().expect("cursors del").is_empty());
+    }
+
+    #[test]
+    fn migrates_v2_to_v3_and_enforces_title_precedence_and_user_lock() {
+        let dir = std::env::temp_dir().join(format!(
+            "eliv-mig-v3-{}",
+            ulid::Ulid::new().to_string().to_lowercase()
+        ));
+        let path = dir.join("eliv.db");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        {
+            let conn = Connection::open(&path).expect("raw open");
+            conn.execute_batch(MIGRATION_V1).expect("v1");
+            conn.execute_batch(MIGRATION_V2).expect("v2");
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (2, 100)",
+                [],
+            )
+            .expect("v2 mark");
+        }
+        let db = Db::open(&path).expect("upgrade to v3");
+        let ver: i64 = db
+            .lock()
+            .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0))
+            .expect("schema version");
+        assert_eq!(ver, 3);
+
+        let project = db.upsert_project("p1", "Demo", "/tmp/demo", None).expect("project");
+        let created = db
+            .create_session(NewSession {
+                id: "s-title",
+                project_id: &project.id,
+                profile_name: "claude",
+                harness: HarnessKind::Claude,
+                kind: SessionKind::Interactive,
+                parent_session_id: None,
+                title: "Claude session",
+                title_source: TitleSource::Auto,
+                status: SessionStatus::Idle,
+                cwd: "/tmp/demo",
+                native_session_id: Some("native-1"),
+                transcript_path: None,
+                git: GitSnapshot::default(),
+                created_at: Some(1000),
+                last_activity_at: Some(2000),
+            })
+            .expect("session");
+
+        // 1. Default -> Prompt upgrades, preserves last_activity_at.
+        let r1 = db
+            .apply_session_title("s-title", "First prompt", TitleOrigin::Prompt, None, false)
+            .expect("prompt");
+        let s1 = match r1 {
+            TitleApplyResult::Updated(s) => s,
+            other => panic!("expected Updated, got {other:?}"),
+        };
+        assert_eq!(s1.title, "First prompt");
+        assert_eq!(s1.title_source, TitleSource::Auto);
+        assert_eq!(s1.last_activity_at, created.last_activity_at);
+
+        // 2. Subsequent Prompt does not overwrite Prompt.
+        let r2 = db
+            .apply_session_title("s-title", "Second prompt", TitleOrigin::Prompt, None, false)
+            .expect("second prompt");
+        assert!(matches!(r2, TitleApplyResult::Unchanged(s) if s.title == "First prompt"));
+
+        // 3. NativeAuto upgrades Prompt, and follows later NativeAuto updates.
+        let r3 = db
+            .apply_session_title("s-title", "Auth bug", TitleOrigin::NativeAuto, Some((100, 500)), false)
+            .expect("native auto");
+        assert!(matches!(r3, TitleApplyResult::Updated(s) if s.title == "Auth bug"));
+        let r4 = db
+            .apply_session_title("s-title", "Auth refactor", TitleOrigin::NativeAuto, Some((200, 600)), false)
+            .expect("native auto update");
+        assert!(matches!(r4, TitleApplyResult::Updated(s) if s.title == "Auth refactor"));
+
+        // 4. NativeCustom upgrades NativeAuto; stale NativeAuto cannot downgrade it.
+        let r5 = db
+            .apply_session_title("s-title", "Renamed in Claude", TitleOrigin::NativeCustom, Some((300, 700)), false)
+            .expect("native custom");
+        assert!(matches!(r5, TitleApplyResult::Updated(s) if s.title == "Renamed in Claude"));
+        let r6 = db
+            .apply_session_title("s-title", "Auth refactor", TitleOrigin::NativeAuto, Some((350, 750)), false)
+            .expect("stale native auto");
+        assert!(matches!(r6, TitleApplyResult::Unchanged(s) if s.title == "Renamed in Claude"));
+        assert_eq!(
+            db.get_session_title_meta("s-title").expect("meta"),
+            Some(SessionTitleMeta {
+                origin: TitleOrigin::NativeCustom,
+                file_len: 350,
+                mtime_ms: 750,
+            })
+        );
+
+        // 5. Agent (`eliv title`) upgrades NativeCustom; NativeCustom cannot clobber Agent.
+        let r7 = db
+            .apply_session_title("s-title", "Agent task title", TitleOrigin::Agent, None, false)
+            .expect("agent");
+        assert!(matches!(r7, TitleApplyResult::Updated(s) if s.title == "Agent task title"));
+        let r8 = db
+            .apply_session_title("s-title", "Renamed in Claude", TitleOrigin::NativeCustom, None, false)
+            .expect("native custom after agent");
+        assert!(matches!(r8, TitleApplyResult::Unchanged(s) if s.title == "Agent task title"));
+
+        // 6. User rename locks strictly against every automatic source.
+        let r9 = db
+            .apply_session_title("s-title", "Pinned by user", TitleOrigin::User, None, false)
+            .expect("user");
+        assert!(matches!(r9, TitleApplyResult::Updated(s) if s.title == "Pinned by user" && s.title_source == TitleSource::User));
+        for origin in [TitleOrigin::Prompt, TitleOrigin::NativeAuto, TitleOrigin::NativeCustom, TitleOrigin::Agent] {
+            let locked = db
+                .apply_session_title("s-title", "Attempted overwrite", origin, None, false)
+                .expect("locked check");
+            assert!(matches!(locked, TitleApplyResult::LockedByUser(s) if s.title == "Pinned by user"));
+        }
+
+        // 7. Deleting session cascades to session_titles.
+        db.delete_session("s-title").expect("delete");
+        assert!(db.get_session_title_meta("s-title").expect("after del").is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

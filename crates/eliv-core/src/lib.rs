@@ -10,12 +10,13 @@ pub mod launch;
 pub mod preferences;
 pub mod profiles;
 pub mod search;
+pub mod titles;
 pub mod transcript;
 pub mod types;
 pub mod workspace;
 
 pub use config::ElivConfig;
-pub use db::Db;
+pub use db::{Db, SessionTitleMeta, TitleApplyResult};
 pub use drafts::{DraftPatch, DraftRecord, NewDraft};
 pub use error::{CoreError, Result};
 pub use preferences::{
@@ -24,6 +25,7 @@ pub use preferences::{
     WorkbenchState, WorkbenchStatePatch,
 };
 pub use profiles::ProfileRecord;
+pub use titles::TitleOrigin;
 pub use transcript::{
     CompactionTail, TranscriptBlock, TranscriptDocument, TranscriptItem, TranscriptRole, compaction_tail,
 };

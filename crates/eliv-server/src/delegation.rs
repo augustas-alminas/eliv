@@ -289,9 +289,17 @@ impl DelegationCoordinator {
             )));
         }
 
-        let (title, title_source) = match req.title.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            Some(t) => (t.to_string(), TitleSource::User),
-            None => (summarize_prompt_title(&prompt), TitleSource::Auto),
+        let (title, title_source, title_origin) = match req
+            .title
+            .as_deref()
+            .and_then(eliv_core::titles::clean_manual_title)
+        {
+            Some(t) => (t, TitleSource::User, eliv_core::TitleOrigin::User),
+            None => (
+                summarize_prompt_title(&prompt),
+                TitleSource::Auto,
+                eliv_core::TitleOrigin::Prompt,
+            ),
         };
 
         let session_id = ulid::Ulid::new().to_string();
@@ -317,6 +325,14 @@ impl DelegationCoordinator {
                 last_activity_at: None,
             })
             .map_err(|e| DelegationError::Internal(e.to_string()))?;
+        let _ = state.db.set_session_title_meta(
+            &session_id,
+            eliv_core::SessionTitleMeta {
+                origin: title_origin,
+                file_len: 0,
+                mtime_ms: 0,
+            },
+        );
 
         let run_rec = DelegationRunRecord {
             session_id: session_id.clone(),

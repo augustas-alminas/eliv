@@ -47,18 +47,7 @@ pub fn format_batched_followups(parent_title: &str, run_id: &str, bodies: &[&str
 
 /// Derives a concise single-line auto-title from a delegation prompt when `--title` is omitted.
 pub fn summarize_prompt_title(prompt: &str) -> String {
-    let first_line = prompt
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .unwrap_or("Delegated task");
-    let collapsed: String = first_line.split_whitespace().collect::<Vec<_>>().join(" ");
-    if collapsed.chars().count() <= 68 {
-        collapsed
-    } else {
-        let prefix: String = collapsed.chars().take(65).collect();
-        format!("{}...", prefix.trim_end())
-    }
+    eliv_core::titles::extract_prompt_title(prompt).unwrap_or_else(|| "Delegated task".to_string())
 }
 
 /// Truncates a reply safely on a UTF-8 and line boundary if it exceeds `max_bytes`.

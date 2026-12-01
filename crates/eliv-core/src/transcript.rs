@@ -112,6 +112,10 @@ pub struct TranscriptDocument {
     pub source_path: Option<String>,
     pub model: Option<String>,
     pub suggested_title: Option<String>,
+    /// True when `suggested_title` came from an explicit in-harness rename (Claude `custom-title`, Pi `session_info`)
+    /// rather than a harness auto-summary (Claude `ai-title`). Not serialized over HTTP.
+    #[serde(skip)]
+    pub suggested_title_is_custom: bool,
     pub total_input_tokens: u64,
     pub total_output_tokens: u64,
     pub total_items: usize,
@@ -143,6 +147,7 @@ impl TranscriptDocument {
             source_path: None,
             model: None,
             suggested_title: None,
+            suggested_title_is_custom: false,
             total_input_tokens: 0,
             total_output_tokens: 0,
             total_items: 0,
@@ -190,6 +195,7 @@ impl TranscriptDocument {
             source_path: self.source_path.clone(),
             model: self.model.clone(),
             suggested_title: self.suggested_title.clone(),
+            suggested_title_is_custom: self.suggested_title_is_custom,
             total_input_tokens: self.total_input_tokens,
             total_output_tokens: self.total_output_tokens,
             total_items: total,

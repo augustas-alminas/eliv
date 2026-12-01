@@ -99,12 +99,52 @@ pub enum SubagentHookEvent {
     ClearAll,
 }
 
+/// Distinguishes a harness auto-generated summary (e.g. Claude `ai-title`, Agy summary) from an
+/// explicit in-harness rename (e.g. Claude `/rename` `custom-title`, Pi `/name` `session_info`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativeTitleKind {
+    Auto,
+    Custom,
+}
+
+impl NativeTitleKind {
+    pub fn to_origin(self) -> eliv_core::TitleOrigin {
+        match self {
+            Self::Auto => eliv_core::TitleOrigin::NativeAuto,
+            Self::Custom => eliv_core::TitleOrigin::NativeCustom,
+        }
+    }
+}
+
+/// A title extracted from a harness's native transcript, local index, or hook payload.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NativeTitle {
+    pub title: String,
+    pub kind: NativeTitleKind,
+}
+
+/// File or DB cursor (`file_len`, `mtime_ms`) used to skip unchanged backing stores during sweeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TitleCursor {
+    pub file_len: i64,
+    pub mtime_ms: i64,
+}
+
+/// Result of probing a session's native title store when it exists and changed since `known_cursor`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NativeTitleProbe {
+    pub title: Option<NativeTitle>,
+    pub cursor: TitleCursor,
+}
+
 /// Unified lifecycle signal normalized from a provider's raw hook payload.
 #[derive(Debug, Default, Clone)]
 pub struct NormalizedHookEvent {
     pub native_session_id: Option<String>,
     pub transcript_path: Option<String>,
     pub prompt_text: Option<String>,
+    /// Native session title reported directly by a hook (e.g. Pi `session_info_changed` / `sessionName`).
+    pub native_title: Option<NativeTitle>,
     pub touched_file: Option<(String, Option<String>)>,
     pub next_status: Option<(SessionStatus, Option<String>)>,
     pub record_activity: bool,
@@ -237,6 +277,28 @@ pub trait HarnessProvider: Send + Sync {
         Vec::new()
     }
 
+    /// Lightweight read-only probe for a session's native title/summary on disk.
+    /// Returns `None` when no backing store exists or when `known_cursor` already matches it.
+    fn probe_native_title(
+        &self,
+        _session: &SessionRecord,
+        _profile: Option<&ProfileConfig>,
+        _known_cursor: Option<TitleCursor>,
+    ) -> Option<NativeTitleProbe> {
+        None
+    }
+
+    /// Batch variant of [`Self::probe_native_title`] used during startup sweeps so DB-backed providers
+    /// (such as Antigravity's `conversation_summaries.db`) can open their index once per batch.
+    fn probe_native_titles_batch(
+        &self,
+        jobs: &[(&SessionRecord, Option<&ProfileConfig>, Option<TitleCursor>)],
+    ) -> Vec<Option<NativeTitleProbe>> {
+        jobs.iter()
+            .map(|(session, profile, cursor)| self.probe_native_title(session, *profile, *cursor))
+            .collect()
+    }
+
     /// Extension point for per-provider usage/quota probes.
     fn probe_usage(&self, _profile: &ProfileConfig) -> ProviderUsageSnapshot {
         ProviderUsageSnapshot {
@@ -296,6 +358,14 @@ pub fn resolve_transcript_path(
         }
     }
     provider_for(session.harness).resolve_transcript_path(session, profile)
+}
+
+/// Reads a regular file's `(file_len, mtime_ms)` cursor without opening it.
+pub fn file_title_cursor(path: &Path) -> Option<TitleCursor> {
+    let meta = std::fs::metadata(path).ok()?;
+    let file_len = i64::try_from(meta.len()).ok()?;
+    let mtime_ms = import_util::file_mtime_ms(&meta);
+    Some(TitleCursor { file_len, mtime_ms })
 }
 
 pub fn parse_transcript_file(

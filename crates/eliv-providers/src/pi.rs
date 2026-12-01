@@ -7,11 +7,13 @@ use crate::util::{
     scrub_env_keys, summarize_tool_args, truncate_output,
 };
 use crate::{
-    HarnessProvider, ImportDiscoveryQuery, LaunchPromptDelivery, NormalizedHookEvent, SessionContext,
-    TurnHookEvent,
+    HarnessProvider, ImportDiscoveryQuery, LaunchPromptDelivery, NativeTitle, NativeTitleKind,
+    NativeTitleProbe, NormalizedHookEvent, SessionContext, TitleCursor, TurnHookEvent,
+    file_title_cursor,
 };
 use eliv_core::config::{ProfileConfig, expand_tilde, normalize_path};
 use eliv_core::error::Result;
+use eliv_core::titles::clean_native_title;
 use eliv_core::transcript::{TranscriptBlock, TranscriptDocument, TranscriptItem, TranscriptRole};
 use eliv_core::types::{
     HarnessKind, HookMode, ImportableSession, ProjectProviderStatus, ProviderCapabilities,
@@ -27,6 +29,7 @@ const PI_EXTENSION_SOURCE: &str = r#"// ELIV ephemeral lifecycle hook extension 
 interface PiSessionManager {
   getSessionFile?: () => string | undefined;
   getSessionId?: () => string | undefined;
+  getSessionName?: () => string | undefined;
 }
 
 interface PiThemeLike {
@@ -54,6 +57,7 @@ interface PiSendOptions {
 interface PiHookApi {
   on(event: string, handler: (payload: unknown, ctx?: PiContext) => void | Promise<void>): void;
   sendUserMessage?: (content: string, options?: PiSendOptions) => void;
+  getSessionName?: () => string | undefined;
 }
 
 interface InboxMessage {
@@ -100,12 +104,18 @@ async function report(event: string, payload: unknown): Promise<void> {
   }
 }
 
-function extractSessionMeta(payload: unknown, ctx?: PiContext): Record<string, unknown> {
+function extractSessionMeta(
+  payload: unknown,
+  ctx?: PiContext,
+  pi?: PiHookApi,
+): Record<string, unknown> {
   const meta: Record<string, unknown> = { payload };
   const sessionFile = ctx?.sessionManager?.getSessionFile?.() ?? ctx?.sessionFile;
   const nativeId = ctx?.sessionManager?.getSessionId?.() ?? ctx?.sessionId;
+  const sessionName = ctx?.sessionManager?.getSessionName?.() ?? pi?.getSessionName?.();
   if (sessionFile) meta.sessionFile = sessionFile;
   if (nativeId) meta.sessionId = nativeId;
+  if (sessionName) meta.sessionName = sessionName;
   return meta;
 }
 
@@ -141,6 +151,7 @@ export default function elivExtension(pi: PiHookApi): void {
   let polling = false;
   let stopped = false;
   let lastRun: PiRunOutcome = {};
+  let pendingPrompt: string | undefined;
 
   async function runInboxLoop(): Promise<void> {
     if (polling || !delegated || typeof pi.sendUserMessage !== 'function') return;
@@ -210,7 +221,7 @@ export default function elivExtension(pi: PiHookApi): void {
   }
 
   pi.on('session_start', async (payload, ctx) => {
-    await report('session_start', extractSessionMeta(payload, ctx));
+    await report('session_start', extractSessionMeta(payload, ctx, pi));
     if (process.platform === 'win32') {
       if (!ensurePanelTheme(ctx)) setTimeout(() => ensurePanelTheme(ctx), 160);
     } else {
@@ -222,10 +233,24 @@ export default function elivExtension(pi: PiHookApi): void {
       void pullLaunchPrompt();
     }
   });
+  // Capture raw user prompt before skill/template expansion without delaying or intercepting input.
+  pi.on('input', (payload) => {
+    const text = (payload as { text?: unknown } | null)?.text;
+    if (typeof text === 'string' && text.trim().length > 0) {
+      pendingPrompt = text;
+    }
+  });
+  pi.on('session_info_changed', async (payload, ctx) => {
+    await report('session_info_changed', extractSessionMeta(payload, ctx, pi));
+  });
   pi.on('agent_start', async (payload, ctx) => {
     busy = true;
     lastRun = {};
-    await report('agent_start', extractSessionMeta(payload, ctx));
+    const prompt = pendingPrompt;
+    pendingPrompt = undefined;
+    const meta = extractSessionMeta(payload, ctx, pi);
+    if (prompt) meta.prompt = prompt;
+    await report('agent_start', meta);
   });
   pi.on('tool_result', (payload) => {
     void report('tool_result', payload);
@@ -240,7 +265,7 @@ export default function elivExtension(pi: PiHookApi): void {
     const aborted = (payload as { aborted?: unknown } | null)?.aborted === true;
     const outcome = lastRun;
     lastRun = {};
-    await report('agent_settled', { ...extractSessionMeta({ aborted }, ctx), aborted, ...outcome });
+    await report('agent_settled', { ...extractSessionMeta({ aborted }, ctx, pi), aborted, ...outcome });
   });
   pi.on('session_shutdown', () => {
     stopped = true;
@@ -483,6 +508,20 @@ impl HarnessProvider for PiProvider {
         } else {
             None
         };
+        let native_title = if matches!(
+            event_name,
+            "session_start" | "session_info_changed" | "agent_start" | "agent_settled"
+        ) {
+            json_str(payload, &["sessionName", "session_name", "name"])
+                .or_else(|| payload.pointer("/payload/name").and_then(Value::as_str))
+                .and_then(clean_native_title)
+                .map(|title| NativeTitle {
+                    title,
+                    kind: NativeTitleKind::Custom,
+                })
+        } else {
+            None
+        };
         let touched_file = if event_name == "tool_result" {
             let tool = json_str(payload, &["toolName", "tool"]).map(String::from);
             payload
@@ -521,6 +560,7 @@ impl HarnessProvider for PiProvider {
             native_session_id,
             transcript_path,
             prompt_text,
+            native_title,
             touched_file,
             next_status,
             record_activity: matches!(event_name, "agent_start" | "tool_result" | "agent_settled"),
@@ -568,6 +608,40 @@ impl HarnessProvider for PiProvider {
         discover_pi_sessions_in(&sessions_dir, query)
     }
 
+    fn probe_native_title(
+        &self,
+        session: &SessionRecord,
+        profile: Option<&ProfileConfig>,
+        known_cursor: Option<TitleCursor>,
+    ) -> Option<NativeTitleProbe> {
+        let path = crate::resolve_transcript_path(session, profile)?;
+        let cursor = file_title_cursor(&path)?;
+        if known_cursor == Some(cursor) {
+            return None;
+        }
+        let (head_lines, tail_lines) = read_head_and_tail_lines(&path, 64 * 1024, 128 * 1024).ok()?;
+        let mut custom_name: Option<String> = None;
+        for line in head_lines.iter().chain(tail_lines.iter()) {
+            if !line.contains("\"session_info\"") {
+                continue;
+            }
+            let Ok(v) = serde_json::from_str::<Value>(line) else {
+                continue;
+            };
+            if v.get("type").and_then(Value::as_str) == Some("session_info")
+                && let Some(raw) = json_str(&v, &["name", "title"])
+                && let Some(clean) = clean_native_title(raw)
+            {
+                custom_name = Some(clean);
+            }
+        }
+        let title = custom_name.map(|name| NativeTitle {
+            title: name,
+            kind: NativeTitleKind::Custom,
+        });
+        Some(NativeTitleProbe { title, cursor })
+    }
+
     fn parse_transcript_lines(
         &self,
         session_id: &str,
@@ -576,6 +650,7 @@ impl HarnessProvider for PiProvider {
     ) -> TranscriptDocument {
         let mut items: Vec<TranscriptItem> = Vec::new();
         let mut model: Option<String> = None;
+        let mut suggested_title: Option<String> = None;
         let mut total_in = 0u64;
         let mut total_out = 0u64;
 
@@ -586,6 +661,14 @@ impl HarnessProvider for PiProvider {
             let entry_type = v.get("type").and_then(Value::as_str).unwrap_or("");
             let ts = v.get("timestamp").and_then(Value::as_str).map(String::from);
 
+            if entry_type == "session_info" {
+                if let Some(raw) = json_str(&v, &["name", "title"])
+                    && let Some(clean) = clean_native_title(raw)
+                {
+                    suggested_title = Some(clean);
+                }
+                continue;
+            }
             if entry_type == "model_change" {
                 if let Some(m) = v.get("modelId").and_then(Value::as_str) {
                     model = Some(m.to_string());
@@ -668,6 +751,7 @@ impl HarnessProvider for PiProvider {
             }
         }
 
+        let suggested_title_is_custom = suggested_title.is_some();
         let total_items = items.len();
         TranscriptDocument {
             session_id: session_id.to_string(),
@@ -675,7 +759,8 @@ impl HarnessProvider for PiProvider {
             native_session_id,
             source_path: None,
             model,
-            suggested_title: None,
+            suggested_title,
+            suggested_title_is_custom,
             total_input_tokens: total_in,
             total_output_tokens: total_out,
             total_items,
@@ -1027,6 +1112,9 @@ mod tests {
         assert!(ext_src.contains("/launch-prompt"));
         assert!(ext_src.contains("ELIV_LAUNCH_PROMPT"));
         assert!(ext_src.contains("sendUserMessage"));
+        assert!(ext_src.contains("pi.on('input'"));
+        assert!(ext_src.contains("pi.on('session_info_changed'"));
+        assert!(ext_src.contains("getSessionName"));
         assert!(ext_src.contains("pi.on('agent_settled'"));
         assert!(!ext_src.contains("report('agent_end'"));
 
@@ -1159,6 +1247,86 @@ mod tests {
         assert_eq!(found[0].title, "Refactor terminal buffer");
         assert!(found[0].matches_project);
         assert!(found[0].transcript_path.is_some());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pi_session_info_changed_hook_and_transcript_probe_extract_custom_name() {
+        let renamed = PiProvider.normalize_hook(
+            "session_info_changed",
+            &serde_json::json!({"sessionName": "Refactor auth flow", "sessionId": "pi-1"}),
+        );
+        assert_eq!(renamed.next_status, None);
+        assert!(!renamed.record_activity);
+        assert!(!renamed.refresh_git);
+        assert_eq!(
+            renamed.native_title,
+            Some(NativeTitle {
+                title: "Refactor auth flow".to_string(),
+                kind: NativeTitleKind::Custom,
+            })
+        );
+
+        let dir = std::env::temp_dir().join(format!("eliv-pi-title-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("pi-1.jsonl");
+        std::fs::write(
+            &file,
+            format!(
+                "{}\n{}\n{}\n",
+                serde_json::json!({"type": "session", "id": "pi-1"}),
+                serde_json::json!({"type": "session_info", "name": "Old name"}),
+                serde_json::json!({"type": "session_info", "name": "Latest Pi name"})
+            ),
+        )
+        .unwrap();
+
+        let session = SessionRecord {
+            id: "s1".to_string(),
+            project_id: "p1".to_string(),
+            profile_name: "pi".to_string(),
+            harness: HarnessKind::Pi,
+            kind: eliv_core::types::SessionKind::Interactive,
+            parent_session_id: None,
+            title: "Pi session".to_string(),
+            title_source: eliv_core::types::TitleSource::Auto,
+            status: SessionStatus::Idle,
+            cwd: normalize_path(&dir),
+            git_branch: None,
+            git_dirty_files: None,
+            git_insertions: None,
+            git_deletions: None,
+            native_session_id: Some("pi-1".to_string()),
+            transcript_path: Some(normalize_path(&file)),
+            exit_code: None,
+            error_message: None,
+            created_at: 0,
+            updated_at: 0,
+            last_activity_at: 0,
+            settled_at: None,
+        };
+
+        let probe = PiProvider
+            .probe_native_title(&session, None, None)
+            .expect("probe");
+        assert_eq!(
+            probe.title,
+            Some(NativeTitle {
+                title: "Latest Pi name".to_string(),
+                kind: NativeTitleKind::Custom,
+            })
+        );
+        assert!(PiProvider.probe_native_title(&session, None, Some(probe.cursor)).is_none());
+
+        let lines: Vec<String> = std::fs::read_to_string(&file)
+            .unwrap()
+            .lines()
+            .map(String::from)
+            .collect();
+        let doc = PiProvider.parse_transcript_lines("s1", None, &lines);
+        assert_eq!(doc.suggested_title.as_deref(), Some("Latest Pi name"));
+        assert!(doc.suggested_title_is_custom);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
