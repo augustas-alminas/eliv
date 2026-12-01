@@ -1,10 +1,17 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const WHATS_CHANGED_HEADING = /^##\s+what['’]s\s+changed\s*$/im;
 const BOILERPLATE_SECTION = /(?:^|\n)##\s+(?:downloads|verification)\b[^\n]*\n[\s\S]*?(?=\n##\s|$)/giu;
 const HTML_COMMENT = /<!--[\s\S]*?-->/gu;
+const UPLOAD_MAX_ATTEMPTS = 3;
+const UPLOAD_RETRY_DELAY_MS = 2000;
+
+function sleep(ms) {
+  return new Promise((done) => setTimeout(done, ms));
+}
 
 /**
  * Extracts user-facing Markdown highlights from a GitHub Release body for `latest.json`.
@@ -44,7 +51,41 @@ export function patchManifestNotes(manifestText, releaseBody) {
   };
 }
 
-function main() {
+export async function uploadManifestWithFallback({
+  upload,
+  restoreFile = 'latest.json.backup',
+  targetFile = 'latest.json',
+  maxAttempts = UPLOAD_MAX_ATTEMPTS,
+  retryDelayMs = UPLOAD_RETRY_DELAY_MS,
+  sleepFn = sleep,
+}) {
+  let lastError;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      upload(targetFile);
+      return;
+    } catch (err) {
+      lastError = err;
+      if (attempt < maxAttempts) {
+        await sleepFn(retryDelayMs * attempt);
+      }
+    }
+  }
+
+  // `gh release upload --clobber` deletes the existing asset before uploading; try to restore the
+  // original asset so the release is not left without `latest.json` if the replacement upload fails.
+  try {
+    copyFileSync(restoreFile, targetFile);
+    upload(targetFile);
+    console.error('Upload failed; restored original latest.json to release.');
+  } catch (restoreErr) {
+    const detail = restoreErr instanceof Error ? restoreErr.message : String(restoreErr);
+    console.error(`Failed to restore original latest.json (${detail}); backup kept at ${restoreFile}.`);
+  }
+  throw lastError;
+}
+
+async function main() {
   const tag = process.env.RELEASE_TAG?.trim();
   const body = process.env.RELEASE_BODY ?? '';
   if (!tag) {
@@ -64,6 +105,7 @@ function main() {
   execFileSync('gh', ['release', 'download', tag, '-p', 'latest.json', '--clobber'], {
     stdio: 'inherit',
   });
+  copyFileSync('latest.json', 'latest.json.backup');
 
   const current = readFileSync('latest.json', 'utf8');
   const result = patchManifestNotes(current, body);
@@ -74,12 +116,16 @@ function main() {
 
   // Write UTF-8 without BOM so Tauri's updater JSON parser always reads it cleanly.
   writeFileSync('latest.json', result.text, 'utf8');
-  execFileSync('gh', ['release', 'upload', tag, 'latest.json', '--clobber'], {
-    stdio: 'inherit',
+  await uploadManifestWithFallback({
+    upload: (file) => {
+      execFileSync('gh', ['release', 'upload', tag, file, '--clobber'], {
+        stdio: 'inherit',
+      });
+    },
   });
   console.log(`Synced latest.json notes for ${tag} (${result.notes.length} chars).`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  main();
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+  await main();
 }
