@@ -11,7 +11,7 @@ All endpoints live under one Axum router (default `http://127.0.0.1:7420`). Ever
 | --- | --- |
 | `GET /api/health` | Daemon status, version, uptime seconds, OS platform |
 | `GET /api/bootstrap` | Initial UI snapshot: `version`, `config_path`, `ui`, `preferences` (`PreferencesView`), `workbench_state` (`WorkbenchState`), `session_ui` (per-session panel/tab map, up to 200 most recent), `model_catalog` (built-in models & reasoning efforts), `profiles` (SQLite profiles, including `badge`, `is_batch_shim`, optional `config_dir` and per-profile `cache_warning`), `projects` (with `actions`), `project_hooks`, `sessions` (with runtime `pty_alive`, `active_subagents`, `work`, matched `prs`, `compacted_at`, `unread_done`, and `cache_warning_dismissed_at`), `drafts` (every `DraftRecord` of a project that is not archived, the most recently edited first) |
-| `GET /api/preferences` | Effective user preferences (`theme`, `register`, `wide_layout`, `terminal`, `cache_warnings`, `recent_models`, `last_draft_project_id`) |
+| `GET /api/preferences` | Effective user preferences (`theme`, `register`, `wide_layout`, `terminal`, `cache_warnings`, `recent_models`, `last_draft_project_id`, `auto_download_updates`) |
 | `PATCH /api/preferences` | Update user preferences in SQLite (`400` on invalid value); broadcasts `preferences.updated` |
 | `GET /api/ui-state` | Persisted global workbench layout (`rail_mode`, `rail_width`, `rail_collapsed`, `preview_width`, `preview_ratio`, `file_tree_open`, `session_sidebar_open`, `session_width`, `sidebar_collapsed`) |
 | `PATCH /api/ui-state` | Update global workbench layout in SQLite; broadcasts `ui_state.updated` |

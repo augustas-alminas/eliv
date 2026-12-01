@@ -9,6 +9,7 @@
     toggleMaximizeWindow,
     useWorkbench,
   } from '$core';
+  import UpdateMenu from './UpdateMenu.svelte';
   import './titlebar.css';
 
   const store = useWorkbench();
@@ -89,6 +90,7 @@
   <div class="eliv-tb-drag" onmousedown={onDragMouseDown}></div>
 
   <div class="eliv-tb-right">
+    <UpdateMenu hasTools={showSessionControls} />
     {#if showSessionControls}
       <div class="eliv-tb-tools">
         <button

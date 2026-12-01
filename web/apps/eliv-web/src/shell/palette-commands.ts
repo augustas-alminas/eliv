@@ -1,6 +1,7 @@
 /* oxlint-disable prefer-readonly-parameter-types -- binds live WorkbenchStore and Toaster callbacks */
 import type { PaletteCommand, Toaster } from 'veil-ui';
 import { basename, sessionJumpEntries, type WorkbenchStore, type WorkspaceTab } from '$core';
+import { desktopUpdateCommands } from './palette-update-commands';
 import { buildSessionLifecycleEntries } from './titlebar-menu';
 
 /** Outputs past this many stay out of the palette; Activity still lists them all. */
@@ -134,6 +135,7 @@ function navigationCommands(store: WorkbenchStore): readonly PaletteCommand[] {
       },
     },
     ...settingsNavCommands(store),
+    ...desktopUpdateCommands(store),
   ];
 }
 

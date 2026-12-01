@@ -42,8 +42,11 @@
   $effect(() => store.start());
   $effect(() => trackPointerHeld(globalThis, document.documentElement));
   $effect(() =>
-    desktopUpdates.startBackgroundPolling(() => {
-      store.openSettings('general');
+    desktopUpdates.startBackgroundPolling({
+      getAutoDownload: () => store.termPrefs.autoDownloadUpdates,
+      onOpenSettings: () => {
+        store.openSettings('general');
+      },
     }),
   );
 

@@ -68,20 +68,39 @@ export {
 } from './draft-helpers';
 export { DraftsStore, type DraftHost } from './drafts.svelte';
 export {
+  applyDesktopUpdate,
   checkDesktopUpdate,
   closeWindow,
-  installDesktopUpdate,
+  downloadDesktopUpdate,
   invokeDesktop,
   isDesktopHost,
   isWindowMaximized,
   minimizeWindow,
+  parseDesktopUpdateProgress,
   requestNotificationPermission,
   sendDesktopNotification,
   startWindowDrag,
   toggleMaximizeWindow,
   type DesktopUpdateCheck,
+  type DesktopUpdateDownload,
+  type DesktopUpdateProgress,
 } from './desktop';
-export { desktopUpdates, DesktopUpdateStore } from './updates.svelte';
+export {
+  classifyLiveSessions,
+  extractReleaseHighlights,
+  formatDownloadProgress,
+  formatLastChecked,
+  formatReleaseDate,
+  formatUpdateBytes,
+  type LiveSessionBreakdown,
+} from './update-helpers';
+export {
+  desktopUpdates,
+  DesktopUpdateStore,
+  type DesktopUpdateTransport,
+  type UpdatePollingOptions,
+  type UpdateStatus,
+} from './updates.svelte';
 export {
   CacheWarningStore,
   evaluateExpiringSessions,
@@ -269,6 +288,8 @@ export {
 export { default as CompactedMark } from './CompactedMark.svelte';
 export { default as HarnessMark } from './HarnessMark.svelte';
 export { default as PathText } from './PathText.svelte';
+export { default as ReleaseNotesView } from './ReleaseNotesView.svelte';
+export { default as UpdateSessionNotice } from './UpdateSessionNotice.svelte';
 export {
   isOwnOpenPullRequest,
   prReviewBadge,

@@ -62,6 +62,8 @@ pub(crate) struct DesktopState {
     pub(crate) daemon: Mutex<ManagedDaemon>,
     pub(crate) daemon_origin: String,
     pub(crate) quitting: Arc<AtomicBool>,
+    pub(crate) updater: Mutex<updater::UpdaterState>,
+    pub(crate) updates_menu_item: Mutex<Option<MenuItem<tauri::Wry>>>,
 }
 
 fn show_and_focus_main(app: &AppHandle) {
@@ -191,6 +193,8 @@ fn main() {
         daemon: Mutex::new(ManagedDaemon::new(daemon_cfg)),
         daemon_origin: daemon_origin.clone(),
         quitting: Arc::clone(&quitting),
+        updater: Mutex::new(updater::UpdaterState::default()),
+        updates_menu_item: Mutex::new(None),
     };
 
     let app = tauri::Builder::default()
@@ -203,7 +207,8 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             updater::check_update,
-            updater::install_update
+            updater::download_update,
+            updater::apply_update
         ])
         .setup(move |app| {
             app.add_capability(updater::updater_capability(&daemon_origin, MAIN_WINDOW_LABEL))?;
@@ -217,6 +222,9 @@ fn main() {
                 MenuItem::with_id(app, MENU_BROWSER, "Open in Browser", true, None::<&str>)?;
             let updates_item =
                 MenuItem::with_id(app, MENU_UPDATES, "Check for Updates…", true, None::<&str>)?;
+            if let Ok(mut slot) = app.state::<DesktopState>().updates_menu_item.lock() {
+                *slot = Some(updates_item.clone());
+            }
             let sep = PredefinedMenuItem::separator(app)?;
             let quit_item = MenuItem::with_id(app, MENU_QUIT, "Quit ELIV", true, None::<&str>)?;
             let tray_menu = Menu::with_items(

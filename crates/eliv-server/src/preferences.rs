@@ -276,6 +276,7 @@ mod tests {
                 wide_layout: Some("fill".to_string()),
                 font_size: Some(16),
                 renderer: Some("dom".to_string()),
+                auto_download_updates: Some(false),
                 ..PreferencesPatch::default()
             }),
         )
@@ -286,6 +287,7 @@ mod tests {
         assert_eq!(updated.wide_layout, "fill");
         assert_eq!(updated.terminal.font_size, 16);
         assert_eq!(updated.terminal.renderer, "dom");
+        assert!(!updated.auto_download_updates);
 
         // Launch recording persists recent models & last project.
         record_session_launch_prefs(&state, "p1", "claude", Some("sonnet"));
