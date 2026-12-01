@@ -21,6 +21,11 @@ pub const DEFAULT_FONT_FAMILY: &str = "Cascadia Mono";
 pub const DEFAULT_FONT_SIZE: u16 = 14;
 pub const DEFAULT_LINE_HEIGHT: f32 = 1.0;
 pub const DEFAULT_RENDERER: &str = "webgl";
+pub const DEFAULT_AUTO_DOWNLOAD_UPDATES: bool = true;
+
+fn default_auto_download_updates() -> bool {
+    DEFAULT_AUTO_DOWNLOAD_UPDATES
+}
 
 pub const MIN_FONT_SIZE: u16 = 11;
 pub const MAX_FONT_SIZE: u16 = 22;
@@ -260,6 +265,8 @@ pub struct StoredPreferences {
     pub recent_models: BTreeMap<String, Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_draft_project_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_download_updates: Option<bool>,
 }
 
 /// Effective preferences delivered to clients (SQLite preferences with built-in defaults).
@@ -273,6 +280,8 @@ pub struct PreferencesView {
     pub recent_models: BTreeMap<String, Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_draft_project_id: Option<String>,
+    #[serde(default = "default_auto_download_updates")]
+    pub auto_download_updates: bool,
 }
 
 /// Partial update body for `PATCH /api/preferences`.
@@ -289,6 +298,7 @@ pub struct PreferencesPatch {
     pub cache_warnings: Option<BTreeMap<String, Option<CacheWarningConfig>>>,
     #[serde(default, deserialize_with = "deserialize_double_option")]
     pub last_draft_project_id: Option<Option<String>>,
+    pub auto_download_updates: Option<bool>,
 }
 
 /// Resolves SQLite preferences against built-in defaults.
@@ -363,6 +373,9 @@ pub fn resolve_preferences(stored: &StoredPreferences) -> PreferencesView {
         cache_warnings,
         recent_models: stored.recent_models.clone(),
         last_draft_project_id: stored.last_draft_project_id.clone(),
+        auto_download_updates: stored
+            .auto_download_updates
+            .unwrap_or(DEFAULT_AUTO_DOWNLOAD_UPDATES),
     }
 }
 
@@ -422,6 +435,9 @@ pub fn apply_preferences_patch(
         stored.last_draft_project_id = project_opt
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
+    }
+    if let Some(auto_download) = patch.auto_download_updates {
+        stored.auto_download_updates = Some(auto_download);
     }
 
     Ok(())
@@ -967,6 +983,7 @@ mod tests {
         assert_eq!(view.register, "current");
         assert_eq!(view.wide_layout, "center");
         assert_eq!(view.terminal.renderer, "webgl");
+        assert!(view.auto_download_updates);
 
         // UI edits persist in stored preferences and clamp values.
         apply_preferences_patch(
@@ -977,6 +994,7 @@ mod tests {
                 font_size: Some(99),
                 line_height: Some(1.15),
                 renderer: Some("dom".to_string()),
+                auto_download_updates: Some(false),
                 ..PreferencesPatch::default()
             },
         )
@@ -987,6 +1005,7 @@ mod tests {
         assert_eq!(view.terminal.font_size, MAX_FONT_SIZE);
         assert_eq!(view.terminal.line_height, 1.15);
         assert_eq!(view.terminal.renderer, "dom");
+        assert!(!view.auto_download_updates);
 
         // Invalid values are rejected.
         let err = apply_preferences_patch(
