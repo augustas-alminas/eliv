@@ -2,7 +2,19 @@
   --vl-popover-w: 384px;
   display: inline-flex;
   align-items: center;
-  padding-right: var(--vl-space-1);
+  gap: var(--vl-space-2);
+  padding-right: var(--vl-space-2);
+}
+
+.eliv-tb-upd[data-has-tools] {
+  padding-right: 0;
+}
+
+.eliv-tb-upd-sep {
+  width: var(--vl-line-width);
+  height: 14px;
+  background: var(--vl-line);
+  flex-shrink: 0;
 }
 
 .eliv-tb-upd > .vl-button {

@@ -12,6 +12,8 @@
   } from '$core';
   import './update-menu.css';
 
+  let { hasTools = false }: { readonly hasTools?: boolean } = $props();
+
   const store = useWorkbench();
   const inDesktop = isDesktopHost();
 
@@ -68,7 +70,12 @@
 </script>
 
 {#if inDesktop && desktopUpdates.showTitlebarPill}
-  <div class="eliv-tb-upd" data-state={desktopUpdates.status} bind:this={wrapEl}>
+  <div
+    class="eliv-tb-upd"
+    data-state={desktopUpdates.status}
+    data-has-tools={hasTools ? '' : undefined}
+    bind:this={wrapEl}
+  >
     <Popover
       label={pillLabel}
       icon={pillIcon}
@@ -157,5 +164,8 @@
         </div>
       {/snippet}
     </Popover>
+    {#if hasTools}
+      <span class="eliv-tb-upd-sep" aria-hidden="true"></span>
+    {/if}
   </div>
 {/if}

@@ -90,7 +90,7 @@
   <div class="eliv-tb-drag" onmousedown={onDragMouseDown}></div>
 
   <div class="eliv-tb-right">
-    <UpdateMenu />
+    <UpdateMenu hasTools={showSessionControls} />
     {#if showSessionControls}
       <div class="eliv-tb-tools">
         <button

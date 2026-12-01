@@ -1,17 +1,46 @@
-.eliv-upd-busy-list {
-  margin: var(--vl-space-1) 0;
-  padding-left: 0;
-  list-style: none;
-  display: grid;
-  gap: 2px;
-  font: var(--vl-type-body-sm);
+.eliv-upd-session-notice .vl-notice {
+  border-radius: var(--vl-radius);
+  border: var(--vl-line-width) solid color-mix(in srgb, var(--vl-warn-dot) 24%, transparent);
 }
 
-.eliv-upd-busy-item {
+.eliv-upd-busy-copy {
+  margin: 0;
+  font: var(--vl-type-body-sm);
+  color: var(--vl-ink-2);
+}
+
+.eliv-upd-busy-chips {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--vl-space-2);
+  flex-wrap: wrap;
+  gap: var(--vl-space-1);
+  margin: var(--vl-space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.eliv-upd-busy-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  max-width: 100%;
+  padding: 2px var(--vl-space-2);
+  border-radius: var(--vl-radius-sm);
+  border: var(--vl-line-width) solid color-mix(in srgb, var(--vl-line-strong) 70%, transparent);
+  background: color-mix(in srgb, var(--vl-surface) 72%, transparent);
+  font: var(--vl-type-meta);
+  color: var(--vl-ink);
+}
+
+.eliv-upd-busy-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 1.5px;
+  flex-shrink: 0;
+  background: var(--vl-info-dot);
+}
+
+.eliv-upd-busy-dot[data-state='waiting'] {
+  background: var(--vl-warn-dot);
 }
 
 .eliv-upd-busy-name {
@@ -19,21 +48,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-weight: var(--vl-weight-ui);
 }
 
 .eliv-upd-busy-state {
   flex-shrink: 0;
-  font: var(--vl-type-meta);
-  color: var(--vl-warn-ink);
+  color: var(--vl-ink-3);
 }
 
 .eliv-upd-busy-more {
-  font: var(--vl-type-meta);
-  color: var(--vl-ink-2);
-}
-
-.eliv-upd-busy-foot {
-  margin: var(--vl-space-1) 0 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--vl-space-1);
   font: var(--vl-type-meta);
   color: var(--vl-ink-2);
 }
