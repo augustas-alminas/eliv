@@ -860,10 +860,14 @@ async fn create_session(
     let rows = req.rows.unwrap_or(36);
     // Hold a pulled prompt before spawning so a fast extension pull or instant PTY exit can never race it.
     plan.prepare_spawn(&state);
-    if let Err(err) = state
-        .pty
-        .spawn(session_id.clone(), &spec, cols, rows, state.spawn_exit_handler())
-    {
+    if let Err(err) = state.pty.spawn_with_status(
+        session_id.clone(),
+        &spec,
+        cols,
+        rows,
+        state.spawn_exit_handler(),
+        state.spawn_status_handler(session_id.clone()),
+    ) {
         // Nothing ran: the row would only be an error entry with no terminal and no transcript. The draft, if there
         // was one, is untouched, so what was written is still there to send again.
         plan.abort_spawn(&state);
@@ -1124,12 +1128,13 @@ async fn import_session(
             let spec = provider.build_resume_spec(&profile, &existing, &ctx);
             state
                 .pty
-                .spawn(
+                .spawn_with_status(
                     existing.id.clone(),
                     &spec,
                     req.cols.unwrap_or(120),
                     req.rows.unwrap_or(36),
                     state.spawn_exit_handler(),
+                    state.spawn_status_handler(existing.id.clone()),
                 )
                 .map_err(|e| ApiError::internal(format!("Failed to resume session: {e}")))?;
         }
@@ -1215,12 +1220,13 @@ async fn import_session(
             project_env: &launch.env,
         };
         let spec = provider.build_resume_spec(&profile, &record, &ctx);
-        if let Err(err) = state.pty.spawn(
+        if let Err(err) = state.pty.spawn_with_status(
             record.id.clone(),
             &spec,
             req.cols.unwrap_or(120),
             req.rows.unwrap_or(36),
             state.spawn_exit_handler(),
+            state.spawn_status_handler(record.id.clone()),
         ) {
             let _ = state.db.update_session_status(
                 &record.id,
@@ -1608,7 +1614,14 @@ async fn resume_session(
     let rows = req.rows.unwrap_or(36);
     state
         .pty
-        .spawn(id.clone(), &spec, cols, rows, state.spawn_exit_handler())
+        .spawn_with_status(
+            id.clone(),
+            &spec,
+            cols,
+            rows,
+            state.spawn_exit_handler(),
+            state.spawn_status_handler(id.clone()),
+        )
         .map_err(|e| ApiError::internal(format!("Failed to resume session: {e}")))?;
     state.set_unread_done(&id, false);
 
@@ -3724,6 +3737,135 @@ mod tests {
             .and_then(|v| v.as_str())
             .unwrap_or("");
         assert!(ctx.contains("Also check lint"), "expected follow-up delivery, got: {out}");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn agy_osc7501_surfaces_waiting_and_coordinates_with_hooks_and_unread_done() {
+        use eliv_pty::{Osc7501State, Osc7501Status};
+
+        let (state, dir) = test_state();
+        let proj_norm = normalize_path(&dir);
+        let project = state.db.upsert_project("p", "Repo", &proj_norm, None).unwrap();
+        state
+            .db
+            .create_session(NewSession {
+                id: "agy-live",
+                project_id: &project.id,
+                profile_name: "agy",
+                harness: HarnessKind::Agy,
+                kind: SessionKind::Interactive,
+                parent_session_id: None,
+                title: "Agy session",
+                title_source: TitleSource::Auto,
+                status: SessionStatus::Idle,
+                cwd: &proj_norm,
+                native_session_id: None,
+                transcript_path: None,
+                git: GitSnapshot::default(),
+                created_at: None,
+                last_activity_at: None,
+            })
+            .unwrap();
+
+        let osc = |s: Osc7501State, msg: Option<&str>| Osc7501Status {
+            state: s,
+            kind: (s == Osc7501State::Blocked).then(|| "permission".to_string()),
+            app: Some("antigravity".to_string()),
+            id: None,
+            progress: None,
+            message: msg.map(String::from),
+        };
+        let post_agy = |event: &'static str, payload: serde_json::Value| {
+            let st = Arc::clone(&state);
+            async move {
+                let Json(v) = ingest_hook(
+                    State(st),
+                    Path("agy".to_string()),
+                    Json(HookIngestReq {
+                        session_id: "agy-live".to_string(),
+                        event: Some(event.to_string()),
+                        payload,
+                    }),
+                )
+                .await
+                .expect("ingest_hook");
+                v
+            }
+        };
+
+        let mut events_rx = state.events_tx.subscribe();
+
+        // 1. Untrusted folder trust prompt before any hook fires: Idle -> Waiting -> Idle (unread_done stays false).
+        assert!(state.apply_terminal_status(
+            "agy-live",
+            &osc(Osc7501State::Blocked, Some("Trust this folder?")),
+            true,
+        ));
+        assert_eq!(state.db.get_session("agy-live").unwrap().unwrap().status, SessionStatus::Waiting);
+        assert!(matches!(
+            events_rx.try_recv(),
+            Ok(ServerEvent::SessionUpsert { ref session }) if session.session.status == SessionStatus::Waiting
+        ));
+
+        assert!(state.apply_terminal_status("agy-live", &osc(Osc7501State::Idle, None), true));
+        assert_eq!(state.db.get_session("agy-live").unwrap().unwrap().status, SessionStatus::Idle);
+        assert!(!state.session_attention_of("agy-live").unread_done);
+
+        // 2. Normal turn with permission prompt where OSC 7501 Done arrives BEFORE Stop hook.
+        post_agy("SessionStart", serde_json::json!({ "conversationId": "c1" })).await;
+        post_agy("PreInvocation", serde_json::json!({ "lastUserInput": "run echo" })).await;
+        assert_eq!(state.db.get_session("agy-live").unwrap().unwrap().status, SessionStatus::Working);
+
+        // Redundant OSC 7501 Working is a no-op.
+        assert!(!state.apply_terminal_status("agy-live", &osc(Osc7501State::Working, None), true));
+
+        // Permission prompt moves session to Waiting immediately.
+        assert!(state.apply_terminal_status(
+            "agy-live",
+            &osc(Osc7501State::Blocked, Some("Approve Bash: echo hi")),
+            true,
+        ));
+        assert_eq!(state.db.get_session("agy-live").unwrap().unwrap().status, SessionStatus::Waiting);
+
+        // Approving returns session to Working immediately (before next PreInvocation).
+        assert!(state.apply_terminal_status("agy-live", &osc(Osc7501State::Working, None), true));
+        assert_eq!(state.db.get_session("agy-live").unwrap().unwrap().status, SessionStatus::Working);
+
+        // OSC 7501 Done transitions Working -> Idle and sets unread_done.
+        assert!(state.apply_terminal_status("agy-live", &osc(Osc7501State::Done, Some("DONE")), true));
+        assert_eq!(state.db.get_session("agy-live").unwrap().unwrap().status, SessionStatus::Idle);
+        assert!(state.session_attention_of("agy-live").unread_done);
+
+        // Subsequent Stop hook keeps status Idle and preserves unread_done.
+        // Note: `pty_alive` is false here because no real PTY was spawned, so verify directly via state
+        // before calling Stop, and verify reverse race order (OSC Done after Stop) below.
+        state.set_unread_done("agy-live", false);
+
+        // 3. Reverse race order: Stop hook fires before OSC 7501 Done.
+        post_agy("PreInvocation", serde_json::json!({ "lastUserInput": "second turn" })).await;
+        assert_eq!(state.db.get_session("agy-live").unwrap().unwrap().status, SessionStatus::Working);
+        post_agy("Stop", serde_json::json!({ "terminationReason": "NO_TOOL_CALL", "fullyIdle": true })).await;
+        assert_eq!(state.db.get_session("agy-live").unwrap().unwrap().status, SessionStatus::Idle);
+        state.set_unread_done("agy-live", true);
+        // Late OSC 7501 Done & Idle are no-ops and preserve unread_done.
+        assert!(!state.apply_terminal_status("agy-live", &osc(Osc7501State::Done, Some("DONE")), true));
+        assert!(!state.apply_terminal_status("agy-live", &osc(Osc7501State::Idle, None), true));
+        assert!(state.session_attention_of("agy-live").unread_done);
+
+        // 4. Error from OSC 7501 persists across Idle/Clear and surfaces error message.
+        post_agy("PreInvocation", serde_json::json!({ "lastUserInput": "third turn" })).await;
+        assert!(state.apply_terminal_status(
+            "agy-live",
+            &osc(Osc7501State::Error, Some("command failed")),
+            true,
+        ));
+        let err_rec = state.db.get_session("agy-live").unwrap().unwrap();
+        assert_eq!(err_rec.status, SessionStatus::Error);
+        assert_eq!(err_rec.error_message.as_deref(), Some("command failed"));
+        assert!(!state.apply_terminal_status("agy-live", &osc(Osc7501State::Idle, None), true));
+        assert_eq!(state.db.get_session("agy-live").unwrap().unwrap().status, SessionStatus::Error);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

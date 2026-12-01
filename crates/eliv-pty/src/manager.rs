@@ -1,3 +1,4 @@
+use crate::osc7501::{Osc7501Scanner, Osc7501Status};
 use crate::ring::RingBuffer;
 use anyhow::{Context, Result, anyhow};
 use bytes::Bytes;
@@ -60,6 +61,39 @@ impl PtyManager {
         cols: u16,
         rows: u16,
         on_exit: F,
+    ) -> Result<()>
+    where
+        F: FnOnce(PtyExitInfo) + Send + 'static,
+    {
+        self.spawn_inner(session_id, spec, cols, rows, on_exit, None)
+    }
+
+    /// Spawns a PTY and invokes `on_status` in arrival order for each live OSC 7501 status update.
+    /// Status updates are scanned only from live output, never replayed on WebSocket reconnect.
+    pub fn spawn_with_status<F, S>(
+        &self,
+        session_id: String,
+        spec: &SpawnSpec,
+        cols: u16,
+        rows: u16,
+        on_exit: F,
+        on_status: S,
+    ) -> Result<()>
+    where
+        F: FnOnce(PtyExitInfo) + Send + 'static,
+        S: FnMut(Osc7501Status) + Send + 'static,
+    {
+        self.spawn_inner(session_id, spec, cols, rows, on_exit, Some(Box::new(on_status)))
+    }
+
+    fn spawn_inner<F>(
+        &self,
+        session_id: String,
+        spec: &SpawnSpec,
+        cols: u16,
+        rows: u16,
+        on_exit: F,
+        mut on_status: Option<Box<dyn FnMut(Osc7501Status) + Send>>,
     ) -> Result<()>
     where
         F: FnOnce(PtyExitInfo) + Send + 'static,
@@ -133,6 +167,7 @@ impl PtyManager {
             .name(format!("eliv-pty-read-{reader_sid}"))
             .spawn(move || {
                 let mut buf = vec![0u8; 65_536];
+                let mut osc7501 = Osc7501Scanner::default();
                 loop {
                     match reader.read(&mut buf) {
                         Ok(0) => {
@@ -168,6 +203,9 @@ impl PtyManager {
                                 }
                             }
                             let _ = reader_active.output_tx.send(chunk);
+                            if let Some(cb) = on_status.as_mut() {
+                                osc7501.feed(raw, cb);
+                            }
                         }
                         Err(err) => {
                             debug!(session_id = %reader_sid, error = %err, "pty read ended");
