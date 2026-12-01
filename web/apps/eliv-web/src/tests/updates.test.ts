@@ -130,15 +130,17 @@ describe('update formatting helpers', () => {
 });
 
 describe('classifyLiveSessions', () => {
-  it('separates actively working or waiting sessions from idle live sessions and ignores dead PTYs', () => {
+  it('prioritizes waiting before working sessions, counts each group, and ignores dead PTYs', () => {
     const result = classifyLiveSessions([
       makeSession({ id: 'w1', status: 'working', pty_alive: true }),
       makeSession({ id: 'wait1', status: 'waiting', pty_alive: true }),
       makeSession({ id: 'idle1', status: 'idle', pty_alive: true }),
       makeSession({ id: 'dead1', status: 'working', pty_alive: false }),
     ]);
-    expect(result.busy.map((s) => s.id)).toEqual(['w1', 'wait1']);
+    expect(result.busy.map((s) => s.id)).toEqual(['wait1', 'w1']);
     expect(result.idle.map((s) => s.id)).toEqual(['idle1']);
+    expect(result.waitingCount).toBe(1);
+    expect(result.workingCount).toBe(1);
     expect(result.total).toBe(3);
   });
 });

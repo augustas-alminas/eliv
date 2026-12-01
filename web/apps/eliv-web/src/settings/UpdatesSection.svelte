@@ -155,7 +155,7 @@
         {/if}
 
         {#if desktopUpdates.isReady}
-          <UpdateSessionNotice breakdown={liveBreakdown} />
+          <UpdateSessionNotice breakdown={liveBreakdown} onselect={(id) => store.selectSession(id)} />
         {/if}
 
         {#if desktopUpdates.hasUpdate}

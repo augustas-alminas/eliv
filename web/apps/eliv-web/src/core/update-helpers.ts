@@ -3,6 +3,8 @@ import type { SessionView } from './types';
 export interface LiveSessionBreakdown {
   readonly busy: readonly SessionView[];
   readonly idle: readonly SessionView[];
+  readonly workingCount: number;
+  readonly waitingCount: number;
   readonly total: number;
 }
 
@@ -67,17 +69,27 @@ export function formatLastChecked(ts: number | null, nowMs = Date.now()): string
   return DATE_FMT.format(new Date(ts));
 }
 
-/** Splits live PTY sessions into actively working/waiting sessions vs idle terminals for restart confirmation. */
+/** Splits live PTY sessions into actively waiting/working sessions (waiting first) vs idle sessions. */
 export function classifyLiveSessions(sessions: readonly SessionView[]): LiveSessionBreakdown {
-  const busy: SessionView[] = [];
+  const waiting: SessionView[] = [];
+  const working: SessionView[] = [];
   const idle: SessionView[] = [];
   for (const session of sessions) {
     if (!session.pty_alive) continue;
-    if (session.status === 'working' || session.status === 'waiting') {
-      busy.push(session);
+    if (session.status === 'waiting') {
+      waiting.push(session);
+    } else if (session.status === 'working') {
+      working.push(session);
     } else {
       idle.push(session);
     }
   }
-  return { busy, idle, total: busy.length + idle.length };
+  const busy = [...waiting, ...working];
+  return {
+    busy,
+    idle,
+    workingCount: working.length,
+    waitingCount: waiting.length,
+    total: busy.length + idle.length,
+  };
 }

@@ -1,3 +1,7 @@
+.eliv-upd-session-notice {
+  min-width: 0;
+}
+
 .eliv-upd-session-notice .vl-notice {
   border-radius: var(--vl-radius);
   border: var(--vl-line-width) solid color-mix(in srgb, var(--vl-warn-dot) 24%, transparent);
@@ -13,9 +17,15 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--vl-space-1);
+  min-width: 0;
   margin: var(--vl-space-2) 0 0;
   padding: 0;
   list-style: none;
+}
+
+.eliv-upd-busy-chip-wrap {
+  max-width: 100%;
+  min-width: 0;
 }
 
 .eliv-upd-busy-chip {
@@ -23,12 +33,28 @@
   align-items: center;
   gap: var(--vl-space-1);
   max-width: 100%;
+  min-width: 0;
   padding: 2px var(--vl-space-2);
   border-radius: var(--vl-radius-sm);
   border: var(--vl-line-width) solid color-mix(in srgb, var(--vl-line-strong) 70%, transparent);
   background: color-mix(in srgb, var(--vl-surface) 72%, transparent);
   font: var(--vl-type-meta);
   color: var(--vl-ink);
+  text-align: left;
+}
+
+button.eliv-upd-busy-chip {
+  cursor: pointer;
+}
+
+button.eliv-upd-busy-chip:hover {
+  border-color: var(--vl-line-strong);
+  background: var(--vl-surface);
+}
+
+button.eliv-upd-busy-chip:focus-visible {
+  outline: var(--vl-focus-width) solid var(--vl-focus);
+  outline-offset: 1px;
 }
 
 .eliv-upd-busy-dot {
@@ -68,4 +94,12 @@
   margin: 0;
   font: var(--vl-type-meta);
   color: var(--vl-ink-3);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button.eliv-upd-busy-chip {
+    transition:
+      background-color var(--vl-duration-1) var(--vl-ease),
+      border-color var(--vl-duration-1) var(--vl-ease);
+  }
 }

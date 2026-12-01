@@ -86,7 +86,7 @@
         confirmingBusy = false;
       }}
     >
-      {#snippet children()}
+      {#snippet children(close)}
         <div class="eliv-upd-pop-head">
           <div class="eliv-upd-pop-copy">
             <h2 class="eliv-upd-pop-title">ELIV v{version}</h2>
@@ -126,7 +126,13 @@
         {/if}
 
         {#if desktopUpdates.status === 'ready'}
-          <UpdateSessionNotice breakdown={liveBreakdown} />
+          <UpdateSessionNotice
+            breakdown={liveBreakdown}
+            onselect={(id) => {
+              close();
+              store.selectSession(id);
+            }}
+          />
         {/if}
       {/snippet}
 
