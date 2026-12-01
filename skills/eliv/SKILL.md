@@ -11,6 +11,7 @@ description: >-
 When running inside ELIV (`ELIV_SESSION_ID` is set), these plain CLI helpers are available (zero MCP overhead):
 
 - `eliv open <path>[:line]` — open a file (HTML, Markdown, image, or source) in the user's preview panel.
+- `eliv title "<title>" [--session <id>] [--force]` — set or update the current session's title (`$ELIV_SESSION_ID` by default) when starting a task or shifting focus; respects manual user renames unless `--force` is passed.
 - `eliv profiles` — list configured profiles and whether delegation is enabled (`delegate=on|opt-in|off`).
 - `eliv delegate --to <profile> [--wait] [--timeout <dur>] [--json] [--title "..."] [--model <m>] [--effort <e>] [--cwd <dir>] "<prompt>"` — delegate a task to another configured profile (pass `-` to read the prompt from stdin). The child runs as a real interactive session the user can watch, approve, or step into. Prints the run ID line immediately; with `--wait`, blocks and prints the child's final answer.
 - `eliv runs wait <id>... [--timeout <dur>] [--json]` — block until the specified runs reply (returns immediately for already-finished runs).

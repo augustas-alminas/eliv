@@ -45,8 +45,8 @@ eliv/
 │   │                       # transcript cache, async git refresh, native folder picker & FS browser,
 │   │                       # scoped preview API, non-recursive notify file watcher, static UI serving,
 │   │                       # pull request caches (pulls.rs), compaction state (compaction.rs),
-│   │                       # transcript search (search.rs), per-project settings (projects.rs),
-│   │                       # companion side terminals & project action runner (companions.rs)
+│   │                       # native title sync (titles.rs), transcript search (search.rs),
+│   │                       # per-project settings (projects.rs), companion terminals (companions.rs)
 │   └── eliv-cli/           # Thin `eliv` binary (synchronous Tokio-free `eliv hook`, `delegate`, `runs`)
 ├── web/                    # Svelte 5 pnpm workspace (Veil design system + web frontend)
 │   ├── spec/               # Design principles, component map, OKLCH token generator
@@ -186,6 +186,15 @@ CREATE TABLE session_compactions (
     scanned_at   INTEGER NOT NULL
 );
 
+-- Per-session title provenance (`TitleOrigin`) and read cursor for native harness title sync (Migration V3)
+CREATE TABLE session_titles (
+    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+    origin     TEXT NOT NULL,        -- default | prompt | native_auto | native_custom | agent | user
+    file_len   INTEGER NOT NULL DEFAULT 0,
+    mtime_ms   INTEGER NOT NULL DEFAULT 0,
+    scanned_at INTEGER NOT NULL
+);
+
 -- New sessions being composed ("Session Drafts" below)
 CREATE TABLE session_drafts (
     id           TEXT PRIMARY KEY,   -- becomes the session's ID when the draft is sent
@@ -267,7 +276,8 @@ A project's `layout`, `base_branches`, and `actions` come from the SQLite column
 - **Durable `status`** (SQLite): `starting` → `idle` ⇄ `working` ⇄ `waiting` → `settled` (or `error`).
 - **Runtime `pty_alive`** (derived from `eliv-pty`, flattened into `SessionView`): `true` when a live PTY process is running.
 - **Daemon restart reconciliation:** `reconcile_on_startup()` resets active interactive sessions to `idle` and active delegated runs to `error`. Clicking a stopped or `settled` session opens its Transcript View immediately; **Resume** re-spawns the PTY via the provider's native resume flag.
-- **True last-turn activity (`last_activity_at`):** Advances only on session creation and real agent turns/actions (`UserPromptSubmit`, `PostToolUse`, `Stop`, `Notification`, `agent_start`, `tool_result`, `agent_settled`, `PreInvocation`). Resuming (`set_session_settled(..., false)`), `SessionStart`/`session_start`, stopping a PTY, or PTY exit only update `updated_at` and preserve `last_activity_at`.
+- **True last-turn activity (`last_activity_at`):** Advances only on session creation and real agent turns/actions (`UserPromptSubmit`, `PostToolUse`, `Stop`, `Notification`, `agent_start`, `tool_result`, `agent_settled`, `PreInvocation`). Resuming (`set_session_settled(..., false)`), `SessionStart`/`session_start`, `session_info_changed`, title updates, stopping a PTY, or PTY exit only update `updated_at` and preserve `last_activity_at`.
+- **Automatic session naming & user lock (`eliv-core/src/titles.rs`, `eliv-server/src/titles.rs`):** Auto-titles progress monotonically along `Default < Prompt < NativeAuto < NativeCustom < Agent` and follow updates at the same or higher tier while `title_source = 'auto'`, without touching `last_activity_at`. Once the user renames a session in ELIV or supplies an explicit `--title` (`title_source = 'user'`), automatic hooks, native probes, startup sweeps, and `eliv title` (without `--force`) never overwrite it.
 
 ---
 
