@@ -493,12 +493,13 @@ impl DelegationCoordinator {
                 .update_session_native(&launch.session_id, Some(native_id), None);
         }
 
-        if let Err(err) = state.pty.spawn(
+        if let Err(err) = state.pty.spawn_with_status(
             launch.session_id.clone(),
             &spec,
             120,
             36,
             state.spawn_exit_handler(),
+            state.spawn_status_handler(launch.session_id.clone()),
         ) {
             self.mark_spawn_failure(
                 state,
@@ -1205,7 +1206,14 @@ impl DelegationCoordinator {
 
         state
             .pty
-            .spawn(session.id.clone(), &spec, 120, 36, state.spawn_exit_handler())
+            .spawn_with_status(
+                session.id.clone(),
+                &spec,
+                120,
+                36,
+                state.spawn_exit_handler(),
+                state.spawn_status_handler(session.id.clone()),
+            )
             .map_err(|e| DelegationError::Internal(format!("Failed to resume child: {e}")))?;
 
         let _ = state
@@ -1622,6 +1630,25 @@ impl DelegationCoordinator {
             wait_notify: Arc::new(Notify::new()),
             inbox_notify: Arc::new(Notify::new()),
         });
+    }
+
+    /// Wakes held inbox listeners when a delegated child leaves `Waiting` via a non-hook status
+    /// signal (e.g. OSC 7501) and broadcasts its updated delegation status.
+    pub fn on_status_change(
+        &self,
+        state: &Arc<AppState>,
+        session: &SessionRecord,
+        prev_status: SessionStatus,
+    ) {
+        if session.kind != SessionKind::Delegated {
+            return;
+        }
+        if prev_status == SessionStatus::Waiting && session.status != SessionStatus::Waiting {
+            self.notify_inbox(&session.id);
+        }
+        if prev_status != session.status {
+            self.broadcast_update(state, &session.id);
+        }
     }
 
     fn broadcast_update(&self, state: &Arc<AppState>, session_id: &str) {

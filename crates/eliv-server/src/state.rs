@@ -277,6 +277,77 @@ pub fn apply_subagent_transition(
     (next_status, entry.active_subagents.len() != prev_count)
 }
 
+/// Pure transition helper for live OSC 7501 terminal status updates, coordinated with
+/// `SessionSubagentState` so terminal status signals never clear active hook-tracked subagent
+/// waiters or overwrite `Settled` / `Error` sessions on idle/clear.
+pub fn apply_terminal_status_transition(
+    entry: &mut SessionSubagentState,
+    current_status: eliv_core::SessionStatus,
+    osc: &eliv_pty::Osc7501Status,
+) -> Option<(eliv_core::SessionStatus, Option<String>)> {
+    use eliv_core::SessionStatus;
+    use eliv_providers::HookActor;
+    use eliv_pty::Osc7501State;
+
+    if current_status == SessionStatus::Settled {
+        return None;
+    }
+
+    match osc.state {
+        Osc7501State::Blocked => {
+            entry.mark_waiting(&HookActor::Main);
+            (current_status != SessionStatus::Waiting).then_some((SessionStatus::Waiting, None))
+        }
+        Osc7501State::Working => {
+            entry.main_turn_active = true;
+            entry.waiting_main = false;
+            if entry.has_waiters() {
+                (current_status != SessionStatus::Waiting).then_some((SessionStatus::Waiting, None))
+            } else {
+                (current_status != SessionStatus::Working).then_some((SessionStatus::Working, None))
+            }
+        }
+        Osc7501State::Done => {
+            entry.main_turn_active = false;
+            entry.waiting_main = false;
+            if entry.active_subagents.is_empty() {
+                entry.clear_all_waiters();
+                (current_status != SessionStatus::Idle).then_some((SessionStatus::Idle, None))
+            } else if entry.has_waiters() {
+                (current_status != SessionStatus::Waiting).then_some((SessionStatus::Waiting, None))
+            } else {
+                (current_status != SessionStatus::Working).then_some((SessionStatus::Working, None))
+            }
+        }
+        Osc7501State::Idle | Osc7501State::Clear => {
+            entry.main_turn_active = false;
+            entry.waiting_main = false;
+            if current_status == SessionStatus::Error {
+                return None;
+            }
+            if entry.active_subagents.is_empty() {
+                entry.clear_all_waiters();
+                (current_status != SessionStatus::Idle).then_some((SessionStatus::Idle, None))
+            } else if entry.has_waiters() {
+                (current_status != SessionStatus::Waiting).then_some((SessionStatus::Waiting, None))
+            } else {
+                (current_status != SessionStatus::Working).then_some((SessionStatus::Working, None))
+            }
+        }
+        Osc7501State::Error => {
+            entry.main_turn_active = false;
+            entry.active_subagents.clear();
+            entry.clear_all_waiters();
+            let err_msg = osc.message.clone();
+            if current_status == SessionStatus::Error && err_msg.is_none() {
+                None
+            } else {
+                Some((SessionStatus::Error, err_msg))
+            }
+        }
+    }
+}
+
 pub struct AppState {
     pub config: ElivConfig,
     pub config_path: PathBuf,
@@ -788,6 +859,92 @@ impl AppState {
         result
     }
 
+    /// Applies a live OSC 7501 terminal status update to `session_id`, persisting and broadcasting
+    /// when the effective session status changes. Returns `true` if a `SessionUpsert` was broadcast.
+    pub fn apply_terminal_status(
+        self: &Arc<Self>,
+        session_id: &str,
+        osc: &eliv_pty::Osc7501Status,
+        pty_alive: bool,
+    ) -> bool {
+        use eliv_core::{SessionKind, SessionStatus};
+        use eliv_pty::Osc7501State;
+
+        let Ok(Some(mut session)) = self.db.get_session(session_id) else {
+            return false;
+        };
+        if session.status == SessionStatus::Settled {
+            return false;
+        }
+
+        let prev_status = session.status;
+        let effective = {
+            let mut map = self
+                .session_subagents
+                .lock()
+                .expect("session subagents mutex poisoned");
+            let entry = map.entry(session_id.to_string()).or_default();
+            let next = apply_terminal_status_transition(entry, prev_status, osc);
+            if entry.is_idle_empty() {
+                map.remove(session_id);
+            }
+            next
+        };
+
+        let Some((next_status, err_msg)) = effective else {
+            return false;
+        };
+        if next_status == prev_status && err_msg.as_deref() == session.error_message.as_deref() {
+            return false;
+        }
+
+        let touch_activity = matches!(
+            osc.state,
+            Osc7501State::Working | Osc7501State::Blocked | Osc7501State::Done | Osc7501State::Error
+        );
+        let Ok(Some(updated)) = self.db.update_session_status(
+            session_id,
+            next_status,
+            None,
+            err_msg.as_deref(),
+            touch_activity,
+        ) else {
+            return false;
+        };
+        session = updated;
+
+        if session.kind == SessionKind::Interactive && session.parent_session_id.is_none() {
+            let finished_work = osc.state == Osc7501State::Done
+                && matches!(prev_status, SessionStatus::Working | SessionStatus::Starting)
+                && session.status == SessionStatus::Idle
+                && pty_alive;
+            if finished_work {
+                self.set_unread_done(session_id, true);
+            } else if session.status != SessionStatus::Idle || !pty_alive {
+                self.set_unread_done(session_id, false);
+            }
+        }
+
+        self.delegations.on_status_change(self, &session, prev_status);
+        let view = self.session_view(session);
+        self.broadcast(ServerEvent::SessionUpsert { session: view });
+        true
+    }
+
+    pub fn spawn_status_handler(
+        self: &Arc<Self>,
+        session_id: String,
+    ) -> impl FnMut(eliv_pty::Osc7501Status) + Send + 'static {
+        let state = Arc::clone(self);
+        move |osc| {
+            // Drop any trailing OSC 7501 bytes drained after the exit watcher already removed the PTY.
+            if !state.pty.is_alive(&session_id) {
+                return;
+            }
+            state.apply_terminal_status(&session_id, &osc, true);
+        }
+    }
+
     pub fn broadcast(&self, event: ServerEvent) {
         let _ = self.events_tx.send(event);
     }
@@ -1215,5 +1372,133 @@ mod tests {
         profile.harness = HarnessKind::Claude;
         assert!(unsafe_launch.check_shim(&profile, "Claude").is_ok());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn osc7501_transitions_cover_trust_permission_resume_error_and_subagent_guards() {
+        use eliv_providers::{HookActor, SubagentHookEvent};
+        use eliv_pty::{Osc7501State, Osc7501Status};
+
+        let osc = |state: Osc7501State, message: Option<&str>| Osc7501Status {
+            state,
+            kind: (state == Osc7501State::Blocked).then(|| "permission".to_string()),
+            app: Some("antigravity".to_string()),
+            id: None,
+            progress: None,
+            message: message.map(String::from),
+        };
+
+        let mut st = SessionSubagentState::default();
+
+        // 1. Untrusted folder on startup: Idle -> Blocked -> Idle.
+        assert_eq!(
+            apply_terminal_status_transition(&mut st, SessionStatus::Idle, &osc(Osc7501State::Idle, None)),
+            None
+        );
+        assert_eq!(
+            apply_terminal_status_transition(
+                &mut st,
+                SessionStatus::Idle,
+                &osc(Osc7501State::Blocked, Some("Trust this folder?"))
+            ),
+            Some((SessionStatus::Waiting, None))
+        );
+        assert!(st.waiting_main);
+        // Repeated Blocked does not emit duplicate transitions.
+        assert_eq!(
+            apply_terminal_status_transition(&mut st, SessionStatus::Waiting, &osc(Osc7501State::Blocked, None)),
+            None
+        );
+        assert_eq!(
+            apply_terminal_status_transition(&mut st, SessionStatus::Waiting, &osc(Osc7501State::Idle, None)),
+            Some((SessionStatus::Idle, None))
+        );
+        assert!(st.is_idle_empty());
+
+        // 2. Mid-turn prompt: Working -> Blocked -> Working -> Done.
+        assert_eq!(
+            apply_terminal_status_transition(&mut st, SessionStatus::Idle, &osc(Osc7501State::Working, None)),
+            Some((SessionStatus::Working, None))
+        );
+        assert_eq!(
+            apply_terminal_status_transition(&mut st, SessionStatus::Working, &osc(Osc7501State::Working, None)),
+            None
+        );
+        assert_eq!(
+            apply_terminal_status_transition(
+                &mut st,
+                SessionStatus::Working,
+                &osc(Osc7501State::Blocked, Some("Approve Bash: echo hi"))
+            ),
+            Some((SessionStatus::Waiting, None))
+        );
+        assert_eq!(
+            apply_terminal_status_transition(&mut st, SessionStatus::Waiting, &osc(Osc7501State::Working, None)),
+            Some((SessionStatus::Working, None))
+        );
+        assert_eq!(
+            apply_terminal_status_transition(&mut st, SessionStatus::Working, &osc(Osc7501State::Done, Some("DONE"))),
+            Some((SessionStatus::Idle, None))
+        );
+        assert!(st.is_idle_empty());
+
+        // 3. Error persists across Idle/Clear, clears on Working or Done.
+        assert_eq!(
+            apply_terminal_status_transition(
+                &mut st,
+                SessionStatus::Working,
+                &osc(Osc7501State::Error, Some("rate limit"))
+            ),
+            Some((SessionStatus::Error, Some("rate limit".to_string())))
+        );
+        assert_eq!(
+            apply_terminal_status_transition(&mut st, SessionStatus::Error, &osc(Osc7501State::Idle, None)),
+            None
+        );
+        assert_eq!(
+            apply_terminal_status_transition(&mut st, SessionStatus::Error, &osc(Osc7501State::Clear, None)),
+            None
+        );
+        assert_eq!(
+            apply_terminal_status_transition(&mut st, SessionStatus::Error, &osc(Osc7501State::Working, None)),
+            Some((SessionStatus::Working, None))
+        );
+
+        // 4. Settled sessions never reopen from terminal status escapes.
+        assert_eq!(
+            apply_terminal_status_transition(&mut st, SessionStatus::Settled, &osc(Osc7501State::Blocked, None)),
+            None
+        );
+        assert_eq!(
+            apply_terminal_status_transition(&mut st, SessionStatus::Settled, &osc(Osc7501State::Working, None)),
+            None
+        );
+
+        // 5. OSC 7501 Working/Done from the main thread never clears an active Claude subagent waiter.
+        let mut st = SessionSubagentState::default();
+        let _ = apply_subagent_transition(&mut st, SessionStatus::Idle, &hook(Some(SessionStatus::Working), None));
+        let _ = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Working,
+            &hook(Some(SessionStatus::Working), Some(SubagentHookEvent::Started("a1".into()))),
+        );
+        let _ = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Working,
+            &NormalizedHookEvent {
+                next_status: Some((SessionStatus::Waiting, None)),
+                actor: HookActor::Subagent("a1".into()),
+                ..NormalizedHookEvent::default()
+            },
+        );
+        assert_eq!(
+            apply_terminal_status_transition(&mut st, SessionStatus::Waiting, &osc(Osc7501State::Working, None)),
+            None
+        );
+        assert_eq!(
+            apply_terminal_status_transition(&mut st, SessionStatus::Waiting, &osc(Osc7501State::Done, None)),
+            None
+        );
+        assert!(st.waiting_subagents.contains("a1"));
     }
 }
