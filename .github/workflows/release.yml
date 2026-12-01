@@ -42,7 +42,25 @@ jobs:
           node-version: 22
 
       - name: Enable Corepack
-        run: corepack enable
+        working-directory: web
+        run: |
+          corepack enable
+          pnpm --version
+
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        shell: pwsh
+        working-directory: web
+        run: |
+          $store = (pnpm store path | Select-Object -Last 1).Trim()
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "store_path=$store" -Encoding utf8
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.store_path }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('web/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
 
       - name: Install web dependencies
         working-directory: web
@@ -56,9 +74,10 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
+          prefix-key: v1-rust
           workspaces: |
             . -> target
-            desktop -> desktop/target
+            desktop -> target
 
       - name: Build release eliv CLI & daemon
         run: cargo build --release --bin eliv
