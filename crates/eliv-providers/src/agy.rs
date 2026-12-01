@@ -20,7 +20,7 @@ use eliv_core::types::{
 };
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 pub const AGY_PROJECT_HOOKS_REL: &str = ".agents/hooks.json";
@@ -227,7 +227,7 @@ impl HarnessProvider for AgyProvider {
             program,
             args,
             cwd: ctx.cwd.to_path_buf(),
-            env: base_env(profile, ctx, true),
+            env: agy_env(profile, ctx),
             env_remove: scrub_env_keys(),
             assigned_native_id: None,
         }
@@ -252,7 +252,7 @@ impl HarnessProvider for AgyProvider {
             program,
             args,
             cwd: ctx.cwd.to_path_buf(),
-            env: base_env(profile, ctx, true),
+            env: agy_env(profile, ctx),
             env_remove: scrub_env_keys(),
             assigned_native_id: session.native_session_id.clone(),
         }
@@ -278,7 +278,7 @@ impl HarnessProvider for AgyProvider {
         args.extend(profile.delegate_args.iter().cloned());
         args.extend(ctx.project_args.iter().cloned());
 
-        let mut env = base_env(profile, ctx, true);
+        let mut env = agy_env(profile, ctx);
         env.insert("ELIV_DELEGATED".to_string(), "1".to_string());
         env.insert("ELIV_DELEGATION_DEPTH".to_string(), depth.to_string());
 
@@ -539,6 +539,24 @@ impl HarnessProvider for AgyProvider {
             items,
         }
     }
+}
+
+fn agy_env(profile: &ProfileConfig, ctx: &SessionContext<'_>) -> BTreeMap<String, String> {
+    let mut env = base_env(profile, ctx, true);
+    // Enable OSC 7501 terminal status reporting (`working`, `blocked`, `done`, `error`, `idle`) so
+    // ELIV surfaces permission/question/trust prompts in `Waiting` without relying on a startup
+    // terminal probe (Windows ConPTY answers DA1 before downstream terminals can reply).
+    let has_osc7501 = env.keys().any(|k| {
+        if cfg!(windows) {
+            k.eq_ignore_ascii_case("AGY_CLI_OSC7501")
+        } else {
+            k == "AGY_CLI_OSC7501"
+        }
+    });
+    if !has_osc7501 {
+        env.insert("AGY_CLI_OSC7501".to_string(), "on".to_string());
+    }
+    env
 }
 
 fn agy_app_data_dirs(profile: Option<&ProfileConfig>) -> Vec<PathBuf> {
@@ -1060,5 +1078,91 @@ mod tests {
         assert_eq!(found[0].title, "Inspect fallback history");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn agy_enables_osc7501_by_default_and_honors_overrides() {
+        let provider = AgyProvider;
+        let cwd = std::env::temp_dir();
+        let data_dir = std::env::temp_dir();
+        let empty_env = BTreeMap::new();
+        let ctx = SessionContext {
+            session_id: "s1",
+            project_id: "p1",
+            profile_name: "agy",
+            cwd: &cwd,
+            eliv_url: "http://127.0.0.1:4242",
+            data_dir: &data_dir,
+            eliv_exe: None,
+            project_args: &[],
+            project_env: &empty_env,
+        };
+        let profile = ProfileConfig::starter_for(HarnessKind::Agy);
+
+        let interactive = provider.build_interactive_spec(&profile, &ctx, None);
+        assert_eq!(
+            interactive.env.get("AGY_CLI_OSC7501").map(String::as_str),
+            Some("on")
+        );
+
+        let session = SessionRecord {
+            id: "s1".to_string(),
+            project_id: "p1".to_string(),
+            profile_name: "agy".to_string(),
+            harness: HarnessKind::Agy,
+            kind: eliv_core::types::SessionKind::Interactive,
+            parent_session_id: None,
+            title: "Agy session".to_string(),
+            title_source: eliv_core::types::TitleSource::Auto,
+            status: SessionStatus::Idle,
+            cwd: cwd.to_string_lossy().into_owned(),
+            native_session_id: Some("conv-1".to_string()),
+            transcript_path: None,
+            git_branch: None,
+            git_dirty_files: None,
+            git_insertions: None,
+            git_deletions: None,
+            exit_code: None,
+            error_message: None,
+            created_at: 0,
+            updated_at: 0,
+            last_activity_at: 0,
+            settled_at: None,
+        };
+        let resume = provider.build_resume_spec(&profile, &session, &ctx);
+        assert_eq!(
+            resume.env.get("AGY_CLI_OSC7501").map(String::as_str),
+            Some("on")
+        );
+
+        let delegate = provider.build_delegate_spec(&profile, &ctx, "hi", None, None, 1);
+        assert_eq!(
+            delegate.env.get("AGY_CLI_OSC7501").map(String::as_str),
+            Some("on")
+        );
+
+        // Profile env override is preserved.
+        let mut custom_profile = profile.clone();
+        custom_profile
+            .env
+            .insert("AGY_CLI_OSC7501".to_string(), "off".to_string());
+        let over_profile = provider.build_interactive_spec(&custom_profile, &ctx, None);
+        assert_eq!(
+            over_profile.env.get("AGY_CLI_OSC7501").map(String::as_str),
+            Some("off")
+        );
+
+        // Project env override is preserved.
+        let mut proj_env = BTreeMap::new();
+        proj_env.insert("AGY_CLI_OSC7501".to_string(), "off".to_string());
+        let proj_ctx = SessionContext {
+            project_env: &proj_env,
+            ..ctx
+        };
+        let over_project = provider.build_interactive_spec(&profile, &proj_ctx, None);
+        assert_eq!(
+            over_project.env.get("AGY_CLI_OSC7501").map(String::as_str),
+            Some("off")
+        );
     }
 }
