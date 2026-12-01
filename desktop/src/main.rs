@@ -2,6 +2,7 @@
 
 mod daemon;
 mod updater;
+mod user_path;
 
 use clap::Parser;
 use daemon::{DaemonConfig, ManagedDaemon, is_allowed_in_app_url};
@@ -47,6 +48,14 @@ struct DesktopCli {
     /// Serve a specific built frontend directory
     #[arg(long)]
     ui_dir: Option<PathBuf>,
+
+    /// Internal installer hook: add or remove a directory from HKCU\Environment\Path
+    #[arg(long, hide = true, value_enum)]
+    update_user_path: Option<user_path::UserPathAction>,
+
+    /// Directory for --update-user-path (defaults to ELIV_INSTDIR)
+    #[arg(long, hide = true, env = "ELIV_INSTDIR")]
+    user_path_dir: Option<PathBuf>,
 }
 
 pub(crate) struct DesktopState {
@@ -152,6 +161,17 @@ fn quit_cleanly(app: &AppHandle) {
 
 fn main() {
     let cli = DesktopCli::parse();
+    if let Some(action) = cli.update_user_path {
+        let Some(dir) = cli.user_path_dir else {
+            std::process::exit(2);
+        };
+        if let Err(err) = user_path::apply(action, &dir) {
+            eprintln!("eliv-desktop: failed to update user PATH: {err}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
     let config_path = cli
         .config
         .unwrap_or_else(ElivConfig::default_config_path);
