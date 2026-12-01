@@ -493,13 +493,12 @@ impl DelegationCoordinator {
                 .update_session_native(&launch.session_id, Some(native_id), None);
         }
 
-        if let Err(err) = state.pty.spawn_with_status(
+        if let Err(err) = state.spawn_session_pty(
             launch.session_id.clone(),
+            profile.harness,
             &spec,
             120,
             36,
-            state.spawn_exit_handler(),
-            state.spawn_status_handler(launch.session_id.clone()),
         ) {
             self.mark_spawn_failure(
                 state,
@@ -1205,15 +1204,7 @@ impl DelegationCoordinator {
         }
 
         state
-            .pty
-            .spawn_with_status(
-                session.id.clone(),
-                &spec,
-                120,
-                36,
-                state.spawn_exit_handler(),
-                state.spawn_status_handler(session.id.clone()),
-            )
+            .spawn_session_pty(session.id.clone(), profile.harness, &spec, 120, 36)
             .map_err(|e| DelegationError::Internal(format!("Failed to resume child: {e}")))?;
 
         let _ = state

@@ -130,18 +130,22 @@ describe('update formatting helpers', () => {
 });
 
 describe('classifyLiveSessions', () => {
-  it('prioritizes waiting before working sessions, counts each group, and ignores dead PTYs', () => {
+  it('prioritizes waiting, working/starting, and live shells before idle agents, and ignores dead PTYs', () => {
     const result = classifyLiveSessions([
+      makeSession({ id: 'sh1', harness: 'shell', status: 'idle', pty_alive: true }),
       makeSession({ id: 'w1', status: 'working', pty_alive: true }),
+      makeSession({ id: 'start1', status: 'starting', pty_alive: true }),
       makeSession({ id: 'wait1', status: 'waiting', pty_alive: true }),
       makeSession({ id: 'idle1', status: 'idle', pty_alive: true }),
       makeSession({ id: 'dead1', status: 'working', pty_alive: false }),
+      makeSession({ id: 'dead-sh', harness: 'shell', status: 'idle', pty_alive: false }),
     ]);
-    expect(result.busy.map((s) => s.id)).toEqual(['wait1', 'w1']);
+    expect(result.busy.map((s) => s.id)).toEqual(['wait1', 'w1', 'start1', 'sh1']);
     expect(result.idle.map((s) => s.id)).toEqual(['idle1']);
     expect(result.waitingCount).toBe(1);
-    expect(result.workingCount).toBe(1);
-    expect(result.total).toBe(3);
+    expect(result.workingCount).toBe(2);
+    expect(result.shellCount).toBe(1);
+    expect(result.total).toBe(5);
   });
 });
 

@@ -69,6 +69,10 @@ button.eliv-upd-busy-chip:focus-visible {
   background: var(--vl-warn-dot);
 }
 
+.eliv-upd-busy-dot[data-state='shell'] {
+  background: var(--vl-ink-3);
+}
+
 .eliv-upd-busy-name {
   min-width: 0;
   overflow: hidden;

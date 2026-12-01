@@ -7,6 +7,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: sync-updater-notes-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
 jobs:
   sync-latest-json:
     name: Sync latest.json release notes
@@ -23,3 +27,12 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
           RELEASE_BODY: ${{ github.event.release.body }}
         run: node .github/scripts/sync-updater-notes.mjs
+
+      - name: Preserve original latest.json backup on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: latest-json-backup-${{ github.event.release.tag_name }}
+          path: latest.json.backup
+          if-no-files-found: ignore
+          retention-days: 14

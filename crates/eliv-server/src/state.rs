@@ -861,6 +861,7 @@ impl AppState {
 
     /// Applies a live OSC 7501 terminal status update to `session_id`, persisting and broadcasting
     /// when the effective session status changes. Returns `true` if a `SessionUpsert` was broadcast.
+    /// Scoped to `HarnessKind::Agy`, which lacks native permission/prompt hooks.
     pub fn apply_terminal_status(
         self: &Arc<Self>,
         session_id: &str,
@@ -873,7 +874,7 @@ impl AppState {
         let Ok(Some(mut session)) = self.db.get_session(session_id) else {
             return false;
         };
-        if session.status == SessionStatus::Settled {
+        if session.harness != HarnessKind::Agy || session.status == SessionStatus::Settled {
             return false;
         }
 
@@ -929,6 +930,30 @@ impl AppState {
         let view = self.session_view(session);
         self.broadcast(ServerEvent::SessionUpsert { session: view });
         true
+    }
+
+    /// Spawns a session PTY, attaching the live OSC 7501 status scanner only for `agy` sessions.
+    pub fn spawn_session_pty(
+        self: &Arc<Self>,
+        session_id: String,
+        harness: HarnessKind,
+        spec: &eliv_core::SpawnSpec,
+        cols: u16,
+        rows: u16,
+    ) -> anyhow::Result<()> {
+        if harness == HarnessKind::Agy {
+            self.pty.spawn_with_status(
+                session_id.clone(),
+                spec,
+                cols,
+                rows,
+                self.spawn_exit_handler(),
+                self.spawn_status_handler(session_id),
+            )
+        } else {
+            self.pty
+                .spawn(session_id, spec, cols, rows, self.spawn_exit_handler())
+        }
     }
 
     pub fn spawn_status_handler(

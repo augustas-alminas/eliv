@@ -5,6 +5,7 @@ export interface LiveSessionBreakdown {
   readonly idle: readonly SessionView[];
   readonly workingCount: number;
   readonly waitingCount: number;
+  readonly shellCount: number;
   readonly total: number;
 }
 
@@ -69,27 +70,31 @@ export function formatLastChecked(ts: number | null, nowMs = Date.now()): string
   return DATE_FMT.format(new Date(ts));
 }
 
-/** Splits live PTY sessions into actively waiting/working sessions (waiting first) vs idle sessions. */
+/** Splits live PTY sessions into active/shell sessions needing confirmation (waiting, working/starting, live shells) vs idle agent sessions. */
 export function classifyLiveSessions(sessions: readonly SessionView[]): LiveSessionBreakdown {
   const waiting: SessionView[] = [];
   const working: SessionView[] = [];
+  const shells: SessionView[] = [];
   const idle: SessionView[] = [];
   for (const session of sessions) {
     if (!session.pty_alive) continue;
     if (session.status === 'waiting') {
       waiting.push(session);
-    } else if (session.status === 'working') {
+    } else if (session.status === 'working' || session.status === 'starting') {
       working.push(session);
+    } else if (session.harness === 'shell') {
+      shells.push(session);
     } else {
       idle.push(session);
     }
   }
-  const busy = [...waiting, ...working];
+  const busy = [...waiting, ...working, ...shells];
   return {
     busy,
     idle,
     workingCount: working.length,
     waitingCount: waiting.length,
+    shellCount: shells.length,
     total: busy.length + idle.length,
   };
 }
