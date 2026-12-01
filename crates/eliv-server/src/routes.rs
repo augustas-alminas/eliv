@@ -2630,7 +2630,7 @@ async fn ingest_hook(
 
     let hook_output = state
         .delegations
-        .handle_hook(&state, &session, &norm)
+        .handle_hook(&state, &session, prev_status, &norm)
         .await;
 
     let refresh_cwd = norm.refresh_git.then(|| session.cwd.clone());
@@ -3538,6 +3538,192 @@ mod tests {
         tokio::time::timeout(std::time::Duration::from_millis(200), notified)
             .await
             .expect("shutdown notify should trigger");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn claude_waiting_clears_on_ask_completion_and_preserves_parallel_subagent_prompt() {
+        let (state, dir) = test_state();
+        let proj_norm = normalize_path(&dir);
+        let project = state.db.upsert_project("p", "p", &proj_norm, None).unwrap();
+
+        let post = |sid: &str, event: &str, payload: serde_json::Value| {
+            let state = Arc::clone(&state);
+            let sid = sid.to_string();
+            let event = event.to_string();
+            async move {
+                ingest_hook(
+                    State(state),
+                    Path("claude".to_string()),
+                    Json(HookIngestReq {
+                        session_id: sid,
+                        event: Some(event),
+                        payload,
+                    }),
+                )
+                .await
+                .expect("ingest hook")
+                .0
+            }
+        };
+
+        // 1. Interactive session: ask/elicitation prompt clears back to Working on PostToolUse
+        //    and continues cleanly through subagent spawn and Stop.
+        state
+            .db
+            .create_session(NewSession {
+                id: "interactive-claude",
+                project_id: &project.id,
+                profile_name: "claude",
+                harness: HarnessKind::Claude,
+                kind: SessionKind::Interactive,
+                parent_session_id: None,
+                title: "Claude session",
+                title_source: TitleSource::Auto,
+                status: SessionStatus::Idle,
+                cwd: &proj_norm,
+                native_session_id: None,
+                transcript_path: None,
+                git: GitSnapshot::default(),
+                created_at: None,
+                last_activity_at: None,
+            })
+            .unwrap();
+
+        post("interactive-claude", "UserPromptSubmit", serde_json::json!({ "prompt": "Ask me" })).await;
+        assert_eq!(state.db.get_session("interactive-claude").unwrap().unwrap().status, SessionStatus::Working);
+
+        post(
+            "interactive-claude",
+            "Notification",
+            serde_json::json!({ "notification_type": "elicitation_dialog" }),
+        )
+        .await;
+        assert_eq!(state.db.get_session("interactive-claude").unwrap().unwrap().status, SessionStatus::Waiting);
+
+        post(
+            "interactive-claude",
+            "PostToolUse",
+            serde_json::json!({ "tool_name": "AskUserQuestion" }),
+        )
+        .await;
+        assert_eq!(state.db.get_session("interactive-claude").unwrap().unwrap().status, SessionStatus::Working);
+
+        // Parallel subagents: a1 hits permission_prompt while a2 runs tools and a3 spawns.
+        post("interactive-claude", "SubagentStart", serde_json::json!({ "agent_id": "a1" })).await;
+        post("interactive-claude", "SubagentStart", serde_json::json!({ "agent_id": "a2" })).await;
+        post(
+            "interactive-claude",
+            "Notification",
+            serde_json::json!({ "notification_type": "permission_prompt", "agent_id": "a1" }),
+        )
+        .await;
+        assert_eq!(state.db.get_session("interactive-claude").unwrap().unwrap().status, SessionStatus::Waiting);
+
+        post(
+            "interactive-claude",
+            "PostToolUse",
+            serde_json::json!({ "tool_name": "Read", "agent_id": "a2" }),
+        )
+        .await;
+        assert_eq!(state.db.get_session("interactive-claude").unwrap().unwrap().status, SessionStatus::Waiting);
+
+        post("interactive-claude", "SubagentStart", serde_json::json!({ "agent_id": "a3" })).await;
+        assert_eq!(state.db.get_session("interactive-claude").unwrap().unwrap().status, SessionStatus::Waiting);
+        assert_eq!(state.active_subagent_count("interactive-claude"), 3);
+
+        // Approving a1 returns the session to Working.
+        post(
+            "interactive-claude",
+            "PostToolUseFailure",
+            serde_json::json!({ "tool_name": "Bash", "agent_id": "a1" }),
+        )
+        .await;
+        assert_eq!(state.db.get_session("interactive-claude").unwrap().unwrap().status, SessionStatus::Working);
+
+        for id in ["a1", "a2", "a3"] {
+            post("interactive-claude", "SubagentStop", serde_json::json!({ "agent_id": id })).await;
+        }
+        post("interactive-claude", "Stop", serde_json::json!({})).await;
+        assert_eq!(state.db.get_session("interactive-claude").unwrap().unwrap().status, SessionStatus::Idle);
+
+        // 2. Delegated Claude child: queued parent follow-up is held while Waiting and delivered
+        //    on the PostToolUse that transitions Waiting back to Working.
+        state
+            .db
+            .create_session(NewSession {
+                id: "delegated-claude",
+                project_id: &project.id,
+                profile_name: "claude",
+                harness: HarnessKind::Claude,
+                kind: SessionKind::Delegated,
+                parent_session_id: Some("interactive-claude"),
+                title: "Child",
+                title_source: TitleSource::Auto,
+                status: SessionStatus::Working,
+                cwd: &proj_norm,
+                native_session_id: Some("native-dc"),
+                transcript_path: None,
+                git: GitSnapshot::default(),
+                created_at: None,
+                last_activity_at: None,
+            })
+            .unwrap();
+        state
+            .db
+            .create_delegation_run(&eliv_core::DelegationRunRecord {
+                session_id: "delegated-claude".to_string(),
+                prompt: "Run checks".to_string(),
+                state: eliv_core::DelegationState::Running,
+                model_override: None,
+                effort_override: None,
+                result_summary: None,
+                last_message: None,
+                replied_seq: None,
+                user_stepped_in: false,
+                started_at: eliv_core::now_ms(),
+                finished_at: None,
+            })
+            .unwrap();
+        state
+            .db
+            .insert_delegation_message("delegated-claude", 0, "Run checks", Some(eliv_core::now_ms()), Some("launch"))
+            .unwrap();
+
+        post("delegated-claude", "UserPromptSubmit", serde_json::json!({ "prompt": "Run checks" })).await;
+        post(
+            "delegated-claude",
+            "Notification",
+            serde_json::json!({ "notification_type": "permission_prompt" }),
+        )
+        .await;
+        assert_eq!(state.db.get_session("delegated-claude").unwrap().unwrap().status, SessionStatus::Waiting);
+
+        let Json(send_resp) = send_delegation_message(
+            State(Arc::clone(&state)),
+            Path("delegated-claude".to_string()),
+            Json(SendMessageReq {
+                body: "Also check lint".to_string(),
+            }),
+        )
+        .await
+        .expect("queue follow-up");
+        assert_eq!(send_resp.delivery, "queued (waiting for approval)");
+
+        // Resuming via PostToolUse transitions Waiting -> Working and injects the queued follow-up.
+        let out = post(
+            "delegated-claude",
+            "PostToolUse",
+            serde_json::json!({ "tool_name": "Bash" }),
+        )
+        .await;
+        assert_eq!(state.db.get_session("delegated-claude").unwrap().unwrap().status, SessionStatus::Working);
+        let ctx = out
+            .pointer("/hookSpecificOutput/additionalContext")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        assert!(ctx.contains("Also check lint"), "expected follow-up delivery, got: {out}");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

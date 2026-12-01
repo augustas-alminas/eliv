@@ -346,6 +346,8 @@ impl HarnessProvider for AgyProvider {
             is_post_tool_checkpoint: false,
             subagent_event: (event_name == "SessionStart").then_some(SubagentHookEvent::ClearAll),
             compacted: false,
+            actor: crate::HookActor::Main,
+            resumes_work: false,
         }
     }
 

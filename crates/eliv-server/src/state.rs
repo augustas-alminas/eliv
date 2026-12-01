@@ -108,11 +108,78 @@ pub struct ProjectLayout {
     pub effective: WorkspaceLayout,
 }
 
-/// Runtime subagent and main-turn tracking for one live session so background subagents keep it `Working`.
+/// Runtime subagent, main-turn, and attention-wait tracking for one live session so background
+/// subagents keep it `Working` and parallel subagent prompts are not cleared prematurely.
 #[derive(Debug, Default)]
 pub struct SessionSubagentState {
     pub main_turn_active: bool,
     pub active_subagents: HashSet<String>,
+    /// True when the main thread is waiting on a user prompt (e.g. ask/elicitation or permission).
+    pub waiting_main: bool,
+    /// Specific subagent IDs currently blocked on a permission or input prompt.
+    pub waiting_subagents: HashSet<String>,
+    /// True when a subagent/worker wait arrived without an `agent_id` (`HookActor::AnySubagent`
+    /// or an unattributed prompt while multiple background subagents run with the main turn idle).
+    pub waiting_any_subagent: bool,
+}
+
+impl SessionSubagentState {
+    pub fn has_waiters(&self) -> bool {
+        self.waiting_main || !self.waiting_subagents.is_empty() || self.waiting_any_subagent
+    }
+
+    fn is_idle_empty(&self) -> bool {
+        !self.main_turn_active && self.active_subagents.is_empty() && !self.has_waiters()
+    }
+
+    fn clear_all_waiters(&mut self) {
+        self.waiting_main = false;
+        self.waiting_subagents.clear();
+        self.waiting_any_subagent = false;
+    }
+
+    fn mark_waiting(&mut self, actor: &eliv_providers::HookActor) {
+        use eliv_providers::HookActor;
+        match actor {
+            HookActor::Subagent(id) => {
+                self.waiting_subagents.insert(id.clone());
+            }
+            HookActor::AnySubagent => {
+                self.waiting_any_subagent = true;
+            }
+            HookActor::Main => {
+                if !self.main_turn_active && !self.active_subagents.is_empty() {
+                    if self.active_subagents.len() == 1 {
+                        if let Some(only) = self.active_subagents.iter().next().cloned() {
+                            self.waiting_subagents.insert(only);
+                        }
+                    } else {
+                        self.waiting_any_subagent = true;
+                    }
+                } else {
+                    self.waiting_main = true;
+                }
+            }
+        }
+    }
+
+    fn clear_waiter(&mut self, actor: &eliv_providers::HookActor) {
+        use eliv_providers::HookActor;
+        match actor {
+            HookActor::Main => {
+                self.waiting_main = false;
+            }
+            HookActor::Subagent(id) => {
+                self.waiting_subagents.remove(id);
+                if self.waiting_any_subagent && self.active_subagents.len() <= 1 {
+                    self.waiting_any_subagent = false;
+                }
+            }
+            HookActor::AnySubagent => {
+                self.waiting_any_subagent = false;
+            }
+        }
+    }
 }
 
 /// Pure transition helper for `SessionSubagentState`: returns `(effective_next_status, count_changed)`.
@@ -131,16 +198,34 @@ pub fn apply_subagent_transition(
         Some(SubagentHookEvent::ClearAll) => {
             entry.main_turn_active = false;
             entry.active_subagents.clear();
+            entry.clear_all_waiters();
         }
         Some(SubagentHookEvent::Started(agent_id)) => {
             entry.active_subagents.insert(agent_id.clone());
-            if current_status != SessionStatus::Waiting {
+            if current_status == SessionStatus::Waiting {
+                // Never let a newly spawned subagent clear an active attention prompt;
+                // the waiting actor's own resume hook (`resumes_work`) clears `Waiting`.
+                next_status = None;
+            } else {
                 next_status = Some((SessionStatus::Working, None));
             }
         }
         Some(SubagentHookEvent::Stopped(agent_id)) => {
             entry.active_subagents.remove(agent_id);
-            if entry.active_subagents.is_empty()
+            let cleared_specific = entry.waiting_subagents.remove(agent_id);
+            let cleared_any = entry.waiting_any_subagent && entry.active_subagents.is_empty();
+            if cleared_any {
+                entry.waiting_any_subagent = false;
+            }
+            if current_status == SessionStatus::Waiting {
+                if !entry.has_waiters() && next_status.is_none() {
+                    if !entry.main_turn_active && entry.active_subagents.is_empty() {
+                        next_status = Some((SessionStatus::Idle, None));
+                    } else if cleared_specific || cleared_any {
+                        next_status = Some((SessionStatus::Working, None));
+                    }
+                }
+            } else if entry.active_subagents.is_empty()
                 && !entry.main_turn_active
                 && current_status == SessionStatus::Working
                 && next_status.is_none()
@@ -151,16 +236,39 @@ pub fn apply_subagent_transition(
         None => match &next_status {
             Some((SessionStatus::Working, _)) => {
                 entry.main_turn_active = true;
+                entry.clear_all_waiters();
+            }
+            Some((SessionStatus::Waiting, _)) => {
+                entry.mark_waiting(&norm.actor);
             }
             Some((SessionStatus::Idle, _)) => {
                 entry.main_turn_active = false;
-                if !entry.active_subagents.is_empty() {
+                entry.waiting_main = false;
+                if entry.active_subagents.is_empty() {
+                    entry.clear_all_waiters();
+                } else if entry.has_waiters() {
+                    next_status = if current_status == SessionStatus::Waiting {
+                        None
+                    } else {
+                        Some((SessionStatus::Waiting, None))
+                    };
+                } else {
                     next_status = Some((SessionStatus::Working, None));
                 }
             }
             Some((SessionStatus::Error, _)) => {
                 entry.main_turn_active = false;
                 entry.active_subagents.clear();
+                entry.clear_all_waiters();
+            }
+            _ if norm.resumes_work => {
+                entry.clear_waiter(&norm.actor);
+                if current_status == SessionStatus::Waiting
+                    && !entry.has_waiters()
+                    && next_status.is_none()
+                {
+                    next_status = Some((SessionStatus::Working, None));
+                }
             }
             _ => {}
         },
@@ -671,7 +779,7 @@ impl AppState {
             .expect("session subagents mutex poisoned");
         let entry = map.entry(session_id.to_string()).or_default();
         let result = apply_subagent_transition(entry, current_status, norm);
-        if !entry.main_turn_active && entry.active_subagents.is_empty() {
+        if entry.is_idle_empty() {
             map.remove(session_id);
         }
         result
@@ -821,6 +929,251 @@ mod tests {
         // Main turn finally stops: now goes Idle.
         let (s, _) = apply_subagent_transition(&mut st, SessionStatus::Working, &hook(Some(SessionStatus::Idle), None));
         assert_eq!(s, Some((SessionStatus::Idle, None)));
+    }
+
+    fn waiting_hook(actor: eliv_providers::HookActor) -> NormalizedHookEvent {
+        NormalizedHookEvent {
+            next_status: Some((SessionStatus::Waiting, None)),
+            actor,
+            ..NormalizedHookEvent::default()
+        }
+    }
+
+    fn resume_hook(actor: eliv_providers::HookActor) -> NormalizedHookEvent {
+        NormalizedHookEvent {
+            actor,
+            resumes_work: true,
+            ..NormalizedHookEvent::default()
+        }
+    }
+
+    #[test]
+    fn answering_main_prompt_returns_waiting_to_working_without_marking_idle_working() {
+        use eliv_providers::HookActor;
+
+        let mut st = SessionSubagentState::default();
+        let (s, _) = apply_subagent_transition(&mut st, SessionStatus::Idle, &hook(Some(SessionStatus::Working), None));
+        assert_eq!(s, Some((SessionStatus::Working, None)));
+
+        // Ask/elicitation prompt on main thread puts session in Waiting.
+        let (s, _) = apply_subagent_transition(&mut st, SessionStatus::Working, &waiting_hook(HookActor::Main));
+        assert_eq!(s, Some((SessionStatus::Waiting, None)));
+        assert!(st.waiting_main);
+
+        // Answering the prompt fires PostToolUse/ElicitationResult/PreToolUse on Main -> Working.
+        let (s, _) = apply_subagent_transition(&mut st, SessionStatus::Waiting, &resume_hook(HookActor::Main));
+        assert_eq!(s, Some((SessionStatus::Working, None)));
+        assert!(!st.has_waiters());
+
+        // Turn finishes -> Idle.
+        let (s, _) = apply_subagent_transition(&mut st, SessionStatus::Working, &hook(Some(SessionStatus::Idle), None));
+        assert_eq!(s, Some((SessionStatus::Idle, None)));
+
+        // A stray late PostToolUse while Idle must not flip Idle back to Working or reopen main turn.
+        let (s, _) = apply_subagent_transition(&mut st, SessionStatus::Idle, &resume_hook(HookActor::Main));
+        assert_eq!(s, None);
+        assert!(!st.main_turn_active);
+    }
+
+    #[test]
+    fn parallel_subagent_permission_prompt_is_not_cleared_by_sibling_or_main_activity() {
+        use eliv_providers::HookActor;
+
+        let mut st = SessionSubagentState::default();
+        let _ = apply_subagent_transition(&mut st, SessionStatus::Idle, &hook(Some(SessionStatus::Working), None));
+        let _ = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Working,
+            &hook(Some(SessionStatus::Working), Some(SubagentHookEvent::Started("a1".into()))),
+        );
+        let _ = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Working,
+            &hook(Some(SessionStatus::Working), Some(SubagentHookEvent::Started("a2".into()))),
+        );
+
+        // Subagent a1 blocks on a permission prompt.
+        let (s, _) = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Working,
+            &waiting_hook(HookActor::Subagent("a1".into())),
+        );
+        assert_eq!(s, Some((SessionStatus::Waiting, None)));
+
+        // Sibling a2 running tools must NOT clear a1's Waiting state.
+        let (s, _) = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Waiting,
+            &resume_hook(HookActor::Subagent("a2".into())),
+        );
+        assert_eq!(s, None);
+        assert!(st.waiting_subagents.contains("a1"));
+
+        // Main thread running tools or spawning a3 must NOT clear a1's Waiting state.
+        let (s, _) = apply_subagent_transition(&mut st, SessionStatus::Waiting, &resume_hook(HookActor::Main));
+        assert_eq!(s, None);
+
+        let (s, c) = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Waiting,
+            &hook(Some(SessionStatus::Working), Some(SubagentHookEvent::Started("a3".into()))),
+        );
+        assert_eq!(s, None, "SubagentStart must not override Waiting");
+        assert!(c);
+        assert_eq!(st.active_subagents.len(), 3);
+
+        // Sibling a2 stopping must NOT clear a1's Waiting state.
+        let (s, c) = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Waiting,
+            &hook(None, Some(SubagentHookEvent::Stopped("a2".into()))),
+        );
+        assert_eq!(s, None);
+        assert!(c);
+
+        // Main turn yielding (`Stop`) while a1 is still Waiting must keep Waiting (not flip to Working).
+        let (s, _) = apply_subagent_transition(&mut st, SessionStatus::Waiting, &hook(Some(SessionStatus::Idle), None));
+        assert_eq!(s, None);
+        assert!(!st.main_turn_active);
+
+        // Now user approves a1: a1's PostToolUse clears a1 -> Working, without reopening main_turn_active.
+        let (s, _) = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Waiting,
+            &resume_hook(HookActor::Subagent("a1".into())),
+        );
+        assert_eq!(s, Some((SessionStatus::Working, None)));
+        assert!(!st.has_waiters());
+        assert!(!st.main_turn_active);
+
+        // Remaining background subagents finish -> cleanly returns to Idle.
+        let (s, _) = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Working,
+            &hook(None, Some(SubagentHookEvent::Stopped("a1".into()))),
+        );
+        assert_eq!(s, None);
+        let (s, _) = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Working,
+            &hook(None, Some(SubagentHookEvent::Stopped("a3".into()))),
+        );
+        assert_eq!(s, Some((SessionStatus::Idle, None)));
+        assert!(st.is_idle_empty());
+    }
+
+    #[test]
+    fn simultaneous_subagent_and_main_waiters_and_unattributed_worker_prompts_behave_safely() {
+        use eliv_providers::HookActor;
+
+        // 1. Main waiting on AskUserQuestion while background subagent bg1 works and finishes.
+        let mut st = SessionSubagentState::default();
+        let _ = apply_subagent_transition(&mut st, SessionStatus::Idle, &hook(Some(SessionStatus::Working), None));
+        let _ = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Working,
+            &hook(Some(SessionStatus::Working), Some(SubagentHookEvent::Started("bg1".into()))),
+        );
+        let (s, _) = apply_subagent_transition(&mut st, SessionStatus::Working, &waiting_hook(HookActor::Main));
+        assert_eq!(s, Some((SessionStatus::Waiting, None)));
+
+        let (s, _) = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Waiting,
+            &resume_hook(HookActor::Subagent("bg1".into())),
+        );
+        assert_eq!(s, None);
+        let (s, _) = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Waiting,
+            &hook(None, Some(SubagentHookEvent::Stopped("bg1".into()))),
+        );
+        assert_eq!(s, None);
+
+        let (s, _) = apply_subagent_transition(&mut st, SessionStatus::Waiting, &resume_hook(HookActor::Main));
+        assert_eq!(s, Some((SessionStatus::Working, None)));
+
+        // 2. Two subagents simultaneously waiting: resolving one keeps Waiting until both resolve.
+        let _ = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Working,
+            &hook(Some(SessionStatus::Working), Some(SubagentHookEvent::Started("w1".into()))),
+        );
+        let _ = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Working,
+            &hook(Some(SessionStatus::Working), Some(SubagentHookEvent::Started("w2".into()))),
+        );
+        let _ = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Working,
+            &waiting_hook(HookActor::Subagent("w1".into())),
+        );
+        let _ = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Waiting,
+            &waiting_hook(HookActor::Subagent("w2".into())),
+        );
+        let (s, _) = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Waiting,
+            &resume_hook(HookActor::Subagent("w1".into())),
+        );
+        assert_eq!(s, None);
+        let (s, _) = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Waiting,
+            &hook(None, Some(SubagentHookEvent::Stopped("w2".into()))),
+        );
+        assert_eq!(s, Some((SessionStatus::Working, None)));
+
+        // 3. Unattributed worker_permission_prompt (AnySubagent) with 2 active subagents is not
+        // cleared by sibling activity until only 1 subagent remains or all subagents stop.
+        let _ = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Working,
+            &hook(Some(SessionStatus::Working), Some(SubagentHookEvent::Started("w3".into()))),
+        );
+        let (s, _) = apply_subagent_transition(&mut st, SessionStatus::Working, &waiting_hook(HookActor::AnySubagent));
+        assert_eq!(s, Some((SessionStatus::Waiting, None)));
+        assert_eq!(
+            apply_subagent_transition(&mut st, SessionStatus::Waiting, &resume_hook(HookActor::Main)).0,
+            None
+        );
+        assert_eq!(
+            apply_subagent_transition(&mut st, SessionStatus::Waiting, &resume_hook(HookActor::Subagent("w3".into()))).0,
+            None
+        );
+        // Once w3 finishes, only w1 remains; w1 resuming clears AnySubagent -> Working.
+        assert_eq!(
+            apply_subagent_transition(
+                &mut st,
+                SessionStatus::Waiting,
+                &hook(None, Some(SubagentHookEvent::Stopped("w3".into())))
+            )
+            .0,
+            None
+        );
+        assert_eq!(
+            apply_subagent_transition(&mut st, SessionStatus::Waiting, &resume_hook(HookActor::Subagent("w1".into()))).0,
+            Some((SessionStatus::Working, None))
+        );
+
+        // 4. Last background subagent stopping while Waiting with main turn ended transitions to Idle.
+        let _ = apply_subagent_transition(&mut st, SessionStatus::Working, &hook(Some(SessionStatus::Idle), None));
+        let _ = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Working,
+            &waiting_hook(HookActor::Main), // unattributed while main_turn_active=false and 1 subagent -> tracks w1
+        );
+        assert!(st.waiting_subagents.contains("w1"));
+        let (s, _) = apply_subagent_transition(
+            &mut st,
+            SessionStatus::Waiting,
+            &hook(None, Some(SubagentHookEvent::Stopped("w1".into()))),
+        );
+        assert_eq!(s, Some((SessionStatus::Idle, None)));
+        assert!(st.is_idle_empty());
     }
 
     #[test]

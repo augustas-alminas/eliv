@@ -241,7 +241,7 @@ Schema (Migration V2):
 - `delegation_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, seq INTEGER NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, delivered_at INTEGER, delivered_via TEXT, UNIQUE(session_id, seq))`; `seq 0` is the initial prompt.
 
 Hooks:
-- **claude:** `<data_dir>/hooks/claude-delegated-hooks.json` (interactive sessions keep the cheap `Write|Edit|MultiEdit` matcher): all-tool `PostToolUse` (inbox checkpoint) plus a `Stop` entry `{ "type": "command", "command": "<eliv> hook claude wait-inbox", "asyncRewake": true, "timeout": 120 }`.
+- **claude:** `<data_dir>/hooks/claude-delegated-hooks.json`: shares the interactive hook set (including all-tool `PostToolUse`, which doubles as the mid-turn inbox checkpoint) plus a `Stop` entry `{ "type": "command", "command": "<eliv> hook claude wait-inbox", "asyncRewake": true, "timeout": 120 }`.
 - **pi:** `pi-eliv.ts` runs an inbox long-poll loop when `ELIV_DELEGATED=1`, delivering `seq 0` on `session_start` and calling `pi.sendUserMessage(msg, { deliverAs: 'steer' })` when busy or `pi.sendUserMessage(msg)` when idle.
 
 Crate placement:
