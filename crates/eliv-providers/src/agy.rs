@@ -666,15 +666,52 @@ fn resolve_agy_summaries_db(profile: Option<&ProfileConfig>) -> Option<PathBuf> 
     None
 }
 
+fn sqlite_sidecar_path(db_path: &Path, suffix: &str) -> PathBuf {
+    let mut os = db_path.as_os_str().to_os_string();
+    os.push(suffix);
+    PathBuf::from(os)
+}
+
+/// Encodes `db_path` as a SQLite `file:` URI with `mode=ro&immutable=1` so opening a cleanly
+/// closed WAL database does not create `-wal` or `-shm` sidecar files in the harness directory.
+fn sqlite_immutable_ro_uri(db_path: &Path) -> Option<String> {
+    let raw = db_path.to_str()?;
+    let (prefix, path_part) = if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+        ("file://", rest)
+    } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        ("file:///", rest)
+    } else if let Some(rest) = raw.strip_prefix(r"\\") {
+        ("file://", rest)
+    } else if raw.starts_with('/') {
+        ("file://", raw)
+    } else if raw.len() >= 2 && raw.as_bytes()[0].is_ascii_alphabetic() && raw.as_bytes()[1] == b':' {
+        ("file:///", raw)
+    } else {
+        ("file:", raw)
+    };
+
+    let mut uri = String::with_capacity(prefix.len() + path_part.len() + 24);
+    uri.push_str(prefix);
+    for ch in path_part.chars() {
+        match ch {
+            '\\' => uri.push('/'),
+            '%' => uri.push_str("%25"),
+            '?' => uri.push_str("%3F"),
+            '#' => uri.push_str("%23"),
+            _ => uri.push(ch),
+        }
+    }
+    uri.push_str("?mode=ro&immutable=1");
+    Some(uri)
+}
+
 /// Combines `conversation_summaries.db` and its `-wal` journal metadata so SQLite WAL appends
 /// invalidate the sweep cursor without opening the database on every unchanged check.
 fn agy_summaries_db_cursor(db_path: &Path) -> Option<TitleCursor> {
     let meta = std::fs::metadata(db_path).ok()?;
     let mut file_len = i64::try_from(meta.len()).ok()?;
     let mut mtime_ms = file_mtime_ms(&meta);
-    let mut wal_os = db_path.as_os_str().to_os_string();
-    wal_os.push("-wal");
-    if let Ok(wal_meta) = std::fs::metadata(PathBuf::from(wal_os)) {
+    if let Ok(wal_meta) = std::fs::metadata(sqlite_sidecar_path(db_path, "-wal")) {
         file_len = file_len.saturating_add(i64::try_from(wal_meta.len()).unwrap_or(0));
         mtime_ms = mtime_ms.max(file_mtime_ms(&wal_meta));
     }
@@ -682,11 +719,25 @@ fn agy_summaries_db_cursor(db_path: &Path) -> Option<TitleCursor> {
 }
 
 fn open_agy_summaries_ro(db_path: &Path) -> Option<Connection> {
-    let conn = Connection::open_with_flags(
-        db_path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .ok()?;
+    let has_sidecars = sqlite_sidecar_path(db_path, "-wal").exists()
+        || sqlite_sidecar_path(db_path, "-shm").exists();
+    let conn = if !has_sidecars
+        && let Some(uri) = sqlite_immutable_ro_uri(db_path)
+    {
+        Connection::open_with_flags(
+            uri,
+            OpenFlags::SQLITE_OPEN_READ_ONLY
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX
+                | OpenFlags::SQLITE_OPEN_URI,
+        )
+        .ok()?
+    } else {
+        Connection::open_with_flags(
+            db_path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .ok()?
+    };
     let _ = conn.busy_timeout(std::time::Duration::from_millis(500));
     Some(conn)
 }
@@ -752,12 +803,7 @@ fn discover_agy_from_summaries_db(
     if !db_path.is_file() {
         return None;
     }
-    let conn = Connection::open_with_flags(
-        &db_path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .ok()?;
-    let _ = conn.busy_timeout(std::time::Duration::from_millis(500));
+    let conn = open_agy_summaries_ro(&db_path)?;
 
     let fetch_limit = if query.include_other_dirs {
         query.limit.max(100) as i64
@@ -1330,6 +1376,123 @@ mod tests {
             })
         );
         drop(conn);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn agy_ro_open_does_not_create_wal_or_shm_sidecars_when_db_is_at_rest() {
+        let dir = std::env::temp_dir().join(format!("eliv-agy-wal-ro-{}", uuid::Uuid::new_v4()));
+        // Include space and `#` in path to verify SQLite URI encoding on Windows and Unix.
+        let app_dir = dir.join("app #1");
+        let proj_dir = dir.join("proj");
+        std::fs::create_dir_all(&app_dir).unwrap();
+        std::fs::create_dir_all(&proj_dir).unwrap();
+        let db_path = app_dir.join("conversation_summaries.db");
+
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+            conn.execute_batch(
+                "CREATE TABLE conversation_summaries (
+                    conversation_id text PRIMARY KEY,
+                    title text NOT NULL DEFAULT '',
+                    preview text NOT NULL DEFAULT '',
+                    step_count integer NOT NULL DEFAULT 0,
+                    last_modified_time text NOT NULL DEFAULT '',
+                    last_user_input_time text NOT NULL DEFAULT '',
+                    workspace_uris text NOT NULL DEFAULT '[]',
+                    status text NOT NULL DEFAULT '',
+                    parent_conversation_id text NOT NULL DEFAULT '',
+                    nesting_depth integer NOT NULL DEFAULT 0
+                );",
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO conversation_summaries (conversation_id, title, step_count, last_modified_time, workspace_uris)
+                 VALUES ('conv-rest', 'Clean WAL Title', 3, '2026-12-01T12:00:00Z', '[]')",
+                [],
+            )
+            .unwrap();
+        }
+
+        let wal = sqlite_sidecar_path(&db_path, "-wal");
+        let shm = sqlite_sidecar_path(&db_path, "-shm");
+        assert!(!wal.exists(), "cleanly closed WAL DB should have no -wal at rest");
+        assert!(!shm.exists(), "cleanly closed WAL DB should have no -shm at rest");
+
+        let mut env = BTreeMap::new();
+        env.insert(
+            "ANTIGRAVITY_APP_DATA_DIR".to_string(),
+            normalize_path(&app_dir),
+        );
+        let profile = ProfileConfig {
+            env,
+            ..ProfileConfig::starter_for(HarnessKind::Agy)
+        };
+        let session = SessionRecord {
+            id: "s-rest".to_string(),
+            project_id: "p1".to_string(),
+            profile_name: "agy".to_string(),
+            harness: HarnessKind::Agy,
+            kind: eliv_core::types::SessionKind::Interactive,
+            parent_session_id: None,
+            title: "Antigravity session".to_string(),
+            title_source: eliv_core::types::TitleSource::Auto,
+            status: SessionStatus::Idle,
+            cwd: normalize_path(&proj_dir),
+            git_branch: None,
+            git_dirty_files: None,
+            git_insertions: None,
+            git_deletions: None,
+            native_session_id: Some("conv-rest".to_string()),
+            transcript_path: None,
+            exit_code: None,
+            error_message: None,
+            created_at: 0,
+            updated_at: 0,
+            last_activity_at: 0,
+            settled_at: None,
+        };
+
+        // Title probe and import discovery must read cleanly without creating -wal / -shm.
+        let probed = AgyProvider
+            .probe_native_title(&session, Some(&profile), None)
+            .expect("probed title");
+        assert_eq!(
+            probed.title.as_ref().map(|t| t.title.as_str()),
+            Some("Clean WAL Title")
+        );
+        let imported = discover_agy_sessions_in(
+            &app_dir,
+            &ImportDiscoveryQuery {
+                profile_name: "agy",
+                project_root: &proj_dir,
+                include_other_dirs: true,
+                limit: 10,
+            },
+        );
+        assert_eq!(imported.len(), 1);
+        assert_eq!(imported[0].title, "Clean WAL Title");
+        assert!(!wal.exists(), "read-only probe must not create -wal sidecar");
+        assert!(!shm.exists(), "read-only probe must not create -shm sidecar");
+
+        // While a live writer holds WAL open, fallback normal RO open still sees uncheckpointed writes.
+        let writer = Connection::open(&db_path).unwrap();
+        writer
+            .execute(
+                "UPDATE conversation_summaries SET title = 'Live WAL Update' WHERE conversation_id = 'conv-rest'",
+                [],
+            )
+            .unwrap();
+        let live_probe = AgyProvider
+            .probe_native_title(&session, Some(&profile), Some(probed.cursor))
+            .expect("live WAL probe");
+        assert_eq!(
+            live_probe.title.as_ref().map(|t| t.title.as_str()),
+            Some("Live WAL Update")
+        );
+        drop(writer);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
