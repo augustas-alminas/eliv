@@ -607,6 +607,7 @@ impl DelegationCoordinator {
         &self,
         state: &Arc<AppState>,
         session: &SessionRecord,
+        prev_status: SessionStatus,
         norm: &eliv_providers::NormalizedHookEvent,
     ) -> Option<Value> {
         if session.kind != SessionKind::Delegated {
@@ -615,9 +616,7 @@ impl DelegationCoordinator {
         self.ensure_live_run(state, session);
 
         // If status moved away from Waiting, wake any inbox listener that was holding messages.
-        if let Some((status, _)) = norm.next_status
-            && status != SessionStatus::Waiting
-        {
+        if prev_status == SessionStatus::Waiting && session.status != SessionStatus::Waiting {
             self.notify_inbox(&session.id);
         }
 

@@ -99,6 +99,19 @@ pub enum SubagentHookEvent {
     ClearAll,
 }
 
+/// Which execution context inside a session emitted a lifecycle hook.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub enum HookActor {
+    /// The main session thread (or a harness without subagent attribution).
+    #[default]
+    Main,
+    /// A specific harness-managed subagent identified by its agent ID.
+    Subagent(String),
+    /// A subagent/worker event whose payload did not include an `agent_id`
+    /// (e.g. Claude `Notification` with `notification_type: "worker_permission_prompt"`).
+    AnySubagent,
+}
+
 /// Unified lifecycle signal normalized from a provider's raw hook payload.
 #[derive(Debug, Default, Clone)]
 pub struct NormalizedHookEvent {
@@ -115,6 +128,12 @@ pub struct NormalizedHookEvent {
     /// The harness says it has just finished compacting the conversation. A provider with no such hook leaves this
     /// `false`; ELIV then learns of the compaction from the transcript (`TranscriptBlock::Compaction`).
     pub compacted: bool,
+    /// Which execution context inside the session emitted this hook (main thread vs a subagent).
+    pub actor: HookActor,
+    /// True when this hook proves its `actor` is actively executing again (e.g. tool start, tool
+    /// completion/failure, or elicitation response), so a `Waiting` state held by that actor clears
+    /// back to `Working` without turning an `Idle` session `Working` or marking the main turn active.
+    pub resumes_work: bool,
 }
 
 /// Self-contained provider contract for a coding CLI harness.
@@ -374,7 +393,10 @@ mod tests {
         let empty = json!({});
         assert!(!provider_for(HarnessKind::Claude).normalize_hook("SessionStart", &empty).record_activity);
         assert!(provider_for(HarnessKind::Claude).normalize_hook("UserPromptSubmit", &empty).record_activity);
+        assert!(provider_for(HarnessKind::Claude).normalize_hook("PreToolUse", &empty).record_activity);
         assert!(provider_for(HarnessKind::Claude).normalize_hook("PostToolUse", &empty).record_activity);
+        assert!(provider_for(HarnessKind::Claude).normalize_hook("PostToolUseFailure", &empty).record_activity);
+        assert!(provider_for(HarnessKind::Claude).normalize_hook("ElicitationResult", &empty).record_activity);
         assert!(provider_for(HarnessKind::Claude).normalize_hook("Stop", &empty).record_activity);
 
         assert!(!provider_for(HarnessKind::Pi).normalize_hook("session_start", &empty).record_activity);
