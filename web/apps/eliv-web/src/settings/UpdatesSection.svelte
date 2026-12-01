@@ -1,26 +1,86 @@
 <script lang="ts">
-  import { Button, Dialog, Notice, Row, Rows, Status, Tag } from 'veil-ui';
-  import { desktopUpdates, isDesktopHost, useWorkbench } from '$core';
+  import { Button, Dialog, Notice, Progress, Row, Rows, Status, Switch, Tag } from 'veil-ui';
+  import {
+    classifyLiveSessions,
+    desktopUpdates,
+    formatDownloadProgress,
+    formatLastChecked,
+    isDesktopHost,
+    ReleaseNotesView,
+    UpdateSessionNotice,
+    useWorkbench,
+  } from '$core';
 
   const store = useWorkbench();
   const inDesktop = isDesktopHost();
-  let confirmInstall = $state(false);
+  let confirmBusy = $state(false);
+  let nowMs = $state(Date.now());
 
-  const liveCount = $derived(store.liveSessions.length);
-  const busy = $derived(desktopUpdates.status === 'checking' || desktopUpdates.status === 'installing');
+  $effect(() => {
+    const timer = setInterval(() => {
+      nowMs = Date.now();
+    }, 30_000);
+    return () => {
+      clearInterval(timer);
+    };
+  });
+
   const displayVersion = $derived(desktopUpdates.currentVersion || store.version || '0.1.0');
+  const availableVersion = $derived(desktopUpdates.availableVersion);
+  const liveBreakdown = $derived(classifyLiveSessions(store.liveSessions));
+  const lastChecked = $derived(formatLastChecked(desktopUpdates.lastCheckedAt, nowMs));
+  const progressLabel = $derived(formatDownloadProgress(desktopUpdates.downloadedBytes, desktopUpdates.totalBytes));
+  const checking = $derived(desktopUpdates.status === 'checking');
 
-  function requestInstall(): void {
-    if (liveCount > 0) {
-      confirmInstall = true;
-    } else {
-      void desktopUpdates.install();
+  const statusDesc = $derived.by(() => {
+    const suffix = lastChecked === null ? '' : ` Checked ${lastChecked}.`;
+    if (desktopUpdates.status === 'ready' && availableVersion !== null) {
+      return `ELIV v${availableVersion} is downloaded and ready to install.`;
+    }
+    if (desktopUpdates.status === 'downloading' && availableVersion !== null) {
+      return `Downloading and verifying ELIV v${availableVersion}…`;
+    }
+    if (desktopUpdates.status === 'available' && availableVersion !== null) {
+      return `ELIV v${availableVersion} is available to download.`;
+    }
+    if (desktopUpdates.status === 'applying') {
+      return 'Stopping local daemon and launching installer…';
+    }
+    if (desktopUpdates.status === 'up_to_date') {
+      return `You are running the latest release.${suffix}`;
+    }
+    if (desktopUpdates.status === 'unconfigured') {
+      return 'This build has no updater signing key configured.';
+    }
+    return `Checks run on startup and every 6 hours.${suffix}`;
+  });
+
+  const showDetails = $derived(
+    desktopUpdates.status === 'downloading' || desktopUpdates.error !== null || desktopUpdates.hasUpdate,
+  );
+
+  function checkNow(): void {
+    void desktopUpdates.check(false, store.termPrefs.autoDownloadUpdates);
+  }
+
+  function onToggleAutoDownload(enabled: boolean): void {
+    store.termPrefs.setAutoDownloadUpdates(enabled);
+    if (enabled && desktopUpdates.status === 'available') {
+      void desktopUpdates.download(false);
     }
   }
 
-  function confirmAndInstall(): void {
-    confirmInstall = false;
-    void desktopUpdates.install();
+  function requestApply(): void {
+    if (liveBreakdown.busy.length > 0) {
+      confirmBusy = true;
+    } else {
+      void desktopUpdates.apply();
+    }
+  }
+
+  function confirmAndApply(): void {
+    confirmBusy = false;
+    void desktopUpdates.apply();
   }
 </script>
 
@@ -36,56 +96,85 @@
 
     <div class="eliv-set-card-body">
       <Rows>
-        <Row
-          title="Desktop application"
-          desc={desktopUpdates.status === 'available' && desktopUpdates.availableVersion !== null
-            ? `ELIV v${desktopUpdates.availableVersion} is ready to install.`
-            : desktopUpdates.status === 'up_to_date'
-              ? 'You are running the latest release.'
-              : desktopUpdates.status === 'unconfigured'
-                ? 'This build has no updater signing key configured.'
-                : desktopUpdates.status === 'installing'
-                  ? 'Downloading update and stopping local daemon…'
-                  : 'Checks run in the background on startup and every 6 hours.'}
-        >
+        <Row title="Desktop application" desc={statusDesc}>
           {#snippet control()}
             <div class="eliv-set-inline">
-              {#if desktopUpdates.status === 'available' && desktopUpdates.availableVersion !== null}
-                <Status tone="info">v{desktopUpdates.availableVersion}</Status>
-                <Button variant="primary" size="sm" {busy} onclick={requestInstall}>Install & restart</Button>
+              {#if desktopUpdates.status === 'ready' && availableVersion !== null}
+                <Status tone="ok">Ready · v{availableVersion}</Status>
+                <Button variant="primary" size="sm" onclick={requestApply}>Restart to update</Button>
+              {:else if desktopUpdates.status === 'applying'}
+                <Button variant="primary" size="sm" busy>Restarting…</Button>
+              {:else if desktopUpdates.status === 'downloading'}
+                <Button variant="secondary" size="sm" busy>Downloading…</Button>
+              {:else if desktopUpdates.status === 'available' && availableVersion !== null}
+                <Status tone="info">v{availableVersion}</Status>
+                <Button variant="primary" size="sm" onclick={() => void desktopUpdates.download(false)}>
+                  Download
+                </Button>
               {:else if desktopUpdates.status === 'up_to_date'}
                 <Status tone="ok">Up to date</Status>
-                <Button variant="secondary" size="sm" {busy} onclick={() => void desktopUpdates.check(false)}>
-                  Check again
-                </Button>
+                <Button variant="secondary" size="sm" busy={checking} onclick={checkNow}>Check again</Button>
               {:else}
-                <Button variant="secondary" size="sm" {busy} onclick={() => void desktopUpdates.check(false)}>
-                  {desktopUpdates.status === 'checking' ? 'Checking…' : 'Check for updates'}
+                <Button variant="secondary" size="sm" busy={checking} onclick={checkNow}>
+                  {checking ? 'Checking…' : 'Check for updates'}
                 </Button>
               {/if}
             </div>
           {/snippet}
         </Row>
+
+        <Row
+          title="Download updates automatically"
+          desc="Verify signed releases in the background so restarting is instant."
+        >
+          {#snippet control()}
+            <Switch
+              checked={store.termPrefs.autoDownloadUpdates}
+              label="Download updates automatically"
+              onchange={onToggleAutoDownload}
+            />
+          {/snippet}
+        </Row>
       </Rows>
     </div>
 
-    {#if desktopUpdates.error !== null}
-      <div class="eliv-set-card-pad">
-        <Notice tone="fail" title="Update error">{desktopUpdates.error}</Notice>
-      </div>
-    {:else if desktopUpdates.hasUpdate && desktopUpdates.releaseNotes !== null && desktopUpdates.releaseNotes.trim() !== ''}
-      <div class="eliv-set-card-pad">
-        <pre class="eliv-set-preview">{desktopUpdates.releaseNotes.trim()}</pre>
+    {#if showDetails}
+      <div class="eliv-set-card-stack">
+        {#if desktopUpdates.status === 'downloading'}
+          <div class="eliv-set-upd-progress">
+            <Progress value={desktopUpdates.progressRatio} label="Downloading update" />
+            <div class="eliv-set-upd-progress-meta">
+              <span>Downloading & verifying Ed25519 signature…</span>
+              <span class="eliv-set-upd-progress-bytes">{progressLabel}</span>
+            </div>
+          </div>
+        {/if}
+
+        {#if desktopUpdates.error !== null}
+          <Notice tone="fail" title="Update error">{desktopUpdates.error}</Notice>
+        {/if}
+
+        {#if desktopUpdates.isReady}
+          <UpdateSessionNotice breakdown={liveBreakdown} />
+        {/if}
+
+        {#if desktopUpdates.hasUpdate}
+          <ReleaseNotesView
+            version={availableVersion}
+            date={desktopUpdates.releaseDate}
+            notes={desktopUpdates.releaseNotes}
+            releaseUrl={desktopUpdates.releaseUrl}
+          />
+        {/if}
       </div>
     {/if}
   </section>
 
-  <Dialog bind:open={confirmInstall} title={`Install ELIV v${desktopUpdates.availableVersion ?? ''}?`}>
-    {liveCount} live {liveCount === 1 ? 'session' : 'sessions'} will stop while ELIV restarts to apply the update.
-    Transcripts stay saved and can be resumed afterward.
+  <Dialog bind:open={confirmBusy} title={`Restart to install ELIV v${availableVersion ?? ''}?`}>
+    <UpdateSessionNotice breakdown={liveBreakdown} />
     {#snippet foot()}
-      <Button variant="secondary" onclick={() => (confirmInstall = false)}>Cancel</Button>
-      <Button variant="primary" onclick={confirmAndInstall}>Install & restart</Button>
+      <Button variant="secondary" onclick={() => (confirmBusy = false)}>Cancel</Button>
+      <Button variant="danger" onclick={confirmAndApply}>Stop & restart</Button>
     {/snippet}
   </Dialog>
 {/if}

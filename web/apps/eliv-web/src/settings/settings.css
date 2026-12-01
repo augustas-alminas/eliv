@@ -210,6 +210,32 @@
   padding: var(--vl-space-4) var(--vl-space-5);
 }
 
+.eliv-set-card-stack {
+  display: grid;
+  gap: var(--vl-space-3);
+  padding: var(--vl-space-4) var(--vl-space-5);
+  border-top: var(--vl-line-width) solid var(--vl-line);
+}
+
+.eliv-set-upd-progress {
+  display: grid;
+  gap: var(--vl-space-1);
+}
+
+.eliv-set-upd-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vl-space-2);
+  font: var(--vl-type-meta);
+  color: var(--vl-ink-2);
+}
+
+.eliv-set-upd-progress-bytes {
+  font: var(--vl-type-mono-sm);
+  color: var(--vl-ink-3);
+}
+
 .eliv-set-inline {
   display: inline-flex;
   align-items: center;

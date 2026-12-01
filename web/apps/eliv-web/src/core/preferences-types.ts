@@ -21,6 +21,7 @@ export interface PreferencesView {
   readonly cache_warnings: Readonly<Record<string, CacheWarningRule>>;
   readonly recent_models: Readonly<Record<string, readonly string[]>>;
   readonly last_draft_project_id?: string | null;
+  readonly auto_download_updates: boolean;
 }
 
 export interface PreferencesPatch {
@@ -33,6 +34,7 @@ export interface PreferencesPatch {
   readonly renderer?: TerminalRendererPreference;
   readonly cache_warnings?: Readonly<Record<string, CacheWarningRule | null>>;
   readonly last_draft_project_id?: string | null;
+  readonly auto_download_updates?: boolean;
 }
 
 export interface WorkbenchState {
@@ -118,6 +120,7 @@ export const DEFAULT_PREFERENCES_VIEW: PreferencesView = {
   cache_warnings: {},
   recent_models: {},
   last_draft_project_id: null,
+  auto_download_updates: true,
 };
 
 export const DEFAULT_WORKBENCH_STATE: WorkbenchState = {

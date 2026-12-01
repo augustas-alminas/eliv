@@ -74,11 +74,33 @@ export function closeWindow(): void {
 }
 
 export interface DesktopUpdateCheck {
-  readonly status: 'up_to_date' | 'available' | 'unconfigured';
+  readonly status: 'up_to_date' | 'available' | 'ready' | 'unconfigured';
   readonly current_version: string;
+  readonly channel?: string;
   readonly version?: string;
   readonly date?: string;
   readonly body?: string;
+  readonly release_url?: string;
+}
+
+export interface DesktopUpdateDownload {
+  readonly version: string;
+  readonly channel?: string;
+  readonly date?: string;
+  readonly body?: string;
+  readonly release_url?: string;
+  readonly bytes_len: number;
+}
+
+export interface DesktopUpdateProgress {
+  readonly version: string;
+  readonly downloaded: number;
+  readonly total: number | null;
+}
+
+function optionalString(raw: Readonly<Record<string, unknown>>, key: string): string | undefined {
+  const val = raw[key];
+  return typeof val === 'string' ? val : undefined;
 }
 
 /** Checks GitHub Releases for a signed desktop update via the Tauri desktop shell. */
@@ -88,21 +110,56 @@ export async function checkDesktopUpdate(): Promise<DesktopUpdateCheck> {
     throw new Error('Unexpected response from desktop updater');
   }
   const status = raw['status'];
-  if (status !== 'up_to_date' && status !== 'available' && status !== 'unconfigured') {
+  if (status !== 'up_to_date' && status !== 'available' && status !== 'ready' && status !== 'unconfigured') {
     throw new Error('Unexpected updater status');
   }
+  const channel = optionalString(raw, 'channel');
+  const version = optionalString(raw, 'version');
+  const date = optionalString(raw, 'date');
+  const body = optionalString(raw, 'body');
+  const releaseUrl = optionalString(raw, 'release_url');
   return {
     status,
     current_version: raw['current_version'],
-    ...(typeof raw['version'] === 'string' ? { version: raw['version'] } : {}),
-    ...(typeof raw['date'] === 'string' ? { date: raw['date'] } : {}),
-    ...(typeof raw['body'] === 'string' ? { body: raw['body'] } : {}),
+    ...(channel === undefined ? {} : { channel }),
+    ...(version === undefined ? {} : { version }),
+    ...(date === undefined ? {} : { date }),
+    ...(body === undefined ? {} : { body }),
+    ...(releaseUrl === undefined ? {} : { release_url: releaseUrl }),
   };
 }
 
-/** Downloads, verifies, shuts down the managed daemon, and installs the available desktop update. */
-export async function installDesktopUpdate(): Promise<void> {
-  await invokeDesktop('install_update', {});
+/** Downloads and Ed25519-verifies the available update without touching the running daemon. */
+export async function downloadDesktopUpdate(): Promise<DesktopUpdateDownload> {
+  const raw = await invokeDesktop('download_update', {});
+  if (!isRecord(raw) || typeof raw['version'] !== 'string' || typeof raw['bytes_len'] !== 'number') {
+    throw new Error('Unexpected response from desktop update download');
+  }
+  const channel = optionalString(raw, 'channel');
+  const date = optionalString(raw, 'date');
+  const body = optionalString(raw, 'body');
+  const releaseUrl = optionalString(raw, 'release_url');
+  return {
+    version: raw['version'],
+    bytes_len: raw['bytes_len'],
+    ...(channel === undefined ? {} : { channel }),
+    ...(date === undefined ? {} : { date }),
+    ...(body === undefined ? {} : { body }),
+    ...(releaseUrl === undefined ? {} : { release_url: releaseUrl }),
+  };
+}
+
+/** Shuts down the managed daemon cleanly and applies the previously staged desktop update. */
+export async function applyDesktopUpdate(): Promise<void> {
+  await invokeDesktop('apply_update', {});
+}
+
+/** Parses an `eliv:update-progress` CustomEvent detail payload emitted by `eliv-desktop`. */
+export function parseDesktopUpdateProgress(detail: unknown): DesktopUpdateProgress | null {
+  if (!isRecord(detail)) return null;
+  if (typeof detail['version'] !== 'string' || typeof detail['downloaded'] !== 'number') return null;
+  const total = typeof detail['total'] === 'number' ? detail['total'] : null;
+  return { version: detail['version'], downloaded: detail['downloaded'], total };
 }
 
 /** Runs a command of the desktop process and returns its result; throws its failure, or outside the desktop app. */

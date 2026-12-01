@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Badge, Icon, Menu, Status, useToaster } from 'veil-ui';
-  import { filterByRailState, filterSessionsByQuery, useWorkbench, type SessionView } from '$core';
+  import { desktopUpdates, filterByRailState, filterSessionsByQuery, useWorkbench, type SessionView } from '$core';
   import CacheExpiringSection from './CacheExpiringSection.svelte';
   import { RailContextControl } from './context-control.svelte';
   import DraftsSection from './DraftsSection.svelte';
@@ -346,9 +346,9 @@
   {/if}
 
   <footer class="eliv-rail-foot">
-    {#if !store.connected && !store.loading}
+    {#if desktopUpdates.isApplying || (!store.connected && !store.loading)}
       <div class="eliv-rail-foot-status">
-        <Status tone="warn">Reconnecting…</Status>
+        <Status tone={desktopUpdates.isApplying ? 'info' : 'warn'}>{desktopUpdates.isApplying ? 'Restarting to update…' : 'Reconnecting…'}</Status>
       </div>
     {/if}
     <button

@@ -1,0 +1,44 @@
+.eliv-upd-busy-list {
+  margin: var(--vl-space-1) 0;
+  padding-left: var(--vl-space-4);
+  display: grid;
+  gap: 2px;
+  font: var(--vl-type-body-sm);
+}
+
+.eliv-upd-busy-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--vl-space-2);
+}
+
+.eliv-upd-busy-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eliv-upd-busy-state {
+  flex-shrink: 0;
+  font: var(--vl-type-meta);
+  color: var(--vl-warn-ink);
+}
+
+.eliv-upd-busy-more {
+  font: var(--vl-type-meta);
+  color: var(--vl-ink-2);
+}
+
+.eliv-upd-busy-foot {
+  margin: var(--vl-space-1) 0 0;
+  font: var(--vl-type-meta);
+  color: var(--vl-ink-2);
+}
+
+.eliv-upd-idle-note {
+  margin: 0;
+  font: var(--vl-type-meta);
+  color: var(--vl-ink-3);
+}
