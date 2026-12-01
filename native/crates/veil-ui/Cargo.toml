@@ -1,0 +1,13 @@
+[package]
+name = "veil-ui"
+version = "0.1.0"
+description = "Veil: Visual Elements & Interaction Layer. Tokens, type roles and components on GPUI."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Veil never depends on an eliv-* crate; tests/boundary.rs enforces it.
+[dependencies]
+gpui.workspace = true
+anyhow.workspace = true

@@ -1,0 +1,38 @@
+# The native ELIV workspace. Kept apart from the root workspace, like desktop/, so GPUI's dependency tree and git pins
+# stay out of `cargo test --workspace`.
+[workspace]
+resolver = "3"
+members = ["crates/eliv-native", "crates/guardrails", "crates/veil-ui"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/augustas-alminas/eliv"
+publish = false
+
+[workspace.dependencies]
+# GPUI pinned to one Zed commit; upgrades are deliberate commits alongside rust-toolchain.toml.
+gpui = { git = "https://github.com/zed-industries/zed", rev = "0f009536a0262b3c0e1e10d25ad87162bab43a7f" }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "0f009536a0262b3c0e1e10d25ad87162bab43a7f" }
+gpui_tokio = { git = "https://github.com/zed-industries/zed", rev = "0f009536a0262b3c0e1e10d25ad87162bab43a7f" }
+veil-ui = { path = "crates/veil-ui" }
+anyhow = "1"
+futures = "0.3"
+# The daemon is on loopback: plain HTTP and WebSocket, no TLS stack.
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "macros"] }
+tokio-tungstenite = "0.30"
+alacritty_terminal = "0.26"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.dev]
+# GPUI is unusably slow unoptimized; keep our own crates debuggable.
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

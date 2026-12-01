@@ -31,6 +31,7 @@ Guide for contributors and coding agents working in `eliv` (**ELIV — Execution
 - `crates/eliv-server` — Axum HTTP/WS daemon, hook ingestion, session drafts, delegation coordinator, LRU transcript cache, scoped preview API, `notify` watcher.
 - `crates/eliv-cli` — Thin `eliv` binary (synchronous Tokio-free `eliv hook` path, `delegate`, `runs`).
 - `desktop/` — Tauri v2 desktop wrapper (excluded from the root Cargo workspace; see [`desktop/AGENTS.md`](desktop/AGENTS.md)).
+- `native/` — Experimental GPUI native client workspace (`eliv-native`, `veil-ui`, `guardrails`, plus `perf/` measurement scripts; excluded from the root Cargo workspace, Rust `1.100.0`).
 - `web/` — Svelte 5 pnpm workspace: **Veil** design system (`veil-tokens`, `veil-ui`, `architecture`) and `eliv-web` (see [`web/AGENTS.md`](web/AGENTS.md)).
 
 ## Documentation Map
@@ -56,7 +57,7 @@ Read only the doc relevant to your task:
 
 - **Conventional Commits:** `<type>(<scope>): <imperative summary>`
   - Types: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `ci`
-  - Scopes: `core`, `providers`, `pty`, `delegate`, `server`, `cli`, `desktop`, `ui`, `veil`, `docs`, `ci`, `repo`
+  - Scopes: `core`, `providers`, `pty`, `delegate`, `server`, `cli`, `desktop`, `native`, `ui`, `veil`, `docs`, `ci`, `repo`
   - Lowercase summary, no trailing period, ≤72 characters; body explains *why* for non-obvious changes.
 - **Safety:** Never `git push`, `git reset --hard`, or amend/rewrite published commits without explicit user approval. Never commit temporary artifacts, screenshots, or `.local/` files.
 
@@ -73,4 +74,13 @@ cargo clippy --manifest-path desktop/Cargo.toml --all-targets -- -D warnings
 cargo build --manifest-path desktop/Cargo.toml
 pnpm --dir web run fmt
 pnpm --dir web run gate
+```
+
+For changes under `native/`, run the native workspace gate from `native/` (zero errors and zero warnings):
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo build
+cargo test
 ```

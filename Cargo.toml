@@ -8,7 +8,7 @@ members = [
   "crates/eliv-server",
   "crates/eliv-cli",
 ]
-exclude = ["desktop"]
+exclude = ["desktop", "native"]
 
 [workspace.package]
 version = "0.1.2"

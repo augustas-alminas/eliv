@@ -1,0 +1,5 @@
+# The toolchain the pinned Zed commit builds with (Zed's own rust-toolchain.toml). Bump together with the GPUI rev.
+[toolchain]
+channel = "1.100.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

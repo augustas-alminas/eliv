@@ -1,0 +1,10 @@
+[package]
+name = "guardrails"
+version = "0.1.0"
+description = "Workspace rules as tests: file sizes, and what screen code may style with."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]

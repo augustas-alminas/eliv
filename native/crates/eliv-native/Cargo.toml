@@ -1,0 +1,30 @@
+[package]
+name = "eliv-native"
+version = "0.1.0"
+description = "ELIV's native desktop client (spike)."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "eliv-native"
+path = "src/main.rs"
+
+[dependencies]
+gpui.workspace = true
+gpui_platform.workspace = true
+gpui_tokio.workspace = true
+veil-ui.workspace = true
+anyhow.workspace = true
+futures.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+alacritty_terminal.workspace = true
+
+[dev-dependencies]
+# Headless windows for render tests: they draw real frames on GPUI's test platform, with no window on screen.
+gpui = { workspace = true, features = ["test-support"] }
