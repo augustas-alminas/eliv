@@ -811,10 +811,24 @@ async fn create_session(
         req.draft_id.as_deref(),
     )?;
     let session_id = plan.session_id.clone();
-    let from_prompt = plan.prompt.as_deref().and_then(crate::drafts::prompt_title);
-    let (title, title_source) = match req.title.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
-        Some(custom) => (custom, TitleSource::User),
-        None => (from_prompt.unwrap_or_else(|| format!("{label} session")), TitleSource::Auto),
+    let from_prompt = plan
+        .prompt
+        .as_deref()
+        .and_then(eliv_core::titles::extract_live_prompt_title);
+    let (title, title_source, title_origin) = match req
+        .title
+        .as_deref()
+        .and_then(eliv_core::titles::clean_manual_title)
+    {
+        Some(custom) => (custom, TitleSource::User, eliv_core::TitleOrigin::User),
+        None => match from_prompt {
+            Some(seeded) => (seeded, TitleSource::Auto, eliv_core::TitleOrigin::Prompt),
+            None => (
+                format!("{label} session"),
+                TitleSource::Auto,
+                eliv_core::TitleOrigin::Default,
+            ),
+        },
     };
 
     let launch = state.project_launch_of(&project);
@@ -855,6 +869,14 @@ async fn create_session(
             last_activity_at: None,
         })
         .map_err(|e| ApiError::internal(e.to_string()))?;
+    let _ = state.db.set_session_title_meta(
+        &session_id,
+        eliv_core::SessionTitleMeta {
+            origin: title_origin,
+            file_len: 0,
+            mtime_ms: 0,
+        },
+    );
 
     let cols = req.cols.unwrap_or(120);
     let rows = req.rows.unwrap_or(36);
@@ -1165,7 +1187,7 @@ async fn import_session(
     let title = req
         .title
         .as_deref()
-        .and_then(summarize_prompt_title)
+        .and_then(eliv_core::titles::clean_native_title)
         .unwrap_or_else(|| {
             format!(
                 "{} session",
@@ -1382,7 +1404,7 @@ async fn import_sessions_batch(
         let title = item
             .title
             .as_deref()
-            .and_then(summarize_prompt_title)
+            .and_then(eliv_core::titles::clean_native_title)
             .unwrap_or_else(|| {
                 format!(
                     "{} session",
@@ -1463,6 +1485,10 @@ async fn import_sessions_batch(
 #[derive(Debug, Deserialize)]
 struct UpdateSessionReq {
     title: Option<String>,
+    /// Optional title origin override: `"user"` (default, pins as user-renamed) or `"agent"`
+    /// (used by `eliv title`; refuses to overwrite a `User`-locked title with `409 Conflict`).
+    #[serde(default)]
+    title_source: Option<String>,
     settled: Option<bool>,
     #[serde(default)]
     cascade_children: bool,
@@ -1479,13 +1505,36 @@ async fn update_session(
         .map_err(|e| ApiError::internal(e.to_string()))?
         .ok_or_else(|| ApiError::not_found(format!("Session {id} not found")))?;
 
-    if let Some(title) = req.title.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
-        && let Some(updated) = state
-            .db
-            .update_session_title(&id, &title, TitleSource::User)
-            .map_err(|e| ApiError::internal(e.to_string()))?
+    if let Some(title) = req
+        .title
+        .as_deref()
+        .and_then(eliv_core::titles::clean_manual_title)
     {
-        record = updated;
+        let (origin, force) = match req.title_source.as_deref().map(str::trim) {
+            None | Some("") | Some("user") => (eliv_core::TitleOrigin::User, true),
+            Some("agent") => (eliv_core::TitleOrigin::Agent, false),
+            Some(other) => {
+                return Err(ApiError::bad_request(format!(
+                    "Invalid title_source '{other}' (expected 'user' or 'agent')"
+                )));
+            }
+        };
+        match state
+            .db
+            .apply_session_title(&id, &title, origin, None, force)
+            .map_err(|e| ApiError::internal(e.to_string()))?
+        {
+            eliv_core::TitleApplyResult::Updated(updated)
+            | eliv_core::TitleApplyResult::Unchanged(updated) => record = updated,
+            eliv_core::TitleApplyResult::LockedByUser(_) => {
+                return Err(ApiError::conflict(
+                    "Session title was manually set by the user; pass --force to override",
+                ));
+            }
+            eliv_core::TitleApplyResult::NotFound => {
+                return Err(ApiError::not_found(format!("Session {id} not found")));
+            }
+        }
     }
 
     if let Some(settled) = req.settled {
@@ -1738,6 +1787,7 @@ async fn delete_session(
         return Err(ApiError::not_found(format!("Session {id} not found")));
     }
     state.search.forget(deleted.clone());
+    crate::titles::forget_sessions(&state, &deleted);
     for sid in deleted {
         state.delegations.forget_run(&sid);
         state.broadcast(ServerEvent::SessionRemoved { session_id: sid });
@@ -2274,28 +2324,10 @@ async fn get_session_transcript(
         updated_session = Some(u);
     }
 
-    // Upgrade generic auto-titles using harness suggested_title (e.g. Claude ai-title) or first user prompt.
+    // Opportunistically upgrade auto-titles from parsed transcript metadata (Claude custom/ai-title, Pi session_info).
     let current_ref = updated_session.as_ref().unwrap_or(&session);
-    if current_ref.title_source == TitleSource::Auto
-        && current_ref.title.ends_with(" session")
-    {
-        let title_candidate = full_doc.suggested_title.as_deref().or_else(|| {
-            full_doc.items.iter().find_map(|item| {
-                if item.role != eliv_core::TranscriptRole::User {
-                    return None;
-                }
-                item.blocks.iter().find_map(|b| match b {
-                    eliv_core::TranscriptBlock::Text { text } => Some(text.as_str()),
-                    _ => None,
-                })
-            })
-        });
-        if let Some(raw_title) = title_candidate
-            && let Some(clean) = summarize_prompt_title(raw_title)
-            && let Ok(Some(u)) = state.db.update_session_title(&id, &clean, TitleSource::Auto)
-        {
-            updated_session = Some(u);
-        }
+    if let Some(u) = crate::titles::on_transcript_loaded(&state, current_ref, &full_doc) {
+        updated_session = Some(u);
     }
 
     if let Some(rec) = updated_session {
@@ -2541,18 +2573,6 @@ async fn ingest_hook(
         changed = true;
     }
 
-    if session.title_source == TitleSource::Auto
-        && session.title.ends_with(" session")
-        && let Some(raw_prompt) = norm.prompt_text.as_deref()
-        && let Some(clean) = summarize_prompt_title(raw_prompt)
-        && let Ok(Some(updated)) = state
-            .db
-            .update_session_title(&session.id, &clean, TitleSource::Auto)
-    {
-        session = updated;
-        changed = true;
-    }
-
     if let Some((file_path, tool_name)) = norm.touched_file.clone() {
         let resolved = resolve_session_file(&session.cwd, &file_path);
         if preview::is_mutating_file_tool(tool_name.as_deref()) {
@@ -2621,6 +2641,10 @@ async fn ingest_hook(
     }
 
     let next_status = effective_status.as_ref().map(|(status, _)| *status);
+    if let Some(updated) = crate::titles::on_hook(&state, &session, &norm, next_status) {
+        session = updated;
+        changed = true;
+    }
     if crate::compaction::on_hook(&state, &session, &norm, was_working, next_status) {
         changed = true;
     }
@@ -2661,24 +2685,6 @@ async fn ingest_hook(
         state.spawn_git_refresh(refresh_sid, cwd);
     }
     Ok(Json(hook_output.unwrap_or_else(|| serde_json::json!({}))))
-}
-
-fn summarize_prompt_title(raw: &str) -> Option<String> {
-    let first_line = raw
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())?;
-    let collapsed: String = first_line.split_whitespace().collect::<Vec<_>>().join(" ");
-    if collapsed.is_empty() {
-        return None;
-    }
-    let mut chars = collapsed.chars();
-    let truncated: String = chars.by_ref().take(60).collect();
-    if chars.next().is_some() {
-        Some(format!("{}...", truncated.trim_end()))
-    } else {
-        Some(truncated)
-    }
 }
 
 pub(crate) fn resolve_session_file(cwd: &str, raw_path: &str) -> String {
@@ -3340,6 +3346,7 @@ mod tests {
             Path(parent.id.clone()),
             Json(UpdateSessionReq {
                 title: None,
+                title_source: None,
                 settled: Some(true),
                 cascade_children: true,
             }),
@@ -3368,6 +3375,7 @@ mod tests {
             Path(parent.id.clone()),
             Json(UpdateSessionReq {
                 title: None,
+                title_source: None,
                 settled: Some(false),
                 cascade_children: false,
             }),
@@ -3551,6 +3559,129 @@ mod tests {
         tokio::time::timeout(std::time::Duration::from_millis(200), notified)
             .await
             .expect("shutdown notify should trigger");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn agent_title_update_and_pi_session_info_respect_user_lock() {
+        let (state, dir) = test_state();
+        let proj_norm = normalize_path(&dir);
+        let project = state.db.upsert_project("p1", "p1", &proj_norm, None).unwrap();
+
+        state
+            .db
+            .create_session(NewSession {
+                id: "s-pi",
+                project_id: &project.id,
+                profile_name: "pi",
+                harness: HarnessKind::Pi,
+                kind: SessionKind::Interactive,
+                parent_session_id: None,
+                title: "Pi session",
+                title_source: TitleSource::Auto,
+                status: SessionStatus::Idle,
+                cwd: &proj_norm,
+                native_session_id: Some("pi-1"),
+                transcript_path: None,
+                git: GitSnapshot::default(),
+                created_at: Some(1000),
+                last_activity_at: Some(2000),
+            })
+            .unwrap();
+
+        // Live Pi `session_info_changed` hook updates title without bumping last_activity_at.
+        let _ = ingest_hook(
+            State(Arc::clone(&state)),
+            Path("pi".to_string()),
+            Json(HookIngestReq {
+                session_id: "s-pi".to_string(),
+                event: Some("session_info_changed".to_string()),
+                payload: serde_json::json!({"sessionName": "Pi /name title", "sessionId": "pi-1"}),
+            }),
+        )
+        .await
+        .expect("pi session_info_changed");
+        let after_pi = state.db.get_session("s-pi").unwrap().unwrap();
+        assert_eq!(after_pi.title, "Pi /name title");
+        assert_eq!(after_pi.title_source, TitleSource::Auto);
+        assert_eq!(after_pi.last_activity_at, 2000);
+
+        // Agent `eliv title` (title_source: "agent") updates an Auto session and stays Auto.
+        let Json(agent_set) = update_session(
+            State(Arc::clone(&state)),
+            Path("s-pi".to_string()),
+            Json(UpdateSessionReq {
+                title: Some("Refactor parser".to_string()),
+                title_source: Some("agent".to_string()),
+                settled: None,
+                cascade_children: false,
+            }),
+        )
+        .await
+        .expect("agent title");
+        assert_eq!(agent_set.session.title, "Refactor parser");
+        assert_eq!(agent_set.session.title_source, TitleSource::Auto);
+
+        // Manual UI rename (title_source omitted -> "user") pins as User.
+        let Json(user_set) = update_session(
+            State(Arc::clone(&state)),
+            Path("s-pi".to_string()),
+            Json(UpdateSessionReq {
+                title: Some("My pinned title".to_string()),
+                title_source: None,
+                settled: None,
+                cascade_children: false,
+            }),
+        )
+        .await
+        .expect("user rename");
+        assert_eq!(user_set.session.title, "My pinned title");
+        assert_eq!(user_set.session.title_source, TitleSource::User);
+
+        // Agent rename on a User-locked session returns 409 Conflict and leaves title untouched.
+        let conflict = update_session(
+            State(Arc::clone(&state)),
+            Path("s-pi".to_string()),
+            Json(UpdateSessionReq {
+                title: Some("Agent overwrite".to_string()),
+                title_source: Some("agent".to_string()),
+                settled: None,
+                cascade_children: false,
+            }),
+        )
+        .await
+        .expect_err("agent overwrite must conflict");
+        assert_eq!(conflict.status, StatusCode::CONFLICT);
+
+        // Pi hook cannot overwrite a User-locked session either.
+        let _ = ingest_hook(
+            State(Arc::clone(&state)),
+            Path("pi".to_string()),
+            Json(HookIngestReq {
+                session_id: "s-pi".to_string(),
+                event: Some("session_info_changed".to_string()),
+                payload: serde_json::json!({"sessionName": "Ignored rename", "sessionId": "pi-1"}),
+            }),
+        )
+        .await
+        .expect("pi ignored");
+        assert_eq!(state.db.get_session("s-pi").unwrap().unwrap().title, "My pinned title");
+
+        // Invalid title_source returns 400 Bad Request.
+        let bad = update_session(
+            State(Arc::clone(&state)),
+            Path("s-pi".to_string()),
+            Json(UpdateSessionReq {
+                title: Some("Nope".to_string()),
+                title_source: Some("bogus".to_string()),
+                settled: None,
+                cascade_children: false,
+            }),
+        )
+        .await
+        .expect_err("bad source");
+        assert_eq!(bad.status, StatusCode::BAD_REQUEST);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

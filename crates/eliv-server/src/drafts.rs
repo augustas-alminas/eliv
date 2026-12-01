@@ -346,34 +346,6 @@ impl LaunchPlan {
     }
 }
 
-/// A session title from its first prompt: the first line that says something, without its Markdown marks.
-pub(crate) fn prompt_title(prompt: &str) -> Option<String> {
-    let line = prompt.lines().map(str::trim).find(|line| {
-        let bare = line.trim_matches(|c: char| !c.is_alphanumeric());
-        !bare.is_empty() && !line.starts_with("```")
-    })?;
-    let unmarked = line
-        .trim_start_matches(|c: char| matches!(c, '#' | '>' | '-' | '*' | '+') || c.is_whitespace())
-        .replace("**", "")
-        .replace("__", "")
-        .replace('`', "");
-    let unnumbered = match unmarked.split_once(". ") {
-        Some((number, rest)) if !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()) => rest,
-        _ => unmarked.as_str(),
-    };
-    let collapsed: String = unnumbered.split_whitespace().collect::<Vec<_>>().join(" ");
-    if collapsed.is_empty() {
-        return None;
-    }
-    let mut chars = collapsed.chars();
-    let head: String = chars.by_ref().take(60).collect();
-    Some(if chars.next().is_some() {
-        format!("{}...", head.trim_end())
-    } else {
-        head
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -597,20 +569,6 @@ mod tests {
             .expect("session");
         let plan = settle(&state, HarnessKind::Pi, Some("fix it"), Some(&draft.id)).expect("plan");
         assert_ne!(plan.session_id, draft.id);
-    }
-
-    #[test]
-    fn a_title_is_the_first_line_that_says_something_without_its_marks() {
-        assert_eq!(prompt_title("Fix the flaky test").as_deref(), Some("Fix the flaky test"));
-        assert_eq!(prompt_title("\n\n## Refactor **auth**\nmore").as_deref(), Some("Refactor auth"));
-        assert_eq!(prompt_title("- look at `src/main.rs`").as_deref(), Some("look at src/main.rs"));
-        assert_eq!(prompt_title("1. first step").as_deref(), Some("first step"));
-        assert_eq!(prompt_title("```\ncode\n```\nExplain this").as_deref(), Some("code"));
-        assert_eq!(prompt_title("---\n> quoted ask").as_deref(), Some("quoted ask"));
-        assert_eq!(prompt_title("  \n***\n"), None);
-        let long = "word ".repeat(40);
-        let title = prompt_title(&long).expect("title");
-        assert!(title.ends_with("...") && title.chars().count() <= 63);
     }
 
     #[test]

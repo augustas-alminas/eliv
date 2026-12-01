@@ -377,6 +377,8 @@ pub struct AppState {
     /// Each session's compaction state and the transcript cursor it was read at, mirrored from SQLite
     /// (`compaction.rs`).
     pub compactions: Mutex<HashMap<String, SessionCompaction>>,
+    /// Per-session generation counters for coalesced background native-title probes (`titles.rs`).
+    pub title_probe_gen: Mutex<HashMap<String, u64>>,
     /// Server-owned per-session attention flags (`unread_done`, `cache_warning_dismissed_at`), mirrored from SQLite.
     pub session_attention: Mutex<HashMap<String, SessionAttention>>,
     /// The transcript search index and its worker's queue (`search.rs`).
@@ -432,6 +434,7 @@ impl AppState {
             project_layouts: Mutex::new(HashMap::new()),
             session_work: Mutex::new(session_work),
             compactions: Mutex::new(compactions),
+            title_probe_gen: Mutex::new(HashMap::new()),
             session_attention: Mutex::new(session_attention),
             search,
             prs: crate::pulls::PullRequestCache::default(),
@@ -952,6 +955,7 @@ impl AppState {
             state.clear_session_subagents(&info.session_id);
             state.set_unread_done(&info.session_id, false);
             crate::drafts::on_session_exited(&state, &info.session_id);
+            crate::titles::on_session_exit(&state, &info.session_id);
             // Explicit user kill/settle/delete already persisted the intended status.
             if info.killed || state.delegations.is_restarting_for_resume(&info.session_id) {
                 return;

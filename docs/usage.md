@@ -98,6 +98,9 @@ eliv hooks remove --project <id> [--harness agy]
 # Push a file (optionally at :line) into the active session's Preview pane
 eliv open <path>[:line] [--session <id>]
 
+# Set or update a session's title (defaults to $ELIV_SESSION_ID; respects user renames unless --force)
+eliv title "<title>" [--session <id>] [--force]
+
 # Delegate a task to another enabled profile (real interactive child session)
 eliv delegate --to <profile> [--wait] [--timeout <dur>] [--json] \
               [--title <text>] [--model <m>] [--effort <e>] [--cwd <dir>] \

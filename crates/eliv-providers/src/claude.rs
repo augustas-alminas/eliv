@@ -7,11 +7,13 @@ use crate::util::{
     scrub_env_keys, summarize_tool_args, truncate_output,
 };
 use crate::{
-    HarnessProvider, HookActor, ImportDiscoveryQuery, LaunchPromptDelivery, NormalizedHookEvent,
-    SessionContext, SubagentHookEvent, TurnHookEvent,
+    HarnessProvider, HookActor, ImportDiscoveryQuery, LaunchPromptDelivery, NativeTitle,
+    NativeTitleKind, NativeTitleProbe, NormalizedHookEvent, SessionContext, SubagentHookEvent,
+    TitleCursor, TurnHookEvent, file_title_cursor,
 };
 use eliv_core::config::{ProfileConfig, expand_tilde, normalize_path};
 use eliv_core::error::Result;
+use eliv_core::titles::clean_native_title;
 use eliv_core::transcript::{TranscriptBlock, TranscriptDocument, TranscriptItem, TranscriptRole};
 use eliv_core::types::{
     HarnessKind, HookMode, ImportableSession, ProjectProviderStatus, ProviderCapabilities,
@@ -423,6 +425,7 @@ impl HarnessProvider for ClaudeProvider {
             native_session_id,
             transcript_path,
             prompt_text,
+            native_title: None,
             touched_file,
             next_status,
             record_activity: matches!(
@@ -480,6 +483,59 @@ impl HarnessProvider for ClaudeProvider {
         discover_claude_sessions_in(&cfg_dir, query)
     }
 
+    fn probe_native_title(
+        &self,
+        session: &SessionRecord,
+        profile: Option<&ProfileConfig>,
+        known_cursor: Option<TitleCursor>,
+    ) -> Option<NativeTitleProbe> {
+        let path = crate::resolve_transcript_path(session, profile)?;
+        let cursor = file_title_cursor(&path)?;
+        if known_cursor == Some(cursor) {
+            return None;
+        }
+        let (head_lines, tail_lines) = read_head_and_tail_lines(&path, 64 * 1024, 256 * 1024).ok()?;
+        let mut custom_title: Option<String> = None;
+        let mut ai_title: Option<String> = None;
+        for line in head_lines.iter().chain(tail_lines.iter()) {
+            if !line.contains("\"ai-title\"") && !line.contains("\"custom-title\"") {
+                continue;
+            }
+            let Ok(v) = serde_json::from_str::<Value>(line) else {
+                continue;
+            };
+            match v.get("type").and_then(Value::as_str).unwrap_or("") {
+                "custom-title" => {
+                    if let Some(raw) = json_str(&v, &["customTitle", "title"])
+                        && let Some(clean) = clean_native_title(raw)
+                    {
+                        custom_title = Some(clean);
+                    }
+                }
+                "ai-title" => {
+                    if let Some(raw) = json_str(&v, &["aiTitle", "title"])
+                        && let Some(clean) = clean_native_title(raw)
+                    {
+                        ai_title = Some(clean);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let title = if let Some(custom) = custom_title {
+            Some(NativeTitle {
+                title: custom,
+                kind: NativeTitleKind::Custom,
+            })
+        } else {
+            ai_title.map(|ai| NativeTitle {
+                title: ai,
+                kind: NativeTitleKind::Auto,
+            })
+        };
+        Some(NativeTitleProbe { title, cursor })
+    }
+
     fn parse_transcript_lines(
         &self,
         session_id: &str,
@@ -488,7 +544,8 @@ impl HarnessProvider for ClaudeProvider {
     ) -> TranscriptDocument {
         let mut items: Vec<TranscriptItem> = Vec::new();
         let mut model: Option<String> = None;
-        let mut suggested_title: Option<String> = None;
+        let mut ai_title: Option<String> = None;
+        let mut custom_title: Option<String> = None;
         let mut total_in = 0u64;
         let mut total_out = 0u64;
         let mut skip_compact_output = false;
@@ -501,11 +558,19 @@ impl HarnessProvider for ClaudeProvider {
                 continue;
             };
             let entry_type = v.get("type").and_then(Value::as_str).unwrap_or("");
-            if entry_type == "ai-title" {
-                if let Some(title) = v.get("aiTitle").and_then(Value::as_str)
-                    && !title.trim().is_empty()
+            if entry_type == "custom-title" {
+                if let Some(title) = json_str(&v, &["customTitle", "title"])
+                    && let Some(clean) = clean_native_title(title)
                 {
-                    suggested_title = Some(title.trim().to_string());
+                    custom_title = Some(clean);
+                }
+                continue;
+            }
+            if entry_type == "ai-title" {
+                if let Some(title) = json_str(&v, &["aiTitle", "title"])
+                    && let Some(clean) = clean_native_title(title)
+                {
+                    ai_title = Some(clean);
                 }
                 continue;
             }
@@ -633,6 +698,8 @@ impl HarnessProvider for ClaudeProvider {
             }
         }
 
+        let suggested_title_is_custom = custom_title.is_some();
+        let suggested_title = custom_title.or(ai_title);
         let total_items = items.len();
         TranscriptDocument {
             session_id: session_id.to_string(),
@@ -641,6 +708,7 @@ impl HarnessProvider for ClaudeProvider {
             source_path: None,
             model,
             suggested_title,
+            suggested_title_is_custom,
             total_input_tokens: total_in,
             total_output_tokens: total_out,
             total_items,
@@ -953,6 +1021,8 @@ fn is_relevant_claude_line(line: &str) -> bool {
         || line.contains("\"type\": \"summary\"")
         || line.contains("\"type\":\"ai-title\"")
         || line.contains("\"type\": \"ai-title\"")
+        || line.contains("\"type\":\"custom-title\"")
+        || line.contains("\"type\": \"custom-title\"")
         || line.contains("compact_boundary")
 }
 
@@ -1506,6 +1576,94 @@ mod tests {
         assert_eq!(all.len(), 2);
         assert!(all[0].matches_project);
         assert!(!all[1].matches_project);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn claude_probe_native_title_prefers_custom_over_ai_and_skips_unchanged_cursor() {
+        let dir = std::env::temp_dir().join(format!("eliv-claude-title-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("sess-1.jsonl");
+        std::fs::write(
+            &file,
+            format!(
+                "{}\n{}\n",
+                json!({"type": "user", "message": {"role": "user", "content": "hi"}}),
+                json!({"type": "ai-title", "aiTitle": "Initial AI summary"})
+            ),
+        )
+        .unwrap();
+
+        let session = SessionRecord {
+            id: "s1".to_string(),
+            project_id: "p1".to_string(),
+            profile_name: "claude".to_string(),
+            harness: HarnessKind::Claude,
+            kind: eliv_core::types::SessionKind::Interactive,
+            parent_session_id: None,
+            title: "Claude session".to_string(),
+            title_source: eliv_core::types::TitleSource::Auto,
+            status: SessionStatus::Idle,
+            cwd: normalize_path(&dir),
+            git_branch: None,
+            git_dirty_files: None,
+            git_insertions: None,
+            git_deletions: None,
+            native_session_id: Some("sess-1".to_string()),
+            transcript_path: Some(normalize_path(&file)),
+            exit_code: None,
+            error_message: None,
+            created_at: 0,
+            updated_at: 0,
+            last_activity_at: 0,
+            settled_at: None,
+        };
+
+        let first = ClaudeProvider
+            .probe_native_title(&session, None, None)
+            .expect("first probe");
+        assert_eq!(
+            first.title,
+            Some(NativeTitle {
+                title: "Initial AI summary".to_string(),
+                kind: NativeTitleKind::Auto,
+            })
+        );
+        // Unchanged cursor short-circuits without re-reading.
+        assert!(ClaudeProvider.probe_native_title(&session, None, Some(first.cursor)).is_none());
+
+        // Appending /rename custom-title overrides ai-title, and a second /rename wins as latest.
+        std::fs::write(
+            &file,
+            format!(
+                "{}\n{}\n{}\n{}\n",
+                json!({"type": "user", "message": {"role": "user", "content": "hi"}}),
+                json!({"type": "ai-title", "aiTitle": "Initial AI summary"}),
+                json!({"type": "custom-title", "customTitle": "First rename"}),
+                json!({"type": "custom-title", "customTitle": "Second rename"})
+            ),
+        )
+        .unwrap();
+        let second = ClaudeProvider
+            .probe_native_title(&session, None, Some(first.cursor))
+            .expect("second probe");
+        assert_eq!(
+            second.title,
+            Some(NativeTitle {
+                title: "Second rename".to_string(),
+                kind: NativeTitleKind::Custom,
+            })
+        );
+
+        let lines: Vec<String> = std::fs::read_to_string(&file)
+            .unwrap()
+            .lines()
+            .map(String::from)
+            .collect();
+        let doc = ClaudeProvider.parse_transcript_lines("s1", None, &lines);
+        assert_eq!(doc.suggested_title.as_deref(), Some("Second rename"));
+        assert!(doc.suggested_title_is_custom);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

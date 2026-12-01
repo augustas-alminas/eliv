@@ -65,6 +65,15 @@ enum Commands {
         #[arg(long)]
         session: Option<String>,
     },
+    /// Set a session's title (defaults to $ELIV_SESSION_ID; respects user renames unless --force)
+    Title {
+        title: String,
+        #[arg(long)]
+        session: Option<String>,
+        /// Override even a manually renamed session title (pins as user-set)
+        #[arg(long)]
+        force: bool,
+    },
     /// Delegate a task to another interactive harness profile
     Delegate {
         #[arg(long)]
@@ -479,6 +488,14 @@ async fn run_async(cli: Cli) -> Result<i32> {
             let config = ElivConfig::load_or_create(&config_path)?;
             run_open_command(&config, &target, session.as_deref())?;
         }
+        Commands::Title {
+            title,
+            session,
+            force,
+        } => {
+            let config = ElivConfig::load_or_create(&config_path)?;
+            run_title_command(&config, &title, session.as_deref(), force)?;
+        }
         Commands::Delegate {
             to,
             wait,
@@ -613,5 +630,48 @@ fn run_open_command(config: &ElivConfig, target: &str, session_override: Option<
         Some(l) => println!("Opened {normalized}:{l}"),
         None => println!("Opened {normalized}"),
     }
+    Ok(())
+}
+
+fn run_title_command(
+    config: &ElivConfig,
+    raw_title: &str,
+    session_override: Option<&str>,
+    force: bool,
+) -> Result<()> {
+    let Some(clean) = eliv_core::titles::clean_manual_title(raw_title) else {
+        bail!("Session title cannot be empty");
+    };
+    let session_id = session_override
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            std::env::var("ELIV_SESSION_ID")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        })
+        .ok_or_else(|| anyhow::anyhow!("No session ID: pass --session <id> or run inside ELIV"))?;
+
+    let eliv_url = delegation::resolve_eliv_url(config);
+    let body = serde_json::json!({
+        "title": clean,
+        "title_source": if force { "user" } else { "agent" },
+    })
+    .to_string();
+
+    let path = format!("/api/sessions/{session_id}");
+    let (status, resp_body) =
+        delegation::http_request(&eliv_url, "PATCH", &path, Some(&body), Duration::from_secs(3))?;
+    if !(200..300).contains(&status) {
+        let msg = serde_json::from_str::<serde_json::Value>(&resp_body)
+            .ok()
+            .and_then(|v| v.get("error").and_then(|e| e.as_str()).map(str::to_string))
+            .unwrap_or_else(|| format!("Server returned HTTP {status}"));
+        bail!("{msg}");
+    }
+
+    println!("Title set: {clean}");
     Ok(())
 }

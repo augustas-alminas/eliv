@@ -12,6 +12,7 @@ pub mod pulls;
 pub mod routes;
 pub mod search;
 pub mod state;
+pub mod titles;
 pub mod watcher;
 
 use anyhow::Result;
@@ -86,6 +87,7 @@ pub async fn serve(options: ServeOptions) -> Result<()> {
     state.detect_project_layouts().await;
     pulls::spawn_startup_refresh(&state);
     compaction::spawn_sweep(&state);
+    titles::spawn_startup_sweep(&state);
     search::spawn_indexer(&state);
     let ui_dir = options.ui_dir.or_else(discover_ui_dir);
     state.delegations.spawn_idle_child_sweeper(&state);

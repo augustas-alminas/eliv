@@ -11,8 +11,9 @@ All harness-specific logic sits behind `HarnessProvider` in [`crates/eliv-provid
 - `prepare_ephemeral()` / `inspect_project_hooks()` / `install_project_hooks()` / `uninstall_project_hooks()` — hook provisioning, staleness checks, and non-destructive teardown.
 - `build_interactive_spec(profile, ctx, prompt)` / `build_resume_spec()` / `build_delegate_spec()` — constructs `SpawnSpec` (binary, args, cwd, env, `env_remove`, pre-assigned native session ID). `prompt` is an interactive session's first message, when it starts with one (§1.1).
 - `launch_prompt_delivery()` — how that first message reaches the harness: `Argument`, `Pull` or `Unsupported` (§1.1).
-- `normalize_hook()` — translates raw provider payloads into `NormalizedHookEvent` (`native_session_id`, `transcript_path`, `prompt_text`, `touched_file`, `next_status`, `record_activity`, `refresh_git`).
+- `normalize_hook()` — translates raw provider payloads into `NormalizedHookEvent` (`native_session_id`, `transcript_path`, `prompt_text`, `native_title`, `touched_file`, `next_status`, `record_activity`, `refresh_git`).
 - `resolve_transcript_path()` / `parse_transcript_lines()` — locates and normalizes native JSONL transcripts into `TranscriptDocument`.
+- `probe_native_title()` / `probe_native_titles_batch()` — read-only, cursor-cached probes for harness-native titles (`claude` `custom-title` / `ai-title`, `agy` `conversation_summaries.db`, `pi` `session_info`), synced one-way into ELIV while `title_source = 'auto'`.
 - `discover_importable_sessions()` — read-only discovery of existing native sessions on disk (`claude` `history.jsonl` + bounded head/tail JSONL scans per `CLAUDE_CONFIG_DIR`, `agy` read-only `conversation_summaries.db` + `history.jsonl` fallback, `pi` header-only session scans).
 - `probe_usage()` — extension point for per-provider usage/quota snapshots.
 
@@ -84,22 +85,23 @@ Writes `<data_dir>/hooks/claude-hooks.json` pointing to the active `eliv` execut
 | Event | Status | Activity (`last_activity_at`) | Side Effects |
 | --- | --- | --- | --- |
 | `SessionStart` | `idle` | No | Captures `session_id`, `transcript_path`. Clears active subagent and wait tracking. With `source: "compact"` it reports a finished compaction (§3.1) |
-| `UserPromptSubmit` | `working` | Yes | Seeds auto-title from first prompt if still default |
+| `UserPromptSubmit` | `working` | Yes | Seeds prompt auto-title (skipping bare slash commands and trivial openers) if still placeholder; schedules early native-title probe |
 | `Notification` (`permission_prompt`, `worker_permission_prompt`, `elicitation_dialog`, `elicitation_url_dialog`, `agent_needs_input`) | `waiting` | Yes | Pins session into `Waiting` strip, attributed to the main thread or the payload's `agent_id` (`worker_permission_prompt` without `agent_id` tracks an unattributed subagent wait). `idle_prompt` (~60 s idle reminder) and informational notifications are ignored for status and activity |
 | `PreToolUse` / `PostToolUse` / `PostToolUseFailure` / `ElicitationResult` | `working` *(only if `waiting` and no other actor is still waiting)* | Yes | Clears `Waiting` for the hook's actor (main thread or `agent_id`) without flipping `Idle` to `Working`; `PostToolUse` also upserts mutating file paths into `session_files` and (for delegated children) delivers queued parent messages |
 | `SubagentStart` / `SubagentStop` | `working` *(unless `waiting`)* / `idle` *(when last background subagent stops and main turn ended)* | Yes | Tracks live `active_subagents` count; `SubagentStart` never clears an active `Waiting` prompt, `SubagentStop` clears waits for that `agent_id` and spawns async lock-free git refresh |
-| `Stop` | `idle` *(or `working` / `waiting` while background subagents remain)* | Yes | Spawns async lock-free git refresh |
+| `Stop` | `idle` *(or `working` / `waiting` while background subagents remain)* | Yes | Spawns async lock-free git refresh and native-title sync (`custom-title` / `ai-title`) |
 
 #### Pi (`pi.rs`) — `HookMode::EphemeralCli`
 Writes `<data_dir>/hooks/pi-eliv.ts` and passes `--extension <path>`. Zero edits to `~/.pi/` or the repo. Posts directly via `fetch` with a `300ms` abort timeout and fails open.
 
 | Event | Status | Activity (`last_activity_at`) | Side Effects |
 | --- | --- | --- | --- |
-| `session_start` | `idle` | No | Captures `sessionFile`, `sessionId`; applies in-memory theme fallback on Windows ConPTY |
-| `agent_start` | `working` | Yes | Refreshes session file/id metadata |
+| `session_start` | `idle` | No | Captures `sessionFile`, `sessionId`, `sessionName`; applies in-memory theme fallback on Windows ConPTY |
+| `session_info_changed` | — | No | Updates auto-title immediately when `/name` or `pi.setSessionName()` runs |
+| `agent_start` | `working` | Yes | Attaches raw user prompt captured on `input` (non-blocking) for prompt auto-titling; refreshes session metadata |
 | `tool_result` | — | Yes | Extracts `input.path` / `args.path` / `path` into `session_files` |
 | `agent_end` | — *(not reported)* | — | Fires between automatic retries / compaction retries; the extension only remembers the final assistant `stopReason` / `errorMessage` of that low-level run |
-| `agent_settled` | `idle`, or `error` (with `errorMessage`) when the final run ended with `stopReason: "error"` | Yes | Final turn end (`aborted: true` from Esc is reported but is not a turn end); spawns async lock-free git refresh |
+| `agent_settled` | `idle`, or `error` (with `errorMessage`) when the final run ended with `stopReason: "error"` | Yes | Final turn end (`aborted: true` from Esc is reported but is not a turn end); spawns async lock-free git refresh and `session_info` title check |
 
 #### Antigravity (`agy.rs`) — `HookMode::ProjectLocal` (Opt-In per Project)
 `agy` reads hooks from project-local `.agents/hooks.json` rather than a CLI flag. ELIV gates `agy` launches per project (`409 Conflict`) until explicitly enabled via Settings → Projects → <project> → Harnesses (Start session and the rail's profile menu lead there), or `eliv hooks enable --project <id> --harness agy`:
@@ -112,9 +114,9 @@ Writes `<data_dir>/hooks/pi-eliv.ts` and passes `--extension <path>`. Zero edits
 | Event | Status | Activity (`last_activity_at`) | Side Effects |
 | --- | --- | --- | --- |
 | `SessionStart` | `idle` | No | Captures `conversationId`, `transcriptPath` |
-| `PreInvocation` | `working` | Yes | Seeds auto-title from `lastUserInput` if still default |
+| `PreInvocation` | `working` | Yes | Seeds prompt auto-title from `lastUserInput` if still placeholder; schedules early `conversation_summaries.db` lookup |
 | `PostToolUse` (`write_file\|edit_file`) | — | Yes | Extracts `toolCall.args.Path` into `session_files` |
-| `Stop` | `error` or `idle` | Yes | Checks `terminationReason`/`error`; spawns async git refresh |
+| `Stop` | `error` or `idle` | Yes | Checks `terminationReason`/`error`; spawns async git refresh and read-only `conversation_summaries.db` title sync |
 
 `agy` exposes no `Notification` or permission-prompt hook. To surface permission prompts (`Run this command?`), interactive questions (`ask_question`), and workspace trust prompts in the `Waiting` strip—and return immediately to `Working` upon approval—`agy.rs` sets `AGY_CLI_OSC7501=on` in `SpawnSpec.env` by default (respecting any explicit profile or project `env` override) and `eliv-pty` streams live **OSC 7501 (Program Status Protocol)** updates to `eliv-server` (§4 item 10).
 
@@ -131,7 +133,7 @@ Evidence and payload samples: [`delegation-probes.md`](delegation-probes.md).
 
 Each provider parses its own on-disk JSONL log into `TranscriptDocument` (`eliv-core::transcript`):
 - Pre-filters giant base64/blob attachment lines before JSON parsing.
-- Strips `<system-reminder>` wrappers and extracts titles (e.g. Claude's `aiTitle`).
+- Strips `<system-reminder>` wrappers and extracts native titles (Claude `custom-title` / `ai-title`, Pi `session_info`).
 - Merges consecutive assistant/tool blocks into clean turn items.
 - Cached in `eliv-server`'s 24-entry `(path, file_len, modified_ms)` LRU cache and paginated via `?limit=&before=`.
 - **Two things a parser must keep, because the daemon also feeds it slices of a file** (the tail for compaction, new lines for search): it works on a slice that starts mid-file, and every item ID ends in the index of the line the item starts at (`cl-12`, `agy-tr-7`, `pi-3`). Transcript search places a slice's rows in the whole file from that index, and a search hit finds its turn again through it.
