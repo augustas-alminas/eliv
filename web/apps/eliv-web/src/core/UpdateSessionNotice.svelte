@@ -29,7 +29,8 @@
     </ul>
     <p class="eliv-upd-busy-foot">
       {#if breakdown.idle.length > 0}
-        Restarting stops these and {String(breakdown.idle.length)} idle
+        Restarting stops {breakdown.busy.length === 1 ? 'this session' : 'these sessions'} and
+        {String(breakdown.idle.length)} idle
         {breakdown.idle.length === 1 ? 'terminal' : 'terminals'}. Transcripts stay saved.
       {:else}
         Restarting stops live terminals. Transcripts stay saved.

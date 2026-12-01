@@ -84,7 +84,7 @@
           <div class="eliv-upd-pop-copy">
             <h2 class="eliv-upd-pop-title">ELIV v{version}</h2>
             <span class="eliv-upd-pop-delta">
-              v{currentVersion} → v{version}{#if releaseDateLabel !== null} · {releaseDateLabel}{/if}
+              v{currentVersion} → v{version}{#if releaseDateLabel !== null}{' · '}{releaseDateLabel}{/if}
             </span>
           </div>
           {#if desktopUpdates.releaseUrl !== null}
@@ -106,7 +106,7 @@
           <div class="eliv-upd-pop-progress">
             <Progress value={desktopUpdates.progressRatio} label="Downloading update" />
             <div class="eliv-upd-pop-progress-meta">
-              <span>Downloading & verifying signature…</span>
+              <span>Downloading update…</span>
               <span class="eliv-upd-pop-progress-bytes">{progressLabel}</span>
             </div>
           </div>
