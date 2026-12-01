@@ -111,7 +111,7 @@ jobs:
             - **Standalone CLI:** `eliv-${{ github.ref_name }}-x86_64-pc-windows-msvc.zip`
             - **Checksums:** `SHA256SUMS.txt`
 
-            > Binaries are currently unsigned open-source builds, so Windows SmartScreen may prompt on first run (**More info -> Run anyway**).
+            > Binaries are currently unsigned open-source builds, so Windows SmartScreen or Defender may prompt on first run (**More info -> Run anyway**). Verify downloads against `SHA256SUMS.txt`.
           releaseDraft: true
           prerelease: false
 

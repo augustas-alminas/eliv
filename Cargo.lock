@@ -611,7 +611,7 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
 name = "eliv-cli"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -626,7 +626,7 @@ dependencies = [
 
 [[package]]
 name = "eliv-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "dirs",
  "rusqlite",
@@ -641,7 +641,7 @@ dependencies = [
 
 [[package]]
 name = "eliv-delegate"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "eliv-core",
  "serde",
@@ -650,7 +650,7 @@ dependencies = [
 
 [[package]]
 name = "eliv-providers"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "dirs",
  "eliv-core",
@@ -663,7 +663,7 @@ dependencies = [
 
 [[package]]
 name = "eliv-pty"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "bytes",
@@ -675,7 +675,7 @@ dependencies = [
 
 [[package]]
 name = "eliv-server"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "axum",

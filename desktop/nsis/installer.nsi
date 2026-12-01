@@ -4,6 +4,10 @@
 ;     separate from ELIV's runtime data directory ("%LOCALAPPDATA%\eliv").
 ;   - Applies Veil sidebar/header bitmaps with AspectFitHeight DPI scaling, right-aligned header
 ;     artwork, matching uninstaller branding, and concise Welcome copy.
+;   - Replaces nsis_tauri_utils (SemverCompare, RunAsUser, and StrReplace inside CheckIfAppIsRunning)
+;     with native NSIS routines so makensis never embeds nsis_tauri_utils.dll.
+;   - Runs NSIS_HOOK_PREUNINSTALL after ElivCheckIfAppIsRunning so PATH cleanup runs only when
+;     uninstall proceeds and while the installed binary is still present.
 Unicode true
 ManifestDPIAware true
 ; Add in `dpiAwareness` `PerMonitorV2` to manifest for Windows 10 1607+ (note this should not affect lower versions since they should be able to ignore this and pick up `dpiAware` `true` set by `ManifestDPIAware true`)
@@ -37,6 +41,76 @@ ManifestDPIAwareness PerMonitorV2
 !include "StrFunc.nsh"
 ${StrCase}
 ${StrLoc}
+${StrRep}
+${UnStrRep}
+
+!macro ElivStrReplace outVar inStr searchStr replaceStr
+  !ifdef __UNINSTALL__
+    ${UnStrRep} ${outVar} "${inStr}" "${searchStr}" "${replaceStr}"
+  !else
+    ${StrRep} ${outVar} "${inStr}" "${searchStr}" "${replaceStr}"
+  !endif
+!macroend
+
+!define /ifndef ERROR_MORE_DATA 234
+
+; Pure-NSIS Restart Manager app-running check (equivalent to utils.nsh CheckIfAppIsRunning
+; without nsis_tauri_utils::StrReplace).
+!macro ElivCheckIfAppIsRunning executablePath productName
+  !define UniqueID ${__LINE__}
+
+  ; Replace {{product_name}} placeholder in the messages with the passed product name
+  !insertmacro ElivStrReplace $R1 "$(appRunning)" "{{product_name}}" "${productName}"
+  !insertmacro ElivStrReplace $R2 "$(appRunningOkKill)" "{{product_name}}" "${productName}"
+  !insertmacro ElivStrReplace $R3 "$(failedToKillApp)" "{{product_name}}" "${productName}"
+
+  !insertmacro RestartManager_StartSession $R0
+  ${If} $R0 != ""
+    !insertmacro RestartManager_RegisterFile $R0 "${executablePath}"
+    ${If} $0 = 0
+      System::Call 'RSTRTMGR::RmGetList(p R0, *i .r1, *i .r2, p 0, *i .r3) i .r0'
+      ; ERROR_SUCCESS means no running processes, ERROR_MORE_DATA means there're some
+      ${If} $0 = ${ERROR_MORE_DATA}
+        ; The installer doesn't have permission to shut down the app (for example when the app runs elevated),
+        ; so RmShutdown would fail with ERROR_FAIL_SHUTDOWN. Ask the user to close it instead of offering to kill it
+        IntOp $0 $3 & ${RmRebootReasonPermissionDenied}
+        ${If} $0 <> 0
+          !insertmacro ElivStrReplace $R1 "$(noPermissionToCloseApp)" "{{product_name}}" "${productName}"
+          StrCpy $R3 $R1
+          Goto kill_failed_${UniqueID}
+        ${EndIf}
+        IfSilent kill_${UniqueID} 0
+        ${IfThen} $PassiveMode != 1 ${|} MessageBox MB_OKCANCEL $R2 IDOK kill_${UniqueID} IDCANCEL cancel_${UniqueID} ${|}
+        kill_${UniqueID}:
+          System::Call 'RSTRTMGR::RmShutdown(p R0, i ${RmForceShutdown}, p 0) i .r0'
+          ${If} $0 = 0
+            Goto app_check_done_${UniqueID}
+          ${EndIf}
+        kill_failed_${UniqueID}:
+          IfSilent silent_${UniqueID} ui_${UniqueID}
+          silent_${UniqueID}:
+            System::Call 'kernel32::AttachConsole(i -1)i.r0'
+            ${If} $0 != 0
+              System::Call 'kernel32::GetStdHandle(i -11)i.r0'
+              System::call 'kernel32::SetConsoleTextAttribute(i r0, i 0x0004)' ; set red color
+              FileWrite $0 "$R1$\n"
+            ${EndIf}
+            !insertmacro RestartManager_EndSession $R0
+            Abort
+          ui_${UniqueID}:
+            !insertmacro RestartManager_EndSession $R0
+            Abort $R3
+        cancel_${UniqueID}:
+          !insertmacro RestartManager_EndSession $R0
+          Abort $R1
+        app_check_done_${UniqueID}:
+      ${EndIf}
+    ${EndIf}
+    !insertmacro RestartManager_EndSession $R0
+  ${EndIf}
+
+  !undef UniqueID
+!macroend
 
 {{#if installer_hooks}}
 !include "{{installer_hooks}}"
@@ -233,6 +307,92 @@ Function FindWixInstall
   wix_loop_done:
 FunctionEnd
 
+; Compare two semver strings pushed as (installerVersion, installedVersion).
+; Pushes: 1 if installer > installed (or installed is empty), 0 if equal, -1 if installer < installed.
+Function ElivSemverCompare
+  Exch $1 ; $1 = installed version
+  Exch
+  Exch $0 ; $0 = installer version
+  Push $2
+  Push $3
+  Push $4
+  Push $5
+  Push $6
+
+  ${If} $1 == ""
+    StrCpy $0 1
+    Goto semver_done
+  ${EndIf}
+
+  ; Strip +build metadata from both versions
+  ${StrLoc} $6 $0 "+" ">"
+  ${If} $6 != ""
+    StrCpy $0 $0 $6
+  ${EndIf}
+  ${StrLoc} $6 $1 "+" ">"
+  ${If} $6 != ""
+    StrCpy $1 $1 $6
+  ${EndIf}
+
+  ; Split installer version into core ($2) and prerelease ($3)
+  ${StrLoc} $6 $0 "-" ">"
+  ${If} $6 != ""
+    StrCpy $2 $0 $6
+    IntOp $6 $6 + 1
+    StrCpy $3 $0 "" $6
+  ${Else}
+    StrCpy $2 $0
+    StrCpy $3 ""
+  ${EndIf}
+
+  ; Split installed version into core ($4) and prerelease ($5)
+  ${StrLoc} $6 $1 "-" ">"
+  ${If} $6 != ""
+    StrCpy $4 $1 $6
+    IntOp $6 $6 + 1
+    StrCpy $5 $1 "" $6
+  ${Else}
+    StrCpy $4 $1
+    StrCpy $5 ""
+  ${EndIf}
+
+  ${VersionCompare} $2 $4 $6
+  ${If} $6 = 1
+    StrCpy $0 1
+  ${ElseIf} $6 = 2
+    StrCpy $0 -1
+  ${Else}
+    ${If} $3 == ""
+      ${If} $5 == ""
+        StrCpy $0 0
+      ${Else}
+        StrCpy $0 1
+      ${EndIf}
+    ${ElseIf} $5 == ""
+      StrCpy $0 -1
+    ${Else}
+      ${VersionCompare} $3 $5 $6
+      ${If} $6 = 1
+        StrCpy $0 1
+      ${ElseIf} $6 = 2
+        StrCpy $0 -1
+      ${Else}
+        StrCpy $0 0
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+
+  semver_done:
+  Pop $6
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
+  Exch $0
+  Exch
+  Pop $1
+FunctionEnd
+
 Function PageReinstall
   ; Uninstall previous WiX installation if exists.
   Call FindWixInstall
@@ -259,7 +419,9 @@ Function PageReinstall
   ${IfThen} $R0 == "" ${|} StrCpy $R4 "$(unknown)" ${|}
   ${IfThen} $R0 == "" ${|} StrCpy $ExistingVersionKind "$(unknown)" ${|}
 
-  nsis_tauri_utils::SemverCompare "${VERSION}" $R0
+  Push "${VERSION}"
+  Push $R0
+  Call ElivSemverCompare
   Pop $R0
 
   ; Read the install choice header through $R5 so a custom language file that only
@@ -462,7 +624,8 @@ Var AppStartMenuFolder
 !insertmacro MUI_PAGE_FINISH
 
 Function RunMainBinary
-  nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
+  SetOutPath "$INSTDIR"
+  Exec '"$INSTDIR\${MAINBINARYNAME}.exe"'
 FunctionEnd
 
 ; Uninstaller Pages
@@ -588,7 +751,9 @@ Function .onInit
     ${Else}
       ReadRegStr $R0 SHCTX "${UNINSTKEY}" "DisplayVersion"
     ${EndIf}
-    nsis_tauri_utils::SemverCompare "${VERSION}" $R0
+    Push "${VERSION}"
+    Push $R0
+    Call ElivSemverCompare
     Pop $R0
     ; If downgrading
     ${If} $R0 = -1
@@ -710,7 +875,7 @@ Section Install
     !insertmacro NSIS_HOOK_PREINSTALL
   !endif
 
-  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  !insertmacro ElivCheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
   ; Copy main executable
   File "${MAINBINARYSRCPATH}"
@@ -813,10 +978,18 @@ Function .onInstSuccess
   ; GUI installer has a toggle for the user to (re)start the app
   ${If} $PassiveMode = 1
   ${OrIf} ${Silent}
+    ClearErrors
     ${GetOptions} $CMDLINE "/R" $R0
     ${IfNot} ${Errors}
+      ClearErrors
       ${GetOptions} $CMDLINE "/ARGS" $R0
-      nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" "$R0"
+      SetOutPath "$INSTDIR"
+      ${If} ${Errors}
+      ${OrIf} $R0 == ""
+        Exec '"$INSTDIR\${MAINBINARYNAME}.exe"'
+      ${Else}
+        Exec '"$INSTDIR\${MAINBINARYNAME}.exe" $R0'
+      ${EndIf}
     ${EndIf}
   ${EndIf}
 FunctionEnd
@@ -843,11 +1016,11 @@ FunctionEnd
 
 Section Uninstall
 
+  !insertmacro ElivCheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+
   !ifmacrodef NSIS_HOOK_PREUNINSTALL
     !insertmacro NSIS_HOOK_PREUNINSTALL
   !endif
-
-  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
   ; Delete the app directory and its content from disk
   ; Copy main executable

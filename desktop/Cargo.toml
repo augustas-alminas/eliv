@@ -2,7 +2,7 @@
 
 [package]
 name = "eliv-desktop"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 license = "MIT"
 description = "ELIV desktop wrapper (Tauri v2 + system tray + local daemon lifecycle)"
@@ -27,3 +27,6 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
 uuid = { version = "1", features = ["v4"] }
 which = "7"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry"] }
