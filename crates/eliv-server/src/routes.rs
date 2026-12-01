@@ -882,13 +882,12 @@ async fn create_session(
     let rows = req.rows.unwrap_or(36);
     // Hold a pulled prompt before spawning so a fast extension pull or instant PTY exit can never race it.
     plan.prepare_spawn(&state);
-    if let Err(err) = state.pty.spawn_with_status(
+    if let Err(err) = state.spawn_session_pty(
         session_id.clone(),
+        profile.harness,
         &spec,
         cols,
         rows,
-        state.spawn_exit_handler(),
-        state.spawn_status_handler(session_id.clone()),
     ) {
         // Nothing ran: the row would only be an error entry with no terminal and no transcript. The draft, if there
         // was one, is untouched, so what was written is still there to send again.
@@ -1149,14 +1148,12 @@ async fn import_session(
             };
             let spec = provider.build_resume_spec(&profile, &existing, &ctx);
             state
-                .pty
-                .spawn_with_status(
+                .spawn_session_pty(
                     existing.id.clone(),
+                    profile.harness,
                     &spec,
                     req.cols.unwrap_or(120),
                     req.rows.unwrap_or(36),
-                    state.spawn_exit_handler(),
-                    state.spawn_status_handler(existing.id.clone()),
                 )
                 .map_err(|e| ApiError::internal(format!("Failed to resume session: {e}")))?;
         }
@@ -1242,13 +1239,12 @@ async fn import_session(
             project_env: &launch.env,
         };
         let spec = provider.build_resume_spec(&profile, &record, &ctx);
-        if let Err(err) = state.pty.spawn_with_status(
+        if let Err(err) = state.spawn_session_pty(
             record.id.clone(),
+            profile.harness,
             &spec,
             req.cols.unwrap_or(120),
             req.rows.unwrap_or(36),
-            state.spawn_exit_handler(),
-            state.spawn_status_handler(record.id.clone()),
         ) {
             let _ = state.db.update_session_status(
                 &record.id,
@@ -1662,15 +1658,7 @@ async fn resume_session(
     let cols = req.cols.unwrap_or(120);
     let rows = req.rows.unwrap_or(36);
     state
-        .pty
-        .spawn_with_status(
-            id.clone(),
-            &spec,
-            cols,
-            rows,
-            state.spawn_exit_handler(),
-            state.spawn_status_handler(id.clone()),
-        )
+        .spawn_session_pty(id.clone(), profile.harness, &spec, cols, rows)
         .map_err(|e| ApiError::internal(format!("Failed to resume session: {e}")))?;
     state.set_unread_done(&id, false);
 
@@ -3997,6 +3985,42 @@ mod tests {
         assert_eq!(err_rec.error_message.as_deref(), Some("command failed"));
         assert!(!state.apply_terminal_status("agy-live", &osc(Osc7501State::Idle, None), true));
         assert_eq!(state.db.get_session("agy-live").unwrap().unwrap().status, SessionStatus::Error);
+
+        // 5. Non-agy sessions (shell, claude, pi) ignore OSC 7501 terminal status updates.
+        for (sid, profile_name, harness, initial) in [
+            ("shell-live", "shell", eliv_core::HarnessKind::Shell, SessionStatus::Idle),
+            ("claude-live", "claude", eliv_core::HarnessKind::Claude, SessionStatus::Working),
+            ("pi-live", "pi", eliv_core::HarnessKind::Pi, SessionStatus::Working),
+        ] {
+            state
+                .db
+                .create_session(NewSession {
+                    id: sid,
+                    project_id: &project.id,
+                    profile_name,
+                    harness,
+                    kind: SessionKind::Interactive,
+                    parent_session_id: None,
+                    title: sid,
+                    title_source: TitleSource::Auto,
+                    status: initial,
+                    cwd: &proj_norm,
+                    native_session_id: None,
+                    transcript_path: None,
+                    git: GitSnapshot::default(),
+                    created_at: None,
+                    last_activity_at: None,
+                })
+                .unwrap();
+            assert!(!state.apply_terminal_status(
+                sid,
+                &osc(Osc7501State::Blocked, Some("Approve command?")),
+                true,
+            ));
+            assert!(!state.apply_terminal_status(sid, &osc(Osc7501State::Done, None), true));
+            assert!(!state.apply_terminal_status(sid, &osc(Osc7501State::Error, Some("boom")), true));
+            assert_eq!(state.db.get_session(sid).unwrap().unwrap().status, initial);
+        }
 
         let _ = std::fs::remove_dir_all(&dir);
     }
