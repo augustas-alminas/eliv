@@ -570,6 +570,8 @@ impl HarnessProvider for PiProvider {
             subagent_event: (event_name == "session_start")
                 .then_some(crate::SubagentHookEvent::ClearAll),
             compacted: false,
+            actor: crate::HookActor::Main,
+            resumes_work: false,
         }
     }
 

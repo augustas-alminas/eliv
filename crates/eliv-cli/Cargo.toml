@@ -19,3 +19,14 @@ eliv-server.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tracing-subscriber.workspace = true
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[package.metadata.winresource]
+ProductName = "ELIV"
+FileDescription = "ELIV CLI and local daemon"
+CompanyName = "Augustas Alminas"
+LegalCopyright = "Copyright (c) 2026 Augustas Alminas"
+OriginalFilename = "eliv.exe"
+InternalName = "eliv"

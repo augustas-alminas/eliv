@@ -84,11 +84,12 @@ Writes `<data_dir>/hooks/claude-hooks.json` pointing to the active `eliv` execut
 
 | Event | Status | Activity (`last_activity_at`) | Side Effects |
 | --- | --- | --- | --- |
-| `SessionStart` | `idle` | No | Captures `session_id`, `transcript_path`. With `source: "compact"` it reports a finished compaction (§3.1) |
+| `SessionStart` | `idle` | No | Captures `session_id`, `transcript_path`. Clears active subagent and wait tracking. With `source: "compact"` it reports a finished compaction (§3.1) |
 | `UserPromptSubmit` | `working` | Yes | Seeds prompt auto-title (skipping bare slash commands and trivial openers) if still placeholder; schedules early native-title probe |
-| `Notification` (`permission_prompt`, `worker_permission_prompt`, `elicitation_dialog`, `elicitation_url_dialog`, `agent_needs_input`) | `waiting` | Yes | Pins session into `Waiting` strip. `idle_prompt` (~60 s idle reminder) and informational notifications are ignored for status and activity |
-| `PostToolUse` (`Write\|Edit\|MultiEdit`) | — | Yes | Upserts file path into `session_files` |
-| `Stop` | `idle` | Yes | Spawns async lock-free git refresh and native-title sync (`custom-title` / `ai-title`) |
+| `Notification` (`permission_prompt`, `worker_permission_prompt`, `elicitation_dialog`, `elicitation_url_dialog`, `agent_needs_input`) | `waiting` | Yes | Pins session into `Waiting` strip, attributed to the main thread or the payload's `agent_id` (`worker_permission_prompt` without `agent_id` tracks an unattributed subagent wait). `idle_prompt` (~60 s idle reminder) and informational notifications are ignored for status and activity |
+| `PreToolUse` / `PostToolUse` / `PostToolUseFailure` / `ElicitationResult` | `working` *(only if `waiting` and no other actor is still waiting)* | Yes | Clears `Waiting` for the hook's actor (main thread or `agent_id`) without flipping `Idle` to `Working`; `PostToolUse` also upserts mutating file paths into `session_files` and (for delegated children) delivers queued parent messages |
+| `SubagentStart` / `SubagentStop` | `working` *(unless `waiting`)* / `idle` *(when last background subagent stops and main turn ended)* | Yes | Tracks live `active_subagents` count; `SubagentStart` never clears an active `Waiting` prompt, `SubagentStop` clears waits for that `agent_id` and spawns async lock-free git refresh |
+| `Stop` | `idle` *(or `working` / `waiting` while background subagents remain)* | Yes | Spawns async lock-free git refresh and native-title sync (`custom-title` / `ai-title`) |
 
 #### Pi (`pi.rs`) — `HookMode::EphemeralCli`
 Writes `<data_dir>/hooks/pi-eliv.ts` and passes `--extension <path>`. Zero edits to `~/.pi/` or the repo. Posts directly via `fetch` with a `300ms` abort timeout and fails open.

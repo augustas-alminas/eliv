@@ -691,6 +691,15 @@ p code {
   line-height: 1.55;
 }
 
+.dl-note a {
+  color: var(--vl-ink-2);
+  text-underline-offset: 2px;
+}
+
+.dl-note a:hover {
+  color: var(--vl-ink);
+}
+
 .dl-code-wrap {
   min-width: 0;
   background: var(--vl-sunken);
@@ -774,6 +783,7 @@ p code {
   .theme-item,
   .copy-btn,
   .nav-links a,
+  .dl-note a,
   .foot-links a {
     transition:
       background var(--vl-duration-1) var(--vl-ease),

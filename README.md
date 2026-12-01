@@ -25,7 +25,7 @@ Windows 10/11 (x64) is the primary tested platform.
 1. Download **`ELIV_x.y.z_x64-setup.exe`** from [GitHub Releases](https://github.com/augustas-alminas/eliv/releases/latest) (standalone CLI zip and `SHA256SUMS.txt` are also attached to every release).
 2. Run the per-user installer — installs to `%LOCALAPPDATA%\Programs\ELIV\` (no UAC prompt), puts `eliv.exe` on your user `PATH`, and checks Ed25519-signed updates automatically.
 
-> **SmartScreen note:** Releases are currently unsigned open-source binaries, so Windows SmartScreen may prompt on first run — choose **More info → Run anyway**.
+> **Verification & SmartScreen:** 0.x releases are currently unsigned open-source builds, so Windows SmartScreen may prompt on first run (**More info → Run anyway**). Verify downloads with `gh attestation verify <file> -R augustas-alminas/eliv` or `SHA256SUMS.txt` — see [`SECURITY.md`](SECURITY.md#release-verification--integrity).
 
 ### First run
 

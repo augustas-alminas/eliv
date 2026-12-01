@@ -7,9 +7,9 @@ use crate::util::{
     scrub_env_keys, summarize_tool_args, truncate_output,
 };
 use crate::{
-    HarnessProvider, ImportDiscoveryQuery, LaunchPromptDelivery, NativeTitle, NativeTitleKind,
-    NativeTitleProbe, NormalizedHookEvent, SessionContext, SubagentHookEvent, TitleCursor,
-    TurnHookEvent, file_title_cursor,
+    HarnessProvider, HookActor, ImportDiscoveryQuery, LaunchPromptDelivery, NativeTitle,
+    NativeTitleKind, NativeTitleProbe, NormalizedHookEvent, SessionContext, SubagentHookEvent,
+    TitleCursor, TurnHookEvent, file_title_cursor,
 };
 use eliv_core::config::{ProfileConfig, expand_tilde, normalize_path};
 use eliv_core::error::Result;
@@ -34,15 +34,27 @@ impl ClaudeProvider {
         data_dir.join("hooks").join("claude-delegated-hooks.json")
     }
 
-    pub fn prepare_delegated_hooks(&self, data_dir: &Path, eliv_exe: &Path) -> Result<PathBuf> {
-        let dir = data_dir.join("hooks");
-        std::fs::create_dir_all(&dir)?;
-        let path = Self::delegated_hooks_file_path(data_dir);
-        let bin = quote_exe(eliv_exe);
+    fn build_hooks_payload(bin: &str, delegated: bool) -> Value {
+        let mut stop_hooks = vec![json!({
+            "type": "command",
+            "command": format!("{bin} hook claude Stop"),
+        })];
+        if delegated {
+            // Delegated Claude children register an asyncRewake Stop listener so idle follow-ups
+            // wake the session natively.
+            stop_hooks.push(json!({
+                "type": "command",
+                "command": format!("{bin} hook claude wait-inbox"),
+                "asyncRewake": true,
+                "timeout": 120,
+            }));
+        }
 
-        // Delegated Claude children inspect all PostToolUse events for mid-turn parent messages
-        // and register an asyncRewake Stop listener so idle follow-ups wake the session natively.
-        let payload = json!({
+        // All-tool PreToolUse/PostToolUse/PostToolUseFailure + ElicitationResult hooks keep
+        // activity accurate, return Waiting → Working as soon as an answered ask/elicitation
+        // or permission prompt resumes execution, and (for delegated children) deliver queued
+        // mid-turn parent messages at PostToolUse checkpoints.
+        json!({
             "hooks": {
                 "SessionStart": [{
                     "hooks": [{ "type": "command", "command": format!("{bin} hook claude SessionStart") }]
@@ -53,8 +65,17 @@ impl ClaudeProvider {
                 "Notification": [{
                     "hooks": [{ "type": "command", "command": format!("{bin} hook claude Notification") }]
                 }],
+                "PreToolUse": [{
+                    "hooks": [{ "type": "command", "command": format!("{bin} hook claude PreToolUse") }]
+                }],
                 "PostToolUse": [{
                     "hooks": [{ "type": "command", "command": format!("{bin} hook claude PostToolUse") }]
+                }],
+                "PostToolUseFailure": [{
+                    "hooks": [{ "type": "command", "command": format!("{bin} hook claude PostToolUseFailure") }]
+                }],
+                "ElicitationResult": [{
+                    "hooks": [{ "type": "command", "command": format!("{bin} hook claude ElicitationResult") }]
                 }],
                 "SubagentStart": [{
                     "hooks": [{ "type": "command", "command": format!("{bin} hook claude SubagentStart") }]
@@ -63,19 +84,18 @@ impl ClaudeProvider {
                     "hooks": [{ "type": "command", "command": format!("{bin} hook claude SubagentStop") }]
                 }],
                 "Stop": [{
-                    "hooks": [
-                        { "type": "command", "command": format!("{bin} hook claude Stop") },
-                        {
-                            "type": "command",
-                            "command": format!("{bin} hook claude wait-inbox"),
-                            "asyncRewake": true,
-                            "timeout": 120
-                        }
-                    ]
+                    "hooks": stop_hooks
                 }]
             }
-        });
+        })
+    }
 
+    pub fn prepare_delegated_hooks(&self, data_dir: &Path, eliv_exe: &Path) -> Result<PathBuf> {
+        let dir = data_dir.join("hooks");
+        std::fs::create_dir_all(&dir)?;
+        let path = Self::delegated_hooks_file_path(data_dir);
+        let bin = quote_exe(eliv_exe);
+        let payload = Self::build_hooks_payload(&bin, true);
         std::fs::write(&path, serde_json::to_string_pretty(&payload).unwrap_or_default())?;
         Ok(path)
     }
@@ -102,34 +122,7 @@ impl HarnessProvider for ClaudeProvider {
         std::fs::create_dir_all(&dir)?;
         let path = Self::hooks_file_path(data_dir);
         let bin = quote_exe(eliv_exe);
-
-        let payload = json!({
-            "hooks": {
-                "SessionStart": [{
-                    "hooks": [{ "type": "command", "command": format!("{bin} hook claude SessionStart") }]
-                }],
-                "UserPromptSubmit": [{
-                    "hooks": [{ "type": "command", "command": format!("{bin} hook claude UserPromptSubmit") }]
-                }],
-                "Notification": [{
-                    "hooks": [{ "type": "command", "command": format!("{bin} hook claude Notification") }]
-                }],
-                "PostToolUse": [{
-                    "matcher": "Write|Edit|MultiEdit",
-                    "hooks": [{ "type": "command", "command": format!("{bin} hook claude PostToolUse") }]
-                }],
-                "SubagentStart": [{
-                    "hooks": [{ "type": "command", "command": format!("{bin} hook claude SubagentStart") }]
-                }],
-                "SubagentStop": [{
-                    "hooks": [{ "type": "command", "command": format!("{bin} hook claude SubagentStop") }]
-                }],
-                "Stop": [{
-                    "hooks": [{ "type": "command", "command": format!("{bin} hook claude Stop") }]
-                }]
-            }
-        });
-
+        let payload = Self::build_hooks_payload(&bin, false);
         std::fs::write(&path, serde_json::to_string_pretty(&payload).unwrap_or_default())?;
         let _ = self.prepare_delegated_hooks(data_dir, eliv_exe)?;
         Ok(Some(path))
@@ -365,9 +358,10 @@ impl HarnessProvider for ClaudeProvider {
         } else {
             None
         };
+        let notification_type = json_str(payload, &["notification_type"]);
         let is_attention_notification = event_name == "Notification"
             && matches!(
-                json_str(payload, &["notification_type"]),
+                notification_type,
                 Some(
                     "permission_prompt"
                         | "worker_permission_prompt"
@@ -376,6 +370,24 @@ impl HarnessProvider for ClaudeProvider {
                         | "agent_needs_input"
                 )
             );
+        let resumes_work = matches!(
+            event_name,
+            "PreToolUse" | "PostToolUse" | "PostToolUseFailure" | "ElicitationResult"
+        );
+        let agent_id = json_str(payload, &["agent_id"]).map(String::from);
+        let actor = if is_attention_notification || resumes_work {
+            match agent_id {
+                Some(id) => HookActor::Subagent(id),
+                None if is_attention_notification
+                    && notification_type == Some("worker_permission_prompt") =>
+                {
+                    HookActor::AnySubagent
+                }
+                None => HookActor::Main,
+            }
+        } else {
+            HookActor::Main
+        };
         let next_status = match event_name {
             "SessionStart" | "Stop" => Some((SessionStatus::Idle, None)),
             "UserPromptSubmit" | "SubagentStart" => Some((SessionStatus::Working, None)),
@@ -418,7 +430,14 @@ impl HarnessProvider for ClaudeProvider {
             next_status,
             record_activity: matches!(
                 event_name,
-                "UserPromptSubmit" | "PostToolUse" | "SubagentStart" | "SubagentStop" | "Stop"
+                "UserPromptSubmit"
+                    | "PreToolUse"
+                    | "PostToolUse"
+                    | "PostToolUseFailure"
+                    | "ElicitationResult"
+                    | "SubagentStart"
+                    | "SubagentStop"
+                    | "Stop"
             ) || is_attention_notification,
             refresh_git: matches!(event_name, "Stop" | "SubagentStop"),
             turn_event,
@@ -426,6 +445,8 @@ impl HarnessProvider for ClaudeProvider {
             subagent_event,
             // Claude starts the compacted conversation with a `SessionStart` whose `source` is `compact`.
             compacted: event_name == "SessionStart" && json_str(payload, &["source"]) == Some("compact"),
+            actor,
+            resumes_work,
         }
     }
 
@@ -1378,7 +1399,94 @@ mod tests {
                 "{attention_type} should mark waiting"
             );
             assert!(ev.record_activity, "{attention_type} should count as activity");
+            assert!(!ev.resumes_work);
         }
+
+        // Subagent attribution on Notification payloads.
+        assert_eq!(
+            ClaudeProvider
+                .normalize_hook(
+                    "Notification",
+                    &json!({ "notification_type": "permission_prompt", "agent_id": "sub-1" })
+                )
+                .actor,
+            HookActor::Subagent("sub-1".to_string())
+        );
+        assert_eq!(
+            ClaudeProvider
+                .normalize_hook(
+                    "Notification",
+                    &json!({ "notification_type": "worker_permission_prompt" })
+                )
+                .actor,
+            HookActor::AnySubagent
+        );
+        assert_eq!(
+            ClaudeProvider
+                .normalize_hook(
+                    "Notification",
+                    &json!({ "notification_type": "elicitation_dialog" })
+                )
+                .actor,
+            HookActor::Main
+        );
+    }
+
+    #[test]
+    fn claude_resume_hooks_carry_actor_and_prepare_ephemeral_registers_all_tools() {
+        for event in ["PreToolUse", "PostToolUse", "PostToolUseFailure", "ElicitationResult"] {
+            let main_ev = ClaudeProvider.normalize_hook(
+                event,
+                &json!({
+                    "tool_name": "Write",
+                    "tool_input": { "file_path": "/tmp/a.md" }
+                }),
+            );
+            assert!(main_ev.resumes_work, "{event} should set resumes_work");
+            assert!(main_ev.record_activity, "{event} should record activity");
+            assert_eq!(main_ev.next_status, None, "{event} must not force Working from Idle");
+            assert_eq!(main_ev.actor, HookActor::Main);
+            assert_eq!(main_ev.is_post_tool_checkpoint, event == "PostToolUse");
+            assert_eq!(main_ev.touched_file.is_some(), event == "PostToolUse");
+
+            let sub_ev = ClaudeProvider.normalize_hook(
+                event,
+                &json!({ "agent_id": "agent-42", "tool_name": "Bash" }),
+            );
+            assert!(sub_ev.resumes_work);
+            assert_eq!(sub_ev.actor, HookActor::Subagent("agent-42".to_string()));
+        }
+
+        let dir = std::env::temp_dir().join(format!("eliv-cl-hooks-{}", uuid::Uuid::new_v4()));
+        let exe = Path::new(r"C:\bin\eliv.exe");
+        let hooks_path = ClaudeProvider
+            .prepare_ephemeral(&dir, exe)
+            .expect("prepare_ephemeral")
+            .expect("hooks path");
+        let raw = std::fs::read_to_string(&hooks_path).expect("read hooks");
+        let parsed: Value = serde_json::from_str(&raw).expect("valid hooks json");
+        let hooks = parsed.get("hooks").and_then(Value::as_object).expect("hooks object");
+        for key in [
+            "SessionStart",
+            "UserPromptSubmit",
+            "Notification",
+            "PreToolUse",
+            "PostToolUse",
+            "PostToolUseFailure",
+            "ElicitationResult",
+            "SubagentStart",
+            "SubagentStop",
+            "Stop",
+        ] {
+            assert!(hooks.contains_key(key), "missing {key} in interactive claude-hooks.json");
+        }
+        // Interactive PostToolUse must not be restricted to Write|Edit|MultiEdit so AskUserQuestion
+        // and non-file tools clear Waiting immediately.
+        assert!(
+            hooks["PostToolUse"][0].get("matcher").is_none(),
+            "PostToolUse should match all tools"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
