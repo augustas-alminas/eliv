@@ -144,3 +144,35 @@ export function settleActionFor(session: SessionView, parent: SessionView | unde
   if (session.kind !== 'delegated') return session.status === 'settled' ? 'reopen' : 'settle';
   return session.status === 'settled' && parent?.status !== 'settled' ? 'reopen' : null;
 }
+
+/** True when a live session has active work in flight or awaits user input, so interrupting it warrants a confirmation step. */
+export function isRunningSession(session: SessionView): boolean {
+  if (!session.pty_alive) return false;
+  if (session.status === 'working' || session.status === 'waiting' || session.status === 'starting') return true;
+  if (session.kind === 'delegated') {
+    const state = session.delegation?.state;
+    return state === 'running' || state === 'queued';
+  }
+  return false;
+}
+
+export interface RailQuickActions {
+  /** Direct 1-click resume on stopped non-settled cards (never kills a live PTY). */
+  readonly resume: boolean;
+  /** Direct 1-click settle/reopen only when no live PTY will be stopped. */
+  readonly settle: 'settle' | 'reopen' | null;
+}
+
+/**
+ * Risk-aware direct hover actions for a rail card.
+ * Live sessions never expose 1-click Stop or Settle on hover because both terminate the live PTY;
+ * stopped sessions safely expose 1-click Resume and Settle (reopenable via Undo), and settled cards Reopen.
+ */
+export function railQuickActionsFor(session: SessionView, parent?: SessionView): RailQuickActions {
+  const settleAction = settleActionFor(session, parent);
+  if (session.pty_alive) return { resume: false, settle: null };
+  if (session.status === 'settled') {
+    return { resume: false, settle: settleAction === 'reopen' ? 'reopen' : null };
+  }
+  return { resume: true, settle: settleAction === 'settle' ? 'settle' : null };
+}

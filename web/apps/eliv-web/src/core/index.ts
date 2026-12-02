@@ -276,9 +276,11 @@ export { SLOT_LINGER_MS, SLOT_REVEAL_TIMEOUT_MS, SlotPresence } from './slot-pre
 export {
   delegationStatePresentation,
   isDefaultReadySession,
+  isRunningSession,
   isStoppedIdleSession,
   prChecksTone,
   primaryPullRequest,
+  railQuickActionsFor,
   sessionStatusBadge,
   sessionWorkLabel,
   sessionWorkLine,
@@ -287,10 +289,23 @@ export {
   sessionStatusPresentation,
   settleActionFor,
   summarizeChildCounts,
+  type RailQuickActions,
   type SessionStatusBadgeKind,
   type SessionStatusBadgeModel,
   type StatusPresentation,
 } from './status';
+export {
+  buildSessionLifecycleMenuEntries,
+  buildSessionOverflowEntries,
+  runSessionCancel,
+  runSessionReopen,
+  runSessionResume,
+  runSessionSettle,
+  runSessionStop,
+  type SessionActionStore,
+  type SessionActionToaster,
+  type SessionMenuAction,
+} from './session-actions';
 export { default as CompactedMark } from './CompactedMark.svelte';
 export { default as HarnessMark } from './HarnessMark.svelte';
 export { default as PathText } from './PathText.svelte';

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   isDefaultReadySession,
+  isRunningSession,
   isStoppedIdleSession,
+  railQuickActionsFor,
   sessionStatusBadge,
   type DelegationSummary,
   type SessionView,
@@ -150,5 +152,87 @@ describe('sessionStatusBadge (delegated)', () => {
     expect(sessionStatusBadge(replied)).toEqual({ kind: 'ok', tone: 'ok', label: 'Replied' });
     expect(sessionStatusBadge(failed)).toEqual({ kind: 'fail', tone: 'fail', label: 'Failed' });
     expect(sessionStatusBadge(cancelled)).toEqual({ kind: 'muted', tone: 'neutral', label: 'Cancelled' });
+  });
+});
+
+describe('isRunningSession', () => {
+  it('flags active live sessions and ignores idle or stopped sessions', () => {
+    expect(isRunningSession(makeSession({ status: 'working', pty_alive: true }))).toBe(true);
+    expect(isRunningSession(makeSession({ status: 'waiting', pty_alive: true }))).toBe(true);
+    expect(isRunningSession(makeSession({ status: 'starting', pty_alive: true }))).toBe(true);
+    expect(isRunningSession(makeSession({ status: 'idle', pty_alive: true }))).toBe(false);
+    expect(isRunningSession(makeSession({ status: 'error', pty_alive: true }))).toBe(false);
+    expect(isRunningSession(makeSession({ status: 'working', pty_alive: false }))).toBe(false);
+    expect(
+      isRunningSession(
+        makeSession({
+          kind: 'delegated',
+          status: 'idle',
+          pty_alive: true,
+          delegation: makeDelegation({ state: 'queued' }),
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isRunningSession(
+        makeSession({
+          kind: 'delegated',
+          status: 'idle',
+          pty_alive: true,
+          delegation: makeDelegation({ state: 'replied' }),
+        }),
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('railQuickActionsFor', () => {
+  it('never exposes 1-click resume or settle on live sessions', () => {
+    for (const status of ['idle', 'working', 'waiting', 'starting', 'error'] as const) {
+      expect(railQuickActionsFor(makeSession({ status, pty_alive: true }))).toEqual({
+        resume: false,
+        settle: null,
+      });
+    }
+  });
+
+  it('exposes safe 1-click resume and settle on stopped root sessions and reopen on settled cards', () => {
+    expect(railQuickActionsFor(makeSession({ status: 'idle', pty_alive: false }))).toEqual({
+      resume: true,
+      settle: 'settle',
+    });
+    expect(railQuickActionsFor(makeSession({ status: 'error', pty_alive: false }))).toEqual({
+      resume: true,
+      settle: 'settle',
+    });
+    expect(railQuickActionsFor(makeSession({ status: 'settled', pty_alive: false }))).toEqual({
+      resume: false,
+      settle: 'reopen',
+    });
+  });
+
+  it('respects parent-owned settle rules for delegated children', () => {
+    const openParent = makeSession({ id: 'p', status: 'idle', pty_alive: true });
+    const settledParent = makeSession({ id: 'p', status: 'settled', pty_alive: false });
+    const stoppedChild = makeSession({
+      id: 'c1',
+      kind: 'delegated',
+      parent_session_id: 'p',
+      status: 'idle',
+      pty_alive: false,
+      delegation: makeDelegation({ state: 'replied' }),
+    });
+    const settledChild = makeSession({
+      id: 'c2',
+      kind: 'delegated',
+      parent_session_id: 'p',
+      status: 'settled',
+      pty_alive: false,
+      delegation: makeDelegation({ state: 'replied' }),
+    });
+
+    expect(railQuickActionsFor(stoppedChild, openParent)).toEqual({ resume: true, settle: null });
+    expect(railQuickActionsFor(settledChild, openParent)).toEqual({ resume: false, settle: 'reopen' });
+    expect(railQuickActionsFor(settledChild, settledParent)).toEqual({ resume: false, settle: null });
   });
 });

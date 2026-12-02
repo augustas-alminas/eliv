@@ -1,7 +1,16 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
-  import { Segmented, useToaster, type Segment } from 'veil-ui';
-  import { HarnessMark, selectMountedTerminals, SessionStatusBadge, touchRecent, useWorkbench } from '$core';
+  import { Icon, Menu, Segmented, useToaster, type Segment } from 'veil-ui';
+  import {
+    buildSessionOverflowEntries,
+    HarnessMark,
+    isRunningSession,
+    selectMountedTerminals,
+    SessionStatusBadge,
+    settleActionFor,
+    touchRecent,
+    useWorkbench,
+  } from '$core';
   import { TerminalHeaderControl } from './header-control.svelte';
   import TerminalInstance from './TerminalInstance.svelte';
   import './terminal-pane.css';
@@ -31,6 +40,13 @@
   );
   const queuedMessages = $derived(session?.delegation?.queued_messages ?? 0);
   const showingTranscript = $derived(session !== undefined && (!session.pty_alive || store.sessionMode === 'transcript'));
+  const settleAction = $derived(session === undefined ? null : settleActionFor(session, parent));
+  const settleArmed = $derived(session !== undefined && header.isSettleArmed(session.id));
+  const overflowEntries = $derived(
+    session === undefined
+      ? []
+      : buildSessionOverflowEntries(store, session, toaster, () => header.beginEdit(session)),
+  );
 
   // A session gets a browser terminal (xterm.js + WebSocket) only once it is shown as one.
   let recentTerminalIds = $state<readonly string[]>([]);
@@ -48,6 +64,13 @@
       }
     });
   });
+
+  $effect(() => {
+    const selectedId = session?.id;
+    if (selectedId !== header.armedSettleSessionId) header.disarm();
+  });
+
+  $effect(() => () => header.dispose());
 
   function focusTitle(node: HTMLInputElement): void {
     node.focus();
@@ -112,14 +135,55 @@
       {/if}
     </div>
 
-    {#if session !== undefined && session.pty_alive}
+    {#if session !== undefined}
       <div class="eliv-term-acts">
-        <Segmented
-          label="Session display mode"
-          value={store.sessionMode}
-          segments={modeSegments}
-          onchange={(val) => store.setSessionMode(val === 'transcript' ? 'transcript' : 'terminal')}
-        />
+        {#if session.pty_alive}
+          <Segmented
+            label="Session display mode"
+            value={store.sessionMode}
+            segments={modeSegments}
+            onchange={(val) => store.setSessionMode(val === 'transcript' ? 'transcript' : 'terminal')}
+          />
+          <span class="eliv-term-divider" aria-hidden="true"></span>
+        {/if}
+
+        {#if settleAction === 'settle'}
+          <button
+            type="button"
+            class="eliv-term-act"
+            data-armed={settleArmed ? '' : undefined}
+            aria-label={settleArmed ? 'Confirm settling running session' : 'Settle session'}
+            title={settleArmed
+              ? 'Click again to stop the running terminal and settle'
+              : isRunningSession(session)
+                ? 'Settle session (click twice while running)'
+                : 'Settle session'}
+            onclick={() => header.requestSettle(store, session, toaster)}
+            onblur={() => header.disarm()}
+            onkeydown={(event) => {
+              if (event.key === 'Escape' && settleArmed) {
+                event.preventDefault();
+                header.disarm();
+              }
+            }}
+          >
+            <Icon name="check" />
+            <span class="eliv-term-act-label">{settleArmed ? 'Settle running?' : 'Settle'}</span>
+          </button>
+        {:else if settleAction === 'reopen'}
+          <button
+            type="button"
+            class="eliv-term-act"
+            aria-label="Reopen session"
+            title="Reopen session"
+            onclick={() => header.reopen(store, session.id, toaster)}
+          >
+            <Icon name="refresh" />
+            <span class="eliv-term-act-label">Reopen</span>
+          </button>
+        {/if}
+
+        <Menu label={`More actions for ${session.title}`} entries={overflowEntries} />
       </div>
     {/if}
   </header>

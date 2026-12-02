@@ -12,7 +12,8 @@
   contain-intrinsic-size: auto 30px;
 }
 
-.eliv-card:hover {
+.eliv-card:hover,
+.eliv-card[data-menu-open] {
   background: var(--vl-hover);
 }
 
@@ -539,12 +540,96 @@ button.eliv-card-profile:focus-visible {
   font: var(--vl-type-mono-sm);
 }
 
+.eliv-card-acts {
+  --eliv-card-acts-bg: color-mix(in oklab, var(--vl-ink) 5%, var(--eliv-rail-surface, var(--vl-nav)));
+  position: absolute;
+  top: var(--vl-space-1);
+  right: var(--vl-space-1);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-half);
+  padding: 1px var(--vl-space-half) 1px var(--vl-space-3);
+  border-radius: var(--vl-radius-sm);
+  background: linear-gradient(90deg, transparent 0%, var(--eliv-card-acts-bg) 10px, var(--eliv-card-acts-bg) 100%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.eliv-card[data-compact] .eliv-card-acts {
+  top: 2px;
+}
+
+.eliv-card[data-selected] .eliv-card-acts {
+  --eliv-card-acts-bg: var(--vl-selected);
+}
+
+.eliv-card:hover .eliv-card-acts,
+.eliv-card:focus-within .eliv-card-acts,
+.eliv-card[data-menu-open] .eliv-card-acts {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.eliv-card-act {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: var(--vl-line-width) solid transparent;
+  border-radius: var(--vl-radius-sm);
+  background: transparent;
+  color: var(--vl-ink-2);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.eliv-card-act .vl-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.eliv-card-act:hover,
+.eliv-card-act[data-active] {
+  background: var(--vl-surface);
+  border-color: var(--vl-line);
+  color: var(--vl-ink);
+}
+
+.eliv-card-act:focus-visible {
+  outline: var(--vl-focus-width) solid var(--vl-focus);
+  outline-offset: var(--vl-focus-offset);
+}
+
+@media (forced-colors: active) {
+  .eliv-card-acts {
+    background: Canvas;
+  }
+
+  .eliv-card-act:hover,
+  .eliv-card-act[data-active] {
+    border-color: ButtonText;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .eliv-card {
     transition:
       background var(--vl-duration-1) var(--vl-ease),
       box-shadow 180ms var(--vl-ease),
       transform var(--vl-duration-1) var(--vl-ease);
+  }
+
+  .eliv-card-acts {
+    transition: opacity var(--vl-duration-1) var(--vl-ease);
+  }
+
+  .eliv-card-act {
+    transition:
+      background var(--vl-duration-1) var(--vl-ease),
+      border-color var(--vl-duration-1) var(--vl-ease),
+      color var(--vl-duration-1) var(--vl-ease);
   }
 
   .eliv-card:active {

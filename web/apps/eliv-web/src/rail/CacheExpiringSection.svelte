@@ -7,12 +7,16 @@
     items,
     flat,
     nowMs,
+    activeMenuSessionId = null,
     oncontext,
+    onopenmenu,
   }: {
     items: readonly ExpiringSession[];
     flat: boolean;
     nowMs: number;
+    activeMenuSessionId?: string | null;
     oncontext: (event: MouseEvent, session: SessionView, beginRename: () => void) => void;
+    onopenmenu: (anchor: HTMLElement, session: SessionView, beginRename: () => void) => void;
   } = $props();
 
   const store = useWorkbench();
@@ -41,11 +45,13 @@
               {nowMs}
               {flat}
               selected={store.view === 'terminal' && store.selectedSessionId === item.session.id}
+              menuOpen={activeMenuSessionId === item.session.id}
               projectName={store.projectById.get(item.session.project_id)?.name}
               childrenRuns={store.childrenByParent.get(item.session.id) ?? []}
               cacheCountdown={formatCacheRemaining(item.remainingMs)}
               onDismissCache={() => store.cacheWarnings.dismiss(item.session.id, item.session.last_activity_at)}
               {oncontext}
+              {onopenmenu}
             />
           {/each}
         </div>

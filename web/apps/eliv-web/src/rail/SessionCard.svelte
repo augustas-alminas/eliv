@@ -20,6 +20,8 @@
     type SessionView,
   } from '$core';
   import { compactAge } from './rail-time';
+  import SessionCardActions from './SessionCardActions.svelte';
+  import SessionCardChildren from './SessionCardChildren.svelte';
   import SessionHoverPreview from './SessionHoverPreview.svelte';
   import './session-card.css';
 
@@ -31,23 +33,27 @@
     selected = false,
     compact = false,
     flat = false,
+    menuOpen = false,
     projectName,
     childrenRuns = [],
     nowMs = Date.now(),
     cacheCountdown,
     onDismissCache,
     oncontext,
+    onopenmenu,
   }: {
     session: SessionView;
     selected?: boolean;
     compact?: boolean;
     flat?: boolean;
+    menuOpen?: boolean;
     projectName?: string | undefined;
     childrenRuns?: readonly SessionView[];
     nowMs?: number;
     cacheCountdown?: string | undefined;
     onDismissCache?: (() => void) | undefined;
     oncontext?: (event: MouseEvent, session: SessionView, beginRename: () => void) => void;
+    onopenmenu?: (anchor: HTMLElement, session: SessionView, beginRename: () => void) => void;
   } = $props();
 
   const store = useWorkbench();
@@ -173,7 +179,6 @@
     projectRoot={store.projectById.get(session.project_id)?.root_path ?? null}
     childrenRuns={allChildren}
     {nowMs}
-    onRename={beginRename}
   />
 {/snippet}
 
@@ -218,13 +223,14 @@
   role="button"
   tabindex="0"
   data-selected={selected ? '' : undefined}
+  data-menu-open={menuOpen ? '' : undefined}
   data-unread={unreadDone ? '' : undefined}
   data-attention={attentionTone}
   data-stopped={isStoppedIdle ? '' : undefined}
   data-compact={compact ? '' : undefined}
   data-flat={isFlatRow ? '' : undefined}
   onpointerenter={(event) => {
-    if (event.pointerType !== 'touch' && !renaming) {
+    if (event.pointerType !== 'touch' && !renaming && !menuOpen) {
       hover.enter(event.currentTarget, hoverPreview, { side: 'right', align: 'start' });
     }
   }}
@@ -351,46 +357,10 @@
   {/if}
 
   {#if listedChildren.length > 0}
-    <div class="eliv-card-children">
-      {#each listedChildren as child (child.id)}
-        {@const childInfo = delegationStatePresentation(child)}
-        {@const childQueued = child.delegation?.queued_messages ?? 0}
-        {@const childSelected = store.view === 'terminal' && store.selectedSessionId === child.id}
-        <button
-          class="eliv-card-child"
-          type="button"
-          data-selected={childSelected ? '' : undefined}
-          title={`${child.title} (${childInfo.label})`}
-          onclick={(event) => {
-            event.stopPropagation();
-            hover.close();
-            store.selectSession(child.id);
-          }}
-          onkeydown={keepKeyInside}
-          oncontextmenu={(event) => {
-            event.stopPropagation();
-            hover.close();
-            oncontext?.(event, child, () => {});
-          }}
-        >
-          {#if childInfo.live && childInfo.tone !== 'warn'}
-            <Spinner size="xs" tone={childInfo.tone === 'info' ? 'info' : 'neutral'} />
-          {:else if childInfo.tone === 'warn'}
-            <span class="eliv-card-child-icon" data-tone="warn"><Icon name="alert" /></span>
-          {:else if childInfo.tone === 'fail'}
-            <span class="eliv-card-child-icon" data-tone="fail"><Icon name="circle-x" /></span>
-          {/if}
-          <span class="eliv-card-child-title">{child.title}</span>
-          <span class="eliv-card-mark" title={child.profile_name}>
-            <HarnessMark harness={child.harness} size="sm" badge={store.profileBadges.get(child.profile_name)} />
-          </span>
-          {#if childQueued > 0}
-            <span class="eliv-card-child-q">{childQueued}q</span>
-          {:else}
-            <span class="eliv-card-child-state" data-tone={childInfo.tone}>{childInfo.label}</span>
-          {/if}
-        </button>
-      {/each}
-    </div>
+    <SessionCardChildren children={listedChildren} {oncontext} />
+  {/if}
+
+  {#if !renaming && onopenmenu !== undefined}
+    <SessionCardActions {session} {menuOpen} onOpenMenu={(anchor) => onopenmenu(anchor, session, beginRename)} />
   {/if}
 </div>

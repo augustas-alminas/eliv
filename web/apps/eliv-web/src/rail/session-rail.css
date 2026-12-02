@@ -1,4 +1,5 @@
 .eliv-rail {
+  --eliv-rail-surface: var(--vl-nav);
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -474,6 +475,7 @@
 }
 
 .eliv-rail-dock {
+  --eliv-rail-surface: var(--vl-ground);
   flex-shrink: 0;
   max-height: 44%;
   overflow-y: auto;
