@@ -6,6 +6,8 @@
 ;     artwork, matching uninstaller branding, and concise Welcome copy.
 ;   - Replaces nsis_tauri_utils (SemverCompare, RunAsUser, and StrReplace inside CheckIfAppIsRunning)
 ;     with native NSIS routines so makensis never embeds nsis_tauri_utils.dll.
+;   - Hardens ElivCheckIfAppIsRunning against Handlebars placeholder expansion, self-update exit
+;     races, sibling external binary locks, and transient Restart Manager teardown states.
 ;   - Runs NSIS_HOOK_PREUNINSTALL after ElivCheckIfAppIsRunning so PATH cleanup runs only when
 ;     uninstall proceeds and while the installed binary is still present.
 Unicode true
@@ -53,60 +55,245 @@ ${UnStrRep}
 !macroend
 
 !define /ifndef ERROR_MORE_DATA 234
+!define /ifndef ERROR_SHARING_VIOLATION 32
+!define ELIV_LBRACE "{"
+; Assemble the double-brace placeholder via NSIS defines so Tauri's Handlebars pass does not expand it.
+!define ELIV_PRODUCT_PLACEHOLDER "${ELIV_LBRACE}${ELIV_LBRACE}product_name}}"
+!define ELIV_RM_POLL_INTERVAL_MS 250
+; In /UPDATE mode, the previous app just launched us and called exit(0); wait up to 15s for it to finish exiting.
+!define ELIV_RM_UPDATE_MAX_ATTEMPTS 60
+; Outside /UPDATE mode, briefly re-check (up to 1.5s) before treating RmRebootReasonPermissionDenied as fatal
+; because a process in STATUS_PROCESS_IS_TERMINATING can transiently report permission denied.
+!define ELIV_RM_GRACE_MAX_ATTEMPTS 6
+; After RmShutdown (whether it returns 0 or fails mid-exit), wait up to 5s for handles to drain.
+!define ELIV_RM_POST_SHUTDOWN_ATTEMPTS 20
+; Brief final exclusive-open check (up to 2.5s) for kernel image-section teardown after Restart Manager clears.
+!define ELIV_UNLOCK_WAIT_INTERVAL_MS 100
+!define ELIV_UNLOCK_MAX_ATTEMPTS 25
+
+; Wait briefly if an existing binary still reports ERROR_SHARING_VIOLATION while the kernel unmaps its image.
+!macro ElivWaitForFileUnlocked filePath
+  ${If} ${FileExists} "${filePath}"
+    StrCpy $R4 0
+    ${Do}
+      StrCpy $2 "${filePath}"
+      System::Call 'kernel32::CreateFileW(w r2, i 0x40000000, i 0, p 0, i 3, i 0x80, p 0) p .r0 ?e'
+      Pop $1
+      ${If} $0 == "error"
+        ${ExitDo}
+      ${EndIf}
+      ${If} $0 <> -1
+        ${If} $0 <> 0
+          System::Call 'kernel32::CloseHandle(p r0)'
+        ${EndIf}
+        ${ExitDo}
+      ${EndIf}
+      ${If} $1 <> ${ERROR_SHARING_VIOLATION}
+        ${ExitDo}
+      ${EndIf}
+      ${If} $R4 >= ${ELIV_UNLOCK_MAX_ATTEMPTS}
+        ${ExitDo}
+      ${EndIf}
+      Sleep ${ELIV_UNLOCK_WAIT_INTERVAL_MS}
+      IntOp $R4 $R4 + 1
+    ${Loop}
+  ${EndIf}
+!macroend
+
+; Start a fresh Restart Manager session, register all existing target binaries, and query RmGetList.
+; Outputs: $R0 (session handle, or "" if unavailable/no files registered), $0 (RmGetList return code),
+; $1 (pnProcInfoNeeded), $2 (pnProcInfo), $3 (lpdwRebootReasons). Caller owns ending $R0 when $R0 != "".
+!macro ElivRmStartAndQuery executablePath
+  StrCpy $R0 ""
+  StrCpy $0 0
+  StrCpy $1 0
+  StrCpy $2 0
+  StrCpy $3 0
+  !insertmacro RestartManager_StartSession $R0
+  ${If} $R0 != ""
+    StrCpy $R5 0
+    ${If} ${FileExists} "${executablePath}"
+      !insertmacro RestartManager_RegisterFile $R0 "${executablePath}"
+      ${If} $0 = 0
+        StrCpy $R5 1
+      ${EndIf}
+    ${EndIf}
+    {{#each binaries}}
+    ${If} ${FileExists} "$INSTDIR\\{{this}}"
+      !insertmacro RestartManager_RegisterFile $R0 "$INSTDIR\\{{this}}"
+      ${If} $0 = 0
+        StrCpy $R5 1
+      ${EndIf}
+    ${EndIf}
+    {{/each}}
+
+    ${If} $R5 = 1
+      System::Call 'RSTRTMGR::RmGetList(i R0, *i 0 r1, *i 0 r2, p 0, *i 0 r3) i .r0'
+    ${Else}
+      !insertmacro RestartManager_EndSession $R0
+      StrCpy $R0 ""
+      StrCpy $0 0
+    ${EndIf}
+  ${EndIf}
+!macroend
 
 ; Pure-NSIS Restart Manager app-running check (equivalent to utils.nsh CheckIfAppIsRunning
-; without nsis_tauri_utils::StrReplace).
+; without nsis_tauri_utils::StrReplace), hardened for self-update exit races and sibling binaries.
 !macro ElivCheckIfAppIsRunning executablePath productName
   !define UniqueID ${__LINE__}
 
-  ; Replace {{product_name}} placeholder in the messages with the passed product name
-  !insertmacro ElivStrReplace $R1 "$(appRunning)" "{{product_name}}" "${productName}"
-  !insertmacro ElivStrReplace $R2 "$(appRunningOkKill)" "{{product_name}}" "${productName}"
-  !insertmacro ElivStrReplace $R3 "$(failedToKillApp)" "{{product_name}}" "${productName}"
+  ; Replace the product_name placeholder in Tauri's language strings with the passed product name.
+  !insertmacro ElivStrReplace $R1 "$(appRunning)" "${ELIV_PRODUCT_PLACEHOLDER}" "${productName}"
+  !insertmacro ElivStrReplace $R2 "$(appRunningOkKill)" "${ELIV_PRODUCT_PLACEHOLDER}" "${productName}"
+  !insertmacro ElivStrReplace $R3 "$(failedToKillApp)" "${ELIV_PRODUCT_PLACEHOLDER}" "${productName}"
 
-  !insertmacro RestartManager_StartSession $R0
-  ${If} $R0 != ""
-    !insertmacro RestartManager_RegisterFile $R0 "${executablePath}"
-    ${If} $0 = 0
-      System::Call 'RSTRTMGR::RmGetList(p R0, *i .r1, *i .r2, p 0, *i .r3) i .r0'
-      ; ERROR_SUCCESS means no running processes, ERROR_MORE_DATA means there're some
-      ${If} $0 = ${ERROR_MORE_DATA}
-        ; The installer doesn't have permission to shut down the app (for example when the app runs elevated),
-        ; so RmShutdown would fail with ERROR_FAIL_SHUTDOWN. Ask the user to close it instead of offering to kill it
-        IntOp $0 $3 & ${RmRebootReasonPermissionDenied}
-        ${If} $0 <> 0
-          !insertmacro ElivStrReplace $R1 "$(noPermissionToCloseApp)" "{{product_name}}" "${productName}"
-          StrCpy $R3 $R1
-          Goto kill_failed_${UniqueID}
+  ; Skip Restart Manager entirely on fresh installs where none of the target binaries exist yet.
+  StrCpy $R5 0
+  ${If} ${FileExists} "${executablePath}"
+    StrCpy $R5 1
+  ${EndIf}
+  {{#each binaries}}
+  ${If} ${FileExists} "$INSTDIR\\{{this}}"
+    StrCpy $R5 1
+  ${EndIf}
+  {{/each}}
+
+  ${If} $R5 = 1
+    ; Poll with a fresh Restart Manager session each iteration (Windows caches RmGetList results per session).
+    ; In /UPDATE mode the previous app just launched us and is exiting; outside /UPDATE mode briefly
+    ; re-check transient RmRebootReasonPermissionDenied from a terminating process.
+    StrCpy $R0 ""
+    StrCpy $R4 0
+    StrCpy $R6 0
+    ${Do}
+      !insertmacro ElivRmStartAndQuery "${executablePath}"
+      ${If} $R0 == ""
+        ${ExitDo}
+      ${EndIf}
+      ${If} $0 <> ${ERROR_MORE_DATA}
+        !insertmacro RestartManager_EndSession $R0
+        StrCpy $R0 ""
+        ${ExitDo}
+      ${EndIf}
+      ${If} $UpdateMode = 1
+        ${If} $R4 >= ${ELIV_RM_UPDATE_MAX_ATTEMPTS}
+          ${ExitDo}
         ${EndIf}
-        IfSilent kill_${UniqueID} 0
-        ${IfThen} $PassiveMode != 1 ${|} MessageBox MB_OKCANCEL $R2 IDOK kill_${UniqueID} IDCANCEL cancel_${UniqueID} ${|}
-        kill_${UniqueID}:
-          System::Call 'RSTRTMGR::RmShutdown(p R0, i ${RmForceShutdown}, p 0) i .r0'
+        ${If} $R6 = 0
+          DetailPrint "Waiting for ${productName} to close..."
+          StrCpy $R6 1
+        ${EndIf}
+      ${Else}
+        IntOp $2 $3 & ${RmRebootReasonPermissionDenied}
+        ${If} $2 = 0
+          ; Process is running normally with matching permissions: keep $R0 open and prompt/shut down now.
+          ${ExitDo}
+        ${EndIf}
+        ${If} $R4 >= ${ELIV_RM_GRACE_MAX_ATTEMPTS}
+          ${ExitDo}
+        ${EndIf}
+      ${EndIf}
+      !insertmacro RestartManager_EndSession $R0
+      StrCpy $R0 ""
+      Sleep ${ELIV_RM_POLL_INTERVAL_MS}
+      IntOp $R4 $R4 + 1
+    ${Loop}
+
+    ; ERROR_SUCCESS means no running processes; ERROR_MORE_DATA (with open $R0) means at least one remains.
+    ${If} $R0 != ""
+    ${AndIf} $0 = ${ERROR_MORE_DATA}
+      ; The installer lacks permission to shut down the app (for example when the app runs elevated),
+      ; so RmShutdown would fail with ERROR_FAIL_SHUTDOWN. Ask the user to close it instead of offering to kill it.
+      IntOp $2 $3 & ${RmRebootReasonPermissionDenied}
+      ${If} $2 <> 0
+        !insertmacro ElivStrReplace $R1 "$(noPermissionToCloseApp)" "${ELIV_PRODUCT_PLACEHOLDER}" "${productName}"
+        StrCpy $R3 $R1
+        Goto kill_failed_${UniqueID}
+      ${EndIf}
+
+      IfSilent kill_${UniqueID} 0
+      ${IfThen} $PassiveMode != 1 ${|} MessageBox MB_OKCANCEL $R2 IDOK kill_${UniqueID} IDCANCEL cancel_${UniqueID} ${|}
+
+      kill_${UniqueID}:
+        System::Call 'RSTRTMGR::RmShutdown(i R0, i ${RmForceShutdown}, p 0) i .r0'
+        StrCpy $R7 $0
+        !insertmacro RestartManager_EndSession $R0
+        StrCpy $R0 ""
+
+        ; Even if RmShutdown returned an error (such as ERROR_FAIL_SHUTDOWN when the app finished
+        ; exiting mid-shutdown), poll fresh sessions briefly and succeed once no locking process remains.
+        StrCpy $R4 0
+        ${Do}
+          !insertmacro ElivRmStartAndQuery "${executablePath}"
+          ${If} $R0 != ""
+            !insertmacro RestartManager_EndSession $R0
+            StrCpy $R0 ""
+          ${EndIf}
           ${If} $0 = 0
             Goto app_check_done_${UniqueID}
           ${EndIf}
-        kill_failed_${UniqueID}:
-          IfSilent silent_${UniqueID} ui_${UniqueID}
-          silent_${UniqueID}:
-            System::Call 'kernel32::AttachConsole(i -1)i.r0'
-            ${If} $0 != 0
-              System::Call 'kernel32::GetStdHandle(i -11)i.r0'
-              System::call 'kernel32::SetConsoleTextAttribute(i r0, i 0x0004)' ; set red color
-              FileWrite $0 "$R1$\n"
+          ${If} $0 <> ${ERROR_MORE_DATA}
+            ${If} $R7 = 0
+              Goto app_check_done_${UniqueID}
             ${EndIf}
+            ${ExitDo}
+          ${EndIf}
+          ${If} $R4 >= ${ELIV_RM_POST_SHUTDOWN_ATTEMPTS}
+            ${ExitDo}
+          ${EndIf}
+          Sleep ${ELIV_RM_POLL_INTERVAL_MS}
+          IntOp $R4 $R4 + 1
+        ${Loop}
+
+        ${If} $0 = ${ERROR_MORE_DATA}
+          IntOp $2 $3 & ${RmRebootReasonPermissionDenied}
+          ${If} $2 <> 0
+            !insertmacro ElivStrReplace $R1 "$(noPermissionToCloseApp)" "${ELIV_PRODUCT_PLACEHOLDER}" "${productName}"
+            StrCpy $R3 $R1
+          ${EndIf}
+        ${EndIf}
+
+      kill_failed_${UniqueID}:
+        IfSilent silent_${UniqueID} ui_${UniqueID}
+        silent_${UniqueID}:
+          System::Call 'kernel32::AttachConsole(i -1)i.r0'
+          ${If} $0 != 0
+            System::Call 'kernel32::GetStdHandle(i -11)i.r0'
+            System::call 'kernel32::SetConsoleTextAttribute(i r0, i 0x0004)' ; set red color
+            FileWrite $0 "$R3$\n"
+          ${EndIf}
+          ${If} $R0 != ""
             !insertmacro RestartManager_EndSession $R0
-            Abort
-          ui_${UniqueID}:
+            StrCpy $R0 ""
+          ${EndIf}
+          Abort
+        ui_${UniqueID}:
+          ${If} $R0 != ""
             !insertmacro RestartManager_EndSession $R0
-            Abort $R3
-        cancel_${UniqueID}:
+            StrCpy $R0 ""
+          ${EndIf}
+          Abort $R3
+
+      cancel_${UniqueID}:
+        ${If} $R0 != ""
           !insertmacro RestartManager_EndSession $R0
-          Abort $R1
-        app_check_done_${UniqueID}:
-      ${EndIf}
+          StrCpy $R0 ""
+        ${EndIf}
+        Abort $R1
+
+      app_check_done_${UniqueID}:
     ${EndIf}
-    !insertmacro RestartManager_EndSession $R0
+
+    ${If} $R0 != ""
+      !insertmacro RestartManager_EndSession $R0
+      StrCpy $R0 ""
+    ${EndIf}
+
+    ; Ensure the kernel has finished releasing executable image locks before File/Delete proceeds.
+    !insertmacro ElivWaitForFileUnlocked "${executablePath}"
+    {{#each binaries}}
+    !insertmacro ElivWaitForFileUnlocked "$INSTDIR\\{{this}}"
+    {{/each}}
   ${EndIf}
 
   !undef UniqueID
@@ -1022,6 +1209,9 @@ Section Uninstall
   !ifmacrodef NSIS_HOOK_PREUNINSTALL
     !insertmacro NSIS_HOOK_PREUNINSTALL
   !endif
+
+  ; Ensure the pre-uninstall helper process has released the binary image before deleting it.
+  !insertmacro ElivWaitForFileUnlocked "$INSTDIR\${MAINBINARYNAME}.exe"
 
   ; Delete the app directory and its content from disk
   ; Copy main executable
