@@ -8,7 +8,8 @@
 
 !macro NSIS_HOOK_POSTINSTALL
   ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
-    System::Call 'Kernel32::SetEnvironmentVariableW(w "ELIV_INSTDIR", w "$INSTDIR")'
+    StrCpy $1 "$INSTDIR"
+    System::Call 'Kernel32::SetEnvironmentVariableW(w "ELIV_INSTDIR", w r1)'
     ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --update-user-path add' $0
     ${If} $0 = 0
       SendMessage ${HWND_BROADCAST} ${WM_WININICHANGE} 0 "STR:Environment" /TIMEOUT=5000
@@ -18,7 +19,8 @@
 
 !macro NSIS_HOOK_PREUNINSTALL
   ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
-    System::Call 'Kernel32::SetEnvironmentVariableW(w "ELIV_INSTDIR", w "$INSTDIR")'
+    StrCpy $1 "$INSTDIR"
+    System::Call 'Kernel32::SetEnvironmentVariableW(w "ELIV_INSTDIR", w r1)'
     ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --update-user-path remove' $0
     ${If} $0 = 0
       SendMessage ${HWND_BROADCAST} ${WM_WININICHANGE} 0 "STR:Environment" /TIMEOUT=5000
