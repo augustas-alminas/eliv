@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Tag, useToaster } from 'veil-ui';
+  import { Button, Spinner, Tag, useToaster } from 'veil-ui';
   import {
     deduplicatedUpdatableBinaries,
     harnessDisplayName,
@@ -21,8 +21,11 @@
     return group.version === undefined && group.profiles.some((p) => store.profileUpdates.isProbing(p.name));
   }
 
-  function isGroupBusy(group: UpdatableBinaryGroup): boolean {
-    if (store.profileUpdates.runningForProfile(group.primaryProfile) !== undefined) return true;
+  function isGroupRunning(group: UpdatableBinaryGroup): boolean {
+    return store.profileUpdates.runningForProfile(group.primaryProfile) !== undefined;
+  }
+
+  function isGroupStarting(group: UpdatableBinaryGroup): boolean {
     return group.profiles.some((p) => store.profileUpdates.startingProfile === p.name);
   }
 
@@ -55,7 +58,8 @@
     </header>
     <ul class="eliv-proj-list">
       {#each binaries as group (group.key)}
-        {@const busy = isGroupBusy(group)}
+        {@const running = isGroupRunning(group)}
+        {@const starting = !running && isGroupStarting(group)}
         {@const probing = isGroupProbing(group)}
         <li class="eliv-proj-list-row eliv-cli-row">
           <span class="eliv-prof-row-mark" aria-hidden="true">
@@ -83,10 +87,14 @@
             <Button
               variant="secondary"
               size="sm"
-              {busy}
+              busy={starting}
               onclick={() => void ctrl.runProfileUpdate(store, group.primaryProfile.name, toaster)}
             >
-              {busy ? 'Updating…' : 'Check for updates'}
+              {#if running}
+                <Spinner size="xs" tone="info" />View update…
+              {:else}
+                Check for updates
+              {/if}
             </Button>
           </div>
         </li>

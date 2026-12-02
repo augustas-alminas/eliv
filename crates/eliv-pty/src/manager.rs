@@ -306,7 +306,12 @@ impl PtyManager {
                 let killed = wait_active.killed.load(Ordering::SeqCst);
                 {
                     let mut map = sessions_ref.write().expect("pty map lock poisoned");
-                    map.remove(&wait_sid);
+                    if map
+                        .get(&wait_sid)
+                        .is_some_and(|cur| Arc::ptr_eq(cur, &wait_active))
+                    {
+                        map.remove(&wait_sid);
+                    }
                 }
                 // Release PTY master/writer handles so reader thread observes clean EOF (closing the
                 // input queue lets the writer thread finish and drop its handle).

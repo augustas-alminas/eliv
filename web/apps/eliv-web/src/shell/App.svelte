@@ -215,7 +215,7 @@
     <ImportSessionDialog />
     <ProfileUpdateDialog>
       {#snippet terminal(ptyId)}
-        <TerminalInstance sessionId={ptyId} active={true} harness="shell" renderer="dom" />
+        <TerminalInstance sessionId={ptyId} active={true} harness="shell" renderer="dom" ephemeral />
       {/snippet}
     </ProfileUpdateDialog>
     <SettleParentDialog />

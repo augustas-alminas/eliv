@@ -75,7 +75,7 @@
           </button>
           <span class="eliv-term-sep" aria-hidden="true">/</span>
         {/if}
-        <span class="eliv-term-mark" title={session.profile_name}>
+        <span class="eliv-term-mark" role="img" aria-label={session.profile_name} title={session.profile_name}>
           <HarnessMark harness={session.harness} size="sm" badge={store.profileBadges.get(session.profile_name)} />
         </span>
         {#if header.editing}

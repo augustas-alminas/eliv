@@ -49,12 +49,28 @@ export function applyProfileVersionUpdates(
   return changed ? next : profiles;
 }
 
+function mergeProfileUpdate(prev: ProfileUpdateView, incoming: ProfileUpdateView): ProfileUpdateView {
+  // Never let a late HTTP `running` response regress a terminal state already received via WebSocket.
+  if (prev.state !== 'running' && incoming.state === 'running') return prev;
+  return {
+    ...incoming,
+    ...(incoming.version_before === undefined && prev.version_before !== undefined
+      ? { version_before: prev.version_before }
+      : {}),
+    ...(incoming.version_after === undefined && prev.version_after !== undefined
+      ? { version_after: prev.version_after }
+      : {}),
+    ...(incoming.exit_code === undefined && prev.exit_code !== undefined ? { exit_code: prev.exit_code } : {}),
+    ...(incoming.finished_at === undefined && prev.finished_at !== undefined ? { finished_at: prev.finished_at } : {}),
+  };
+}
+
 export function upsertProfileUpdate(
   list: readonly ProfileUpdateView[],
   update: ProfileUpdateView,
 ): readonly ProfileUpdateView[] {
   const idx = list.findIndex((r) => r.run_id === update.run_id);
-  const next = idx === -1 ? [update, ...list] : list.map((r, i) => (i === idx ? update : r));
+  const next = idx === -1 ? [update, ...list] : list.map((r, i) => (i === idx ? mergeProfileUpdate(r, update) : r));
   return next.toSorted((a, b) => b.started_at - a.started_at);
 }
 

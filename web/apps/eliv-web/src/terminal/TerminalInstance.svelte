@@ -9,6 +9,7 @@
     harness,
     linkSessionId,
     renderer,
+    ephemeral = false,
   }: {
     sessionId: string;
     active: boolean;
@@ -16,6 +17,8 @@
     linkSessionId?: string;
     /** Optional renderer override (e.g. `'dom'` inside ephemeral dialogs to avoid extra WebGL contexts). */
     renderer?: TerminalRenderer;
+    /** Ephemeral modal terminal: skips auto-focus, bubbles Escape/Tab to `<dialog>`, and disables file preview links. */
+    ephemeral?: boolean;
   } = $props();
 
   const store = useWorkbench();
@@ -31,20 +34,31 @@
     const el = host;
     const id = stableId;
     if (el === undefined) return;
-    const { prefs, resolvedHarness, previewOwner } = untrack(() => ({
+    const { prefs, resolvedHarness, previewOwner, isEphemeral } = untrack(() => ({
       prefs: effectivePrefs,
       resolvedHarness: harness ?? store.sessions.find((s) => s.id === id)?.harness ?? 'shell',
       previewOwner: linkSessionId ?? id,
+      isEphemeral: ephemeral,
     }));
-    const unmount = control.mount(el, store.api, id, prefs, resolvedHarness, (target) => {
-      if (target.kind === 'file') {
-        store.openPreviewFile(target.path, {
-          line: target.line,
-          sessionId: previewOwner,
-          source: 'terminal_link',
-        });
-      }
-    });
+    const unmount = control.mount(
+      el,
+      store.api,
+      id,
+      prefs,
+      resolvedHarness,
+      isEphemeral
+        ? undefined
+        : (target) => {
+            if (target.kind === 'file') {
+              store.openPreviewFile(target.path, {
+                line: target.line,
+                sessionId: previewOwner,
+                source: 'terminal_link',
+              });
+            }
+          },
+      isEphemeral,
+    );
     const stopDraws = control.onRender(() => presence.markDrawn());
     return () => {
       stopDraws();
@@ -66,7 +80,7 @@
   });
 
   $effect(() => {
-    if (active && presence.shown) control.focus();
+    if (active && presence.shown && !ephemeral) control.focus();
   });
 
   $effect(() => {

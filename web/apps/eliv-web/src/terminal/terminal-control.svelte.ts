@@ -47,6 +47,7 @@ export class TerminalControl {
   #syncBuffer: SyncOutputBuffer | null = null;
   #disposed = false;
   #active = true;
+  #ephemeral = false;
   #resizing = false;
   #pendingResize = false;
   /** Whether the view followed the bottom when the current run of size changes began; null between runs. */
@@ -67,16 +68,13 @@ export class TerminalControl {
     prefs: TerminalPrefs,
     harness: HarnessKind = 'shell',
     onOpenLink?: (target: TerminalLinkTarget) => void,
+    ephemeral = false,
   ): () => void {
-    this.#resetMountState(container, prefs);
+    this.#resetMountState(container, prefs, ephemeral);
     const handleLink = (target: TerminalLinkTarget): void => {
-      if (target.kind === 'url') {
-        globalThis.open(target.href, '_blank', 'noopener,noreferrer');
-      } else {
-        onOpenLink?.(target);
-      }
+      if (target.kind === 'url') globalThis.open(target.href, '_blank', 'noopener,noreferrer');
+      else onOpenLink?.(target);
     };
-
     const { terminal, fit } = this.#createTerminal(container, prefs, handleLink);
     const linkSub = terminal.registerLinkProvider(createTerminalLinkProvider(terminal, handleLink));
     const { ws } = this.#connectSocket(api.wsPtyUrl(sessionId), terminal);
@@ -84,7 +82,7 @@ export class TerminalControl {
     const dataSub = terminal.onData((text) => {
       if (ws.readyState === WebSocket.OPEN) ws.send(this.#encoder.encode(text));
     });
-    attachTerminalKeyBridge(terminal, ws, this.#encoder, harness);
+    attachTerminalKeyBridge(terminal, ws, this.#encoder, harness, ephemeral);
     if (harness === 'pi') attachAltWheelBridge(terminal, ws, this.#encoder);
     const disposePin = attachResizeScrollPin(
       container,
@@ -94,12 +92,10 @@ export class TerminalControl {
         this.#pinThroughResizeUntil = 0;
       },
     );
-
     this.#syncFonts(terminal, prefs);
     this.#observeResize(container);
     this.#themeObserver = observeTerminalTheme(terminal);
     this.#observeVisibility(terminal);
-
     return () => {
       disposePin();
       for (const sub of oscSubs) sub.dispose();
@@ -110,10 +106,11 @@ export class TerminalControl {
     };
   }
 
-  #resetMountState(container: HTMLElement, prefs: TerminalPrefs): void {
+  #resetMountState(container: HTMLElement, prefs: TerminalPrefs, ephemeral: boolean): void {
     this.dispose();
     this.#disposed = false;
     this.#active = true;
+    this.#ephemeral = ephemeral;
     this.#resizing = false;
     this.#pendingResize = false;
     this.#followedBottom = null;
@@ -148,7 +145,7 @@ export class TerminalControl {
       if (wasActive) this.#pinnedToBottom = isAtBottom(terminal);
       return;
     }
-    this.#repaintAndFocus(terminal, true);
+    this.#repaintAndFocus(terminal, !this.#ephemeral);
   }
 
   /** xterm.js cannot take focus while its slot is unpainted, so the slot focuses it again once it is shown. */
@@ -244,7 +241,7 @@ export class TerminalControl {
     this.#fit = fit;
     this.#syncRenderer(terminal, prefs.renderer);
     this.#fitAndSend();
-    terminal.focus();
+    if (!this.#ephemeral) terminal.focus();
     return { terminal, fit };
   }
 

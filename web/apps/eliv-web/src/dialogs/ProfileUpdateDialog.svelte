@@ -19,6 +19,8 @@
 
   let element = $state<HTMLDialogElement>();
   let nowMs = $state(Date.now());
+  let actionError = $state<string | null>(null);
+  let retrying = $state(false);
 
   const run = $derived(store.profileUpdates.activeRun);
   const running = $derived(run?.state === 'running');
@@ -31,6 +33,25 @@
   const affectedSessions = $derived(
     run === undefined ? [] : liveSessionsUsingBinary(store.liveSessions, store.profiles, run.binary_path, run.shared_profiles),
   );
+
+  $effect(() => {
+    store.profileUpdates.setBackgroundFinishHandler((finished) => {
+      const name = harnessDisplayName(finished.harness, finished.profile_label);
+      const verb = finished.state === 'failed' ? 'failed' : finished.state === 'cancelled' ? 'cancelled' : 'finished';
+      toaster.show(`${name} update ${verb}`, {
+        label: 'View',
+        act: () => store.profileUpdates.openRun(finished.run_id),
+      });
+    });
+    return () => {
+      store.profileUpdates.setBackgroundFinishHandler(null);
+    };
+  });
+
+  $effect(() => {
+    void run?.run_id;
+    actionError = null;
+  });
 
   $effect(() => {
     const el = element;
@@ -57,14 +78,12 @@
     if (current.state === 'running') return { tone: 'info', label: 'Updating' };
     if (current.state === 'failed') return { tone: 'fail', label: 'Failed' };
     if (current.state === 'cancelled') return { tone: 'neutral', label: 'Cancelled' };
-    if (
-      current.version_before !== undefined &&
-      current.version_after !== undefined &&
-      current.version_before !== current.version_after
-    ) {
-      return { tone: 'ok', label: 'Updated' };
+    if (current.version_before !== undefined && current.version_after !== undefined) {
+      return current.version_before === current.version_after
+        ? { tone: 'ok', label: 'Up to date' }
+        : { tone: 'ok', label: 'Updated' };
     }
-    return { tone: 'ok', label: 'Up to date' };
+    return { tone: 'ok', label: 'Finished' };
   }
 
   function footerMeta(current: ProfileUpdateView): string {
@@ -82,22 +101,27 @@
 
   async function onCancel(): Promise<void> {
     if (run === undefined) return;
+    actionError = null;
     try {
       await store.profileUpdates.cancel(run.run_id);
     } catch (err) {
-      toaster.show(err instanceof Error ? err.message : 'Could not cancel update');
+      actionError = err instanceof Error ? err.message : 'Could not cancel update';
     }
   }
 
   async function onRetry(): Promise<void> {
-    if (run === undefined) return;
+    if (run === undefined || retrying) return;
     const profileName = run.profile_name;
     const prevRunId = run.run_id;
-    await store.profileUpdates.closeOrDismiss(prevRunId);
+    actionError = null;
+    retrying = true;
     try {
       await store.profileUpdates.start(profileName);
+      void store.profileUpdates.dismissFinished(prevRunId);
     } catch (err) {
-      toaster.show(err instanceof Error ? err.message : 'Could not restart update');
+      actionError = err instanceof Error ? err.message : 'Could not restart update';
+    } finally {
+      retrying = false;
     }
   }
 
@@ -112,6 +136,7 @@
   aria-labelledby={titleId}
   bind:this={element}
   onclose={() => {
+    if (element?.open === true) return;
     void onClose();
   }}
 >
@@ -149,6 +174,9 @@
     </header>
 
     <div class="eliv-upd-dlg-body">
+      {#if actionError !== null}
+        <Notice tone="fail" title="Update action failed">{actionError}</Notice>
+      {/if}
       {#if running && affectedSessions.length > 0}
         <Notice
           tone="warn"
@@ -217,7 +245,7 @@
           </Button>
         {:else if run.state === 'failed' || run.state === 'cancelled'}
           <Button variant="ghost" size="sm" onclick={() => void onClose()}>Close</Button>
-          <Button variant="secondary" size="sm" onclick={() => void onRetry()}>Retry</Button>
+          <Button variant="secondary" size="sm" busy={retrying} onclick={() => void onRetry()}>Retry</Button>
         {:else}
           <Button variant="primary" size="sm" onclick={() => void onClose()}>Done</Button>
         {/if}
