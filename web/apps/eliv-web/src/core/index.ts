@@ -325,5 +325,5 @@ export {
   upsertProfileUpdate,
   type UpdatableBinaryGroup,
 } from './profile-update-helpers';
-export { ProfileUpdatesStore, type ProfileListHost } from './profile-updates.svelte';
+export { ProfileUpdatesStore, type ProfileListHost, type ProfileUpdatesApiHost } from './profile-updates.svelte';
 export type * from './types';

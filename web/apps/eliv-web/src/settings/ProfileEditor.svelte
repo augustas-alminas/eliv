@@ -1,5 +1,20 @@
 <script lang="ts">
-  import { Button, Checkbox, Dialog, Empty, Icon, Input, Notice, Row, Rows, Select, Status, Tag, useToaster } from 'veil-ui';
+  import {
+    Button,
+    Checkbox,
+    Dialog,
+    Empty,
+    Icon,
+    Input,
+    Notice,
+    Row,
+    Rows,
+    Select,
+    Spinner,
+    Status,
+    Tag,
+    useToaster,
+  } from 'veil-ui';
   import { HarnessMark, profilesSharingBinary, useWorkbench, type HarnessKind } from '$core';
   import ProfileAdvancedFields from './ProfileAdvancedFields.svelte';
   import {
@@ -45,9 +60,10 @@
       binaryUnchanged &&
       (ctrl.binaryCheck?.available ?? liveProfile?.available ?? false),
   );
-  const updatingBinary = $derived(
-    activeUpdate !== undefined ||
-      (ctrl.editingName !== null && store.profileUpdates.startingProfile === ctrl.editingName),
+  const startingBinary = $derived(
+    activeUpdate === undefined &&
+      ctrl.editingName !== null &&
+      store.profileUpdates.startingProfile === ctrl.editingName,
   );
 </script>
 
@@ -193,10 +209,14 @@
                 <Button
                   variant="secondary"
                   size="sm"
-                  busy={updatingBinary}
+                  busy={startingBinary}
                   onclick={() => void ctrl.runProfileUpdate(store, targetName, toaster)}
                 >
-                  {updatingBinary ? 'Updating…' : 'Check for updates'}
+                  {#if activeUpdate !== undefined}
+                    <Spinner size="xs" tone="info" />View update…
+                  {:else}
+                    Check for updates
+                  {/if}
                 </Button>
               {/if}
             </div>

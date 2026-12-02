@@ -21,6 +21,7 @@
   const hasNewerBinary = $derived(
     session.pty_alive && spawnedVersion !== null && diskVersion !== null && diskVersion !== spawnedVersion,
   );
+  const canRestartOnNewBinary = $derived(session.kind !== 'delegated' && session.status !== 'working');
 
   async function revealFolder(): Promise<void> {
     try {
@@ -31,10 +32,12 @@
   }
 
   async function restartOnNewBinary(): Promise<void> {
-    if (restarting) return;
+    if (restarting || !canRestartOnNewBinary) return;
     restarting = true;
     try {
-      await store.killSession(session.id);
+      // Kill via API directly so we stay on the terminal view instead of flashing to Overview.
+      await store.api.killSession(session.id);
+      store.unread.clear(session.id);
       await store.resumeSession(session.id);
     } catch (err) {
       toaster.show(err instanceof Error ? err.message : 'Could not restart session');
@@ -57,9 +60,11 @@
   {#if hasNewerBinary && diskVersion !== null}
     <div class="eliv-ss-ver-hint">
       <span>v{diskVersion} is installed on disk.</span>
-      <Button variant="ghost" size="sm" busy={restarting} onclick={() => void restartOnNewBinary()}>
-        Stop &amp; Resume
-      </Button>
+      {#if canRestartOnNewBinary}
+        <Button variant="ghost" size="sm" busy={restarting} onclick={() => void restartOnNewBinary()}>
+          Stop &amp; Resume
+        </Button>
+      {/if}
     </div>
   {/if}
 

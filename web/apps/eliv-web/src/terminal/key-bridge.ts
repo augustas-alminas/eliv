@@ -7,8 +7,12 @@ export function attachTerminalKeyBridge(
   ws: WebSocket,
   encoder: TextEncoder,
   harness: HarnessKind,
+  dialogKeys = false,
 ): void {
   terminal.attachCustomKeyEventHandler((event) => {
+    if (dialogKeys && !event.isComposing && (event.key === 'Escape' || event.key === 'Tab')) {
+      return false;
+    }
     const decision = resolveTerminalKeyOverride(event, harness);
     if (decision.action === 'pass') return true;
     if (decision.action === 'bubble') return false;

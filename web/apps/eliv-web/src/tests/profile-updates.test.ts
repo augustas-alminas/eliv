@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   applyProfileVersionUpdates,
   deduplicatedUpdatableBinaries,
@@ -6,7 +6,10 @@ import {
   formatUpdateDuration,
   liveSessionsUsingBinary,
   profilesSharingBinary,
+  ProfileUpdatesStore,
+  upsertProfileUpdate,
   type ProfilePublic,
+  type ProfileUpdatesApiHost,
   type ProfileUpdateView,
   type SessionView,
 } from '$core';
@@ -140,5 +143,135 @@ describe('profile-update-helpers: live runs and durations', () => {
   it('formats elapsed update durations cleanly', () => {
     expect(formatUpdateDuration(1000, 5200, 9000)).toBe('4.2s');
     expect(formatUpdateDuration(0, 125_000, 125_000)).toBe('2m 5s');
+  });
+});
+
+function makeRun(overrides?: Partial<ProfileUpdateView>): ProfileUpdateView {
+  return {
+    run_id: 'upd-1',
+    pty_id: 'upd-pty-1',
+    profile_name: 'claude',
+    profile_label: 'Claude Code',
+    harness: 'claude',
+    binary_path: 'C:\\Users\\me\\.local\\bin\\claude.exe',
+    shared_profiles: ['claude'],
+    command_display: 'claude update',
+    state: 'running',
+    version_before: '2.1.334',
+    started_at: 1000,
+    ...overrides,
+  };
+}
+
+interface RefreshResp {
+  readonly versions: Readonly<Record<string, string | null>>;
+  readonly probing: readonly string[];
+}
+
+function makeStubApi(refreshVersions: () => Promise<RefreshResp>): ProfileUpdatesApiHost {
+  return {
+    profileUpdates: {
+      refreshVersions,
+      start: () => Promise.resolve(makeRun()),
+      cancel: () => Promise.resolve(makeRun({ state: 'cancelled' })),
+      dismiss: () => Promise.resolve(),
+    },
+  };
+}
+
+describe('profile-update-helpers: monotonic upsert', () => {
+  it('prevents late running HTTP responses from regressing terminal runs', () => {
+    const running = makeRun();
+    const finished = makeRun({ state: 'succeeded', exit_code: 0, finished_at: 2500, version_after: '2.1.340' });
+
+    const afterFinish = upsertProfileUpdate([running], finished);
+    expect(afterFinish[0]?.state).toBe('succeeded');
+    expect(afterFinish[0]?.version_after).toBe('2.1.340');
+    expect(upsertProfileUpdate(afterFinish, running)[0]).toEqual(finished);
+  });
+});
+
+describe('ProfileUpdatesStore: refresh races', () => {
+  it('keeps WS versions arriving during refreshVersions and removes completed probes', async () => {
+    let resolveRefresh!: (val: RefreshResp) => void;
+    const store = new ProfileUpdatesStore(
+      makeStubApi(
+        () =>
+          new Promise<RefreshResp>((resolve) => {
+            resolveRefresh = resolve;
+          }),
+      ),
+    );
+    const host = {
+      profiles: [
+        makeProfile({ name: 'claude' }),
+        makeProfile({ name: 'agy', harness: 'agy', binary: 'agy', resolved_path: 'C:\\tools\\agy.exe' }),
+      ],
+    };
+
+    const req = store.refreshVersions(host, true);
+    store.applyEvent(host, { type: 'profile.versions_updated', updates: [{ name: 'claude', version: '2.1.340' }] });
+    resolveRefresh({ versions: { claude: null, agy: null }, probing: ['claude', 'agy'] });
+    await req;
+
+    expect(host.profiles.find((p) => p.name === 'claude')?.version).toBe('2.1.340');
+    expect(store.isProbing('claude')).toBe(false);
+    expect(store.isProbing('agy')).toBe(true);
+    expect(store.applyEvent(host, { type: 'profile.removed', name: 'agy' })).toBe(false);
+    expect(store.isProbing('agy')).toBe(false);
+  });
+});
+
+describe('ProfileUpdatesStore: probing cleanup', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('clears stranded probingNames on safety expiry and on reset', async () => {
+    vi.useFakeTimers();
+    const store = new ProfileUpdatesStore(
+      makeStubApi(() => Promise.resolve({ versions: { claude: '2.1.340' }, probing: ['claude'] })),
+    );
+    const host = { profiles: [makeProfile({ name: 'claude' })] };
+
+    await store.refreshVersions(host, true);
+    expect(store.isProbing('claude')).toBe(true);
+    vi.advanceTimersByTime(6000);
+    expect(store.isProbing('claude')).toBe(false);
+
+    await store.refreshVersions(host, true);
+    expect(store.isProbing('claude')).toBe(true);
+    store.reset([]);
+    expect(store.probingNames.size).toBe(0);
+  });
+});
+
+describe('ProfileUpdatesStore: background notifications', () => {
+  it('notifies once when a backgrounded run transitions from running to finished', () => {
+    const store = new ProfileUpdatesStore(makeStubApi(() => Promise.resolve({ versions: {}, probing: [] })));
+    const host = { profiles: [makeProfile({ name: 'claude' })] };
+    const notified: ProfileUpdateView[] = [];
+    store.setBackgroundFinishHandler((run) => {
+      notified.push(run);
+    });
+
+    const running = makeRun({ run_id: 'upd-bg', pty_id: 'upd-pty-bg' });
+    store.applyEvent(host, { type: 'profile.update_changed', update: running });
+    store.openRun(running.run_id);
+    void store.closeOrDismiss(running.run_id);
+    expect(store.activeRunId).toBeNull();
+
+    store.applyEvent(host, {
+      type: 'profile.update_changed',
+      update: { ...running, state: 'failed', exit_code: 1, finished_at: 2000 },
+    });
+    expect(notified).toHaveLength(1);
+    expect(notified[0]?.state).toBe('failed');
+
+    store.applyEvent(host, {
+      type: 'profile.update_changed',
+      update: { ...running, state: 'failed', exit_code: 1, finished_at: 2000, version_after: '2.1.334' },
+    });
+    expect(notified).toHaveLength(1);
   });
 });

@@ -172,6 +172,7 @@
   position: absolute;
   inset: 0;
   z-index: 0;
+  background: var(--vl-sunken);
   visibility: hidden;
   pointer-events: none;
   padding: var(--vl-space-3) var(--vl-space-4);

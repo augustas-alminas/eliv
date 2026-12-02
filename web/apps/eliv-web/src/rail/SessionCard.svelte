@@ -184,7 +184,7 @@
     <span class="eliv-card-attn" data-tone={attentionTone} title={statusInfo.label}>
       <Icon name={attentionTone === 'warn' ? 'alert' : 'circle-x'} />{attentionLabel}
     </span>
-  {:else if cacheCountdown !== undefined}
+  {:else if !compact && cacheCountdown !== undefined}
     <span class="eliv-card-cache" title="Prompt cache expiring soon">
       <Icon name="clock" />{cacheCountdown}
     </span>
@@ -275,7 +275,7 @@
       />
     {:else}
       <span class="eliv-card-title">{session.title}</span>
-      {#if !isFlatRow && !compact}
+      {#if !isFlatRow}
         {@render cardStatus()}
       {/if}
       {#if !compact && (!isFlatRow || !hasSubMeta)}
