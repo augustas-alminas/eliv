@@ -57,7 +57,8 @@ eliv/
 │   └── apps/
 │       └── eliv-web/       # ELIV Svelte 5 web/PWA frontend
 ├── desktop/                # Thin Tauri v2 desktop wrapper (frameless custom titlebar, tray,
-│                           # single-instance, attach-or-spawn sibling `eliv` daemon, OS toast notifications)
+│                           # single-instance, attach-or-spawn sibling `eliv` daemon, OS toast notifications,
+│                           # native OS file drag-and-drop bridge)
 ├── docs/                   # Topic documentation (architecture, providers, api, usage, delegation,
 │                           # delegation-probes, workspaces)
 └── skills/
@@ -330,7 +331,7 @@ Built on `veil-tokens` (OKLCH scales, APCA text contrast, WCAG 2.2 3:1 non-text 
 | **Session Rail** | `src/rail/` | Single-row toolbar (search, filter popover with a `Compacted` state filter above the project list, Flat / Grouped toggle, compose `Ctrl+N`), collapsible `Waiting`, `Cache expiring` & `Drafts` strips (a `DraftCard` opens its draft in the composer; discard has an Undo), flat or project-grouped list with sticky `Working` + `Settled` drawers, compact `SessionCard` (harness glyph, unread `✓ Done` badge, violet fold mark (`CompactedMark`) for a session left at a compaction, subagent count, shared 30s tick), context menu, `F2` rename, `↑`/`↓`/`Home`/`End` card navigation, `SessionHoverPreview` |
 | **Overview** | `src/overview/` | Centered `1320px` operational dashboard: KPI cards, attention strip, filterable/sortable sessions table, recent Projects & `Sessions with open PRs` panels |
 | **Settings** | `src/settings/` | Centered `1080px` 2-column settings shell (`Projects` + per-project `Actions` editor, `Profiles` CRUD with `PATH` presets, icon badges & prompt-cache warning settings, `Terminal` with live font preview & Nerd Font presets, `General` theme/register) |
-| **Terminal** | `src/terminal/` | `TerminalControl` (`xterm.js`, FitAddon, WebGL renderer with DOM fallback & non-collapsing layered visibility, Unicode 11 widths, OSC color handler, link provider, Pi ConPTY wheel bridge, `Shift+Enter` / `` Ctrl+` `` key bridge) |
+| **Terminal** | `src/terminal/` | `TerminalControl` (`xterm.js`, FitAddon, WebGL renderer with DOM fallback & non-collapsing layered visibility, Unicode 11 widths, OSC color handler, link provider, Pi ConPTY wheel bridge, `Shift+Enter` / `` Ctrl+` `` key bridge, native OS file drop with hover overlay) |
 | **Transcript** | `src/transcript/` | Centered `760px` read-only history reader with collapsed thoughts, grouped tool calls, clickable file links, paginated loading, and bottom Resume dock |
 | **Panel** | `src/preview/` | Collapsible file tree (`FilesExplorerPane`), unified File, Diff, and companion shell Terminal tabs (transient preview tabs pinned on double-click or interaction; middle-click closes), sandboxed `.html`, GFM + lazy Mermaid `.md`, zoom/fit images, `highlight.js` code with `:line` highlight, diffs, open-in-editor, live reload |
 | **Activity** | `src/session/` | `Task` (a delegated child's prompt and run state), `Delegations` (every child run, active first), `Actions` (custom per-project runnable buttons), `Outputs` (files the agent wrote or `eliv open`ed; removable), `Pull requests` (uniform 2-line rows with PR state glyphs & `PrHoverCard`), `Changes` (Working / Branch diffs across the session's repos and worktrees), collapsible `Details` |

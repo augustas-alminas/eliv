@@ -72,6 +72,7 @@ export {
   checkDesktopUpdate,
   closeWindow,
   downloadDesktopUpdate,
+  focusWindow,
   invokeDesktop,
   isDesktopHost,
   isWindowMaximized,
@@ -85,6 +86,23 @@ export {
   type DesktopUpdateDownload,
   type DesktopUpdateProgress,
 } from './desktop';
+export {
+  attachTerminalFileDrop,
+  DESKTOP_FILE_DROP_EVENT,
+  dropIndicatorLabel,
+  formatDroppedPath,
+  formatDroppedPaths,
+  installBrowserFileDropGuard,
+  isElementDropTarget,
+  parseDesktopFileDropEvent,
+  pointInRect,
+  toClientPoint,
+  type DesktopFileDropEvent,
+  type DropPoint,
+  type DropRect,
+  type DropTargetSurface,
+  type TerminalFileDropOptions,
+} from './file-drop';
 export {
   classifyLiveSessions,
   extractReleaseHighlights,

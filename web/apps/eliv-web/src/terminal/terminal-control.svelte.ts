@@ -153,6 +153,15 @@ export class TerminalControl {
     this.#terminal?.focus();
   }
 
+  /** Pastes text into the live terminal, respecting bracketed paste mode when enabled by the running CLI. */
+  paste(text: string): boolean {
+    if (this.#disposed || this.#terminal === null || this.#ws?.readyState !== WebSocket.OPEN || text.length === 0) {
+      return false;
+    }
+    this.#terminal.paste(text);
+    return true;
+  }
+
   /** Runs `listener` after each frame xterm.js draws, until the returned function is called. */
   onRender(listener: () => void): () => void {
     const sub = this.#terminal?.onRender(listener);
@@ -352,12 +361,7 @@ export class TerminalControl {
     return { ws };
   }
 
-  /**
-   * Fits on the first size change and once more after the last one of a run. Fitting in the observer callback
-   * resizes the buffer in the same frame as the layout change, before the browser's own scroll clamp (a taller
-   * viewport over an unchanged scroll area) reaches xterm.js as a scroll event and silently stops it following
-   * output. Changes in between only wait; whether the view followed the bottom is read once, at the first.
-   */
+  /** Fits on the first change (same frame as layout, before Chromium's scroll clamp) and once after RESIZE_SETTLE_MS. */
   #observeResize(container: HTMLElement): void {
     const observer = new ResizeObserver(() => {
       const terminal = this.#terminal;

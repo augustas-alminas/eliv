@@ -1,6 +1,14 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { SlotPresence, useWorkbench, type HarnessKind, type TerminalRenderer } from '$core';
+  import {
+    attachTerminalFileDrop,
+    dropIndicatorLabel,
+    focusWindow,
+    SlotPresence,
+    useWorkbench,
+    type HarnessKind,
+    type TerminalRenderer,
+  } from '$core';
   import { TerminalControl } from './terminal-control.svelte';
 
   let {
@@ -24,7 +32,9 @@
   const store = useWorkbench();
   const control = new TerminalControl();
   const presence = new SlotPresence();
+  let slot = $state<HTMLElement>();
   let host = $state<HTMLElement>();
+  let dropCount = $state(0);
   const stableId = $derived(sessionId);
   const effectivePrefs = $derived(
     renderer === undefined ? store.termPrefs.value : { ...store.termPrefs.value, renderer },
@@ -87,6 +97,26 @@
     control.setResizing(store.resizing);
   });
 
+  $effect(() => {
+    const el = slot;
+    if (!active || ephemeral || el === undefined) {
+      dropCount = 0;
+      return;
+    }
+    return attachTerminalFileDrop(
+      globalThis,
+      el,
+      (text) => {
+        if (!control.paste(text)) return;
+        control.focus();
+        focusWindow();
+      },
+      (count) => {
+        dropCount = count;
+      },
+    );
+  });
+
   $effect(() => () => presence.dispose());
 </script>
 
@@ -96,6 +126,12 @@
   data-placed={presence.placed ? '' : undefined}
   data-shown={presence.shown ? '' : undefined}
   inert={!active}
+  bind:this={slot}
 >
   <div class="eliv-term-host" bind:this={host}></div>
+  {#if dropCount > 0}
+    <div class="eliv-term-drop" aria-hidden="true">
+      <span class="eliv-term-drop-badge">{dropIndicatorLabel(dropCount)}</span>
+    </div>
+  {/if}
 </div>

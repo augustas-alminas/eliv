@@ -210,6 +210,30 @@
   font-synthesis: weight style;
 }
 
+.eliv-term-drop {
+  position: absolute;
+  inset: var(--vl-space-2);
+  z-index: var(--vl-z-pinned);
+  display: grid;
+  place-items: center;
+  border: var(--vl-line-width) dashed var(--vl-accent-edge);
+  border-radius: var(--vl-radius);
+  background: color-mix(in srgb, var(--vl-sunken) 58%, transparent);
+  pointer-events: none;
+}
+
+.eliv-term-drop-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--vl-space-2) var(--vl-space-3);
+  border: var(--vl-line-width) solid var(--vl-line-strong);
+  border-radius: var(--vl-radius);
+  background: var(--vl-surface);
+  color: var(--vl-ink);
+  font: var(--vl-type-label-sm);
+  box-shadow: var(--vl-shadow-pop);
+}
+
 .eliv-term-transcript {
   position: absolute;
   inset: 0;
