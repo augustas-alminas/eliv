@@ -140,6 +140,7 @@ Inside a terminal, xterm.js turns a plain `Ctrl+letter` into a control character
 - **Terminal links:**
   - Plain left-click opens file paths (`path:line[:col]`, OSC 8 hyperlinks) in Panel (and URLs in a new tab) when the CLI is not capturing mouse events and no text is selected.
   - **`Ctrl/Cmd + Click`** always activates links, including inside mouse-tracking TUIs.
+- **Terminal file drop (desktop app):** Dragging one or more files or images onto a live session terminal or companion side terminal shows a drop indicator (`Paste path to file`) and pastes the formatted local path(s) via bracketed paste (so harnesses like Claude Code attach dropped images automatically and shells receive properly quoted paths).
 - **Transcript & Markdown links:** Clicking local file paths in Transcript View or a Markdown preview opens them in Panel (relative paths resolve against the current file or session `cwd`).
 - **Panel tabs:** single-click opens a file in a transient preview tab that the next file replaces; double-click or interacting with it pins it; middle-click closes a tab.
 - **Per-session layout:** whether Panel is open, its wide mode and width, the file tree's root, open tabs and the active tab, file and line, and `Terminal` vs `Transcript` mode are remembered independently per session.

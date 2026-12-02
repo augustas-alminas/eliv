@@ -2,6 +2,7 @@
   import { HoverCardHost, Register, Theme, Toasts } from 'veil-ui';
   import {
     desktopUpdates,
+    installBrowserFileDropGuard,
     isDesktopHost,
     isStandaloneDisplayMode,
     provideWorkbench,
@@ -47,6 +48,7 @@
   });
   $effect(() => store.start());
   $effect(() => trackPointerHeld(globalThis, document.documentElement));
+  $effect(() => installBrowserFileDropGuard(globalThis));
   $effect(() =>
     desktopUpdates.startBackgroundPolling({
       getAutoDownload: () => store.termPrefs.autoDownloadUpdates,

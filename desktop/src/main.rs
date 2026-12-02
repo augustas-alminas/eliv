@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod daemon;
+mod file_drop;
 mod updater;
 mod user_path;
 
@@ -316,13 +317,21 @@ fn main() {
 
             let close_win = window.clone();
             let close_quitting = Arc::clone(&quitting);
-            window.on_window_event(move |event| {
-                if let WindowEvent::CloseRequested { api, .. } = event
-                    && !close_quitting.load(Ordering::SeqCst)
+            let drop_origin = daemon_origin.clone();
+            let drop_tracker = Mutex::new(file_drop::DragDropTracker::default());
+            window.on_window_event(move |event| match event {
+                WindowEvent::CloseRequested { api, .. }
+                    if !close_quitting.load(Ordering::SeqCst) =>
                 {
                     api.prevent_close();
                     let _ = close_win.hide();
                 }
+                WindowEvent::DragDrop(drop_event) => {
+                    if let Ok(mut tracker) = drop_tracker.lock() {
+                        file_drop::handle_drag_drop(&close_win, &drop_origin, drop_event, &mut tracker);
+                    }
+                }
+                _ => {}
             });
 
             ensure_daemon_and_navigate(app.handle().clone());

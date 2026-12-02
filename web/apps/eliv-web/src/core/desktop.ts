@@ -4,6 +4,7 @@ interface TauriWindowHandle {
   readonly toggleMaximize?: () => Promise<void>;
   readonly isMaximized?: () => Promise<boolean>;
   readonly close?: () => Promise<void>;
+  readonly setFocus?: () => Promise<void>;
 }
 
 const TAURI_GLOBAL_KEY = '__TAURI__';
@@ -71,6 +72,12 @@ export function closeWindow(): void {
   const win = getTauriWindow();
   if (typeof win?.close !== 'function') return;
   void win.close().catch(() => {});
+}
+
+export function focusWindow(): void {
+  const win = getTauriWindow();
+  if (typeof win?.setFocus !== 'function') return;
+  void win.setFocus().catch(() => {});
 }
 
 export interface DesktopUpdateCheck {
