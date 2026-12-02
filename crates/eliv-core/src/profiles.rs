@@ -102,6 +102,19 @@ pub fn hook_mode_for(harness: HarnessKind) -> HookMode {
     }
 }
 
+pub fn supports_update_for(harness: HarnessKind) -> bool {
+    !matches!(harness, HarnessKind::Shell)
+}
+
+/// Canonical, case-normalized deduplication key for a resolved binary path.
+/// Two profiles pointing to the same executable (even via different casing or symlinks) share one key.
+pub fn canonical_binary_key(path: &Path) -> String {
+    let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let raw = resolved.to_string_lossy();
+    let stripped = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
+    normalize_match_key(stripped)
+}
+
 pub fn config_dir_env_key(harness: HarnessKind) -> Option<&'static str> {
     match harness {
         HarnessKind::Claude => Some("CLAUDE_CONFIG_DIR"),
@@ -120,10 +133,11 @@ pub fn profiles_map(db_profiles: &[ProfileRecord]) -> BTreeMap<String, ProfileCo
 }
 
 pub fn profile_to_public(name: &str, profile: &ProfileConfig) -> ProfilePublic {
-    let (available, _) = resolve_binary_availability(&profile.binary);
+    let (available, resolved_path) = resolve_binary_availability(&profile.binary);
     let is_batch_shim = is_batch_shim_binary(&profile.binary);
     let hook_mode = hook_mode_for(profile.harness);
     let supports_import = !matches!(profile.harness, HarnessKind::Shell);
+    let supports_update = supports_update_for(profile.harness);
     let supports_delegation = profile.harness_supports_delegation();
     let allow_delegation = profile.allows_delegation();
     let config_dir = profile_config_dir_raw(profile).map(str::to_string);
@@ -139,6 +153,9 @@ pub fn profile_to_public(name: &str, profile: &ProfileConfig) -> ProfilePublic {
         binary: profile.binary.clone(),
         badge,
         available,
+        resolved_path,
+        version: None,
+        supports_update,
         is_batch_shim,
         hook_mode,
         supports_import,
@@ -153,8 +170,9 @@ pub fn profile_to_public(name: &str, profile: &ProfileConfig) -> ProfilePublic {
 }
 
 pub fn profile_to_details(name: &str, profile: &ProfileConfig) -> ProfileDetails {
-    let (available, _) = resolve_binary_availability(&profile.binary);
+    let (available, resolved_path) = resolve_binary_availability(&profile.binary);
     let is_batch_shim = is_batch_shim_binary(&profile.binary);
+    let supports_update = supports_update_for(profile.harness);
     let config_dir = profile_config_dir_raw(profile).map(str::to_string);
     let badge = clean_badge(profile.badge.as_deref()).ok().flatten();
     ProfileDetails {
@@ -179,6 +197,9 @@ pub fn profile_to_details(name: &str, profile: &ProfileConfig) -> ProfileDetails
         cache_warning: profile.cache_warning,
         config_dir,
         available,
+        resolved_path,
+        version: None,
+        supports_update,
         is_batch_shim,
         hook_mode: hook_mode_for(profile.harness),
     }

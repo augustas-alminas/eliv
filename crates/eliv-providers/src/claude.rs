@@ -151,6 +151,18 @@ impl HarnessProvider for ClaudeProvider {
         LaunchPromptDelivery::Argument
     }
 
+    fn version_args(&self) -> Option<&'static [&'static str]> {
+        Some(&["--version"])
+    }
+
+    fn build_update_spec(
+        &self,
+        profile: &ProfileConfig,
+        cwd: &Path,
+    ) -> Option<(SpawnSpec, String)> {
+        Some(crate::util::build_standard_update_spec(profile, cwd, "claude"))
+    }
+
     fn build_interactive_spec(
         &self,
         profile: &ProfileConfig,

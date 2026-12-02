@@ -7,6 +7,39 @@
   flex-shrink: 0;
 }
 
+.eliv-prof-ver {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 68px;
+  font: var(--vl-type-mono-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--vl-ink-2);
+  white-space: nowrap;
+}
+
+.eliv-prof-ver-skel {
+  display: inline-block;
+  width: 52px;
+  height: var(--vl-skeleton-h);
+  border-radius: var(--vl-radius-xs);
+  background: var(--vl-line);
+}
+
+.eliv-prof-row-status {
+  display: inline-flex;
+  align-items: center;
+  min-width: 88px;
+}
+
+.eliv-cli-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vl-space-4);
+  padding: var(--vl-space-3) var(--vl-space-5);
+}
+
 .eliv-prof-row-sub {
   font: var(--vl-type-mono-sm);
   color: var(--vl-ink-3);
@@ -113,8 +146,18 @@
   background: var(--vl-sunken);
 }
 
+@keyframes eliv-prof-pulse {
+  50% {
+    opacity: var(--vl-pulse-low);
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .eliv-prof-adv-toggle {
     transition: color var(--vl-duration-1) var(--vl-ease);
+  }
+
+  .eliv-prof-ver-skel {
+    animation: eliv-prof-pulse var(--vl-duration-pulse) ease-in-out infinite;
   }
 }

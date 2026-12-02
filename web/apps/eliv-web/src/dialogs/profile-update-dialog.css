@@ -1,0 +1,209 @@
+/* Ephemeral CLI update PTY dialog. */
+
+.eliv-upd-dlg {
+  width: min(660px, calc(100vw - 2 * var(--vl-space-4)));
+  margin: auto;
+  padding: 0;
+  border: var(--vl-line-width) solid var(--vl-line-strong);
+  border-radius: var(--vl-radius-lg);
+  background: var(--vl-surface);
+  color: var(--vl-ink);
+  box-shadow: var(--vl-shadow-pop);
+  overflow: hidden;
+}
+
+.eliv-upd-dlg::backdrop {
+  background: var(--vl-scrim);
+}
+
+.eliv-upd-dlg-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--vl-space-3);
+  padding: var(--vl-space-4) var(--vl-space-5);
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+}
+
+.eliv-upd-dlg-lead {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--vl-space-3);
+  min-width: 0;
+  flex: 1;
+}
+
+.eliv-upd-dlg-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-top: 1px;
+  border: var(--vl-line-width) solid var(--vl-line);
+  border-radius: var(--vl-radius);
+  background: var(--vl-sunken);
+  flex-shrink: 0;
+}
+
+.eliv-upd-dlg-copy {
+  display: grid;
+  gap: var(--vl-space-half);
+  min-width: 0;
+}
+
+.eliv-upd-dlg-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vl-space-2);
+  margin: 0;
+  font: var(--vl-type-title-3);
+  color: var(--vl-ink);
+}
+
+.eliv-upd-dlg-ver-arrow {
+  color: var(--vl-ink-3);
+  margin: 0 2px;
+}
+
+.eliv-upd-dlg-ver-new {
+  color: var(--vl-ok-ink);
+  font-weight: var(--vl-weight-mono-strong);
+}
+
+.eliv-upd-dlg-path {
+  margin: 0;
+  font: var(--vl-type-mono-sm);
+  color: var(--vl-ink-3);
+  word-break: break-all;
+}
+
+.eliv-upd-dlg-shared {
+  margin: 0;
+  font: var(--vl-type-meta);
+  color: var(--vl-ink-2);
+}
+
+.eliv-upd-dlg-shared code {
+  font: var(--vl-type-mono-sm);
+}
+
+.eliv-upd-dlg-body {
+  display: grid;
+  gap: var(--vl-space-3);
+  padding: var(--vl-space-4) var(--vl-space-5);
+}
+
+.eliv-upd-dlg-notice-copy {
+  margin: 0;
+  font: var(--vl-type-body-sm);
+  color: var(--vl-ink-2);
+}
+
+.eliv-upd-dlg-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vl-space-1);
+  margin: var(--vl-space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.eliv-upd-dlg-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  max-width: 240px;
+  padding: 2px var(--vl-space-2);
+  border: var(--vl-line-width) solid var(--vl-line-strong);
+  border-radius: var(--vl-radius-sm);
+  background: var(--vl-surface);
+  color: var(--vl-ink);
+  font: var(--vl-type-meta);
+  cursor: pointer;
+}
+
+.eliv-upd-dlg-chip:hover {
+  background: var(--vl-hover);
+}
+
+.eliv-upd-dlg-chip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--vl-radius-xs);
+  background: var(--vl-info-dot);
+  flex-shrink: 0;
+}
+
+.eliv-upd-dlg-chip-dot[data-state='waiting'] {
+  background: var(--vl-warn-dot);
+}
+
+.eliv-upd-dlg-chip-dot[data-state='idle'] {
+  background: var(--vl-ok-dot);
+}
+
+.eliv-upd-dlg-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eliv-upd-dlg-pty {
+  border: var(--vl-line-width) solid var(--vl-line);
+  border-radius: var(--vl-radius);
+  background: var(--vl-sunken);
+  overflow: hidden;
+}
+
+.eliv-upd-dlg-pty-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vl-space-2);
+  padding: var(--vl-space-1) var(--vl-space-3);
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+  background: var(--vl-surface);
+  font: var(--vl-type-mono-sm);
+  color: var(--vl-ink-3);
+}
+
+.eliv-upd-dlg-pty-exit[data-fail] {
+  color: var(--vl-fail-ink);
+}
+
+.eliv-upd-dlg-term-wrap {
+  position: relative;
+  height: 240px;
+  width: 100%;
+  background: var(--vl-sunken);
+}
+
+.eliv-upd-dlg-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vl-space-3);
+  padding: var(--vl-space-3) var(--vl-space-5);
+  border-top: var(--vl-line-width) solid var(--vl-line);
+  background: var(--vl-sunken);
+}
+
+.eliv-upd-dlg-foot-meta {
+  font: var(--vl-type-mono-sm);
+  color: var(--vl-ink-3);
+}
+
+.eliv-upd-dlg-foot-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .eliv-upd-dlg-chip {
+    transition: background-color var(--vl-duration-1) var(--vl-ease);
+  }
+}

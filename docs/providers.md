@@ -15,6 +15,7 @@ All harness-specific logic sits behind `HarnessProvider` in [`crates/eliv-provid
 - `resolve_transcript_path()` / `parse_transcript_lines()` — locates and normalizes native JSONL transcripts into `TranscriptDocument`.
 - `probe_native_title()` / `probe_native_titles_batch()` — read-only, cursor-cached probes for harness-native titles (`claude` `custom-title` / `ai-title`, `agy` `conversation_summaries.db`, `pi` `session_info`), synced one-way into ELIV while `title_source = 'auto'`.
 - `discover_importable_sessions()` — read-only discovery of existing native sessions on disk (`claude` `history.jsonl` + bounded head/tail JSONL scans per `CLAUDE_CONFIG_DIR`, `agy` read-only `conversation_summaries.db` + `history.jsonl` fallback, `pi` header-only session scans).
+- `version_args()` / `parse_version()` / `build_update_spec()` — non-blocking `--version` probing (stat-cached by canonical binary path in `eliv-server`) and direct, shell-free `<binary> update` spawn specs for ephemeral in-app update PTYs (`claude`, `agy`, `pi`; `None` for `shell`).
 - `probe_usage()` — extension point for per-provider usage/quota snapshots.
 
 ### Command Matrix

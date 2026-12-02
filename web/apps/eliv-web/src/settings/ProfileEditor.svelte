@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, Checkbox, Dialog, Empty, Icon, Input, Notice, Row, Rows, Select, Status, Tag, useToaster } from 'veil-ui';
-  import { HarnessMark, useWorkbench, type HarnessKind } from '$core';
+  import { HarnessMark, profilesSharingBinary, useWorkbench, type HarnessKind } from '$core';
   import ProfileAdvancedFields from './ProfileAdvancedFields.svelte';
   import {
     CONFIG_DIR_ENV_KEY,
@@ -21,6 +21,34 @@
   const previewBadge = $derived(ctrl.badge === '' ? null : ctrl.badge);
   const canSubmit = $derived(!ctrl.saving && ctrl.label.trim() !== '' && ctrl.binary.trim() !== '');
   const showBatchWarning = $derived(ctrl.isPromptArgHarness && ctrl.binaryCheck?.is_batch_shim === true);
+  const liveProfile = $derived(
+    ctrl.editingName === null ? undefined : store.profiles.find((p) => p.name === ctrl.editingName),
+  );
+  const binaryUnchanged = $derived(ctrl.mode === 'edit' && ctrl.binary.trim() === ctrl.savedBinary.trim());
+  const detectedVersion = $derived(
+    binaryUnchanged ? (liveProfile?.version ?? ctrl.binaryCheck?.version) : ctrl.binaryCheck?.version,
+  );
+  const sharedBinaryPeers = $derived(
+    liveProfile === undefined
+      ? []
+      : profilesSharingBinary(store.profiles, liveProfile)
+          .filter((p) => p.name !== liveProfile.name)
+          .map((p) => p.name),
+  );
+  const activeUpdate = $derived(
+    liveProfile === undefined ? undefined : store.profileUpdates.runningForProfile(liveProfile),
+  );
+  const canUpdateBinary = $derived(
+    ctrl.mode === 'edit' &&
+      ctrl.editingName !== null &&
+      ctrl.harness !== 'shell' &&
+      binaryUnchanged &&
+      (ctrl.binaryCheck?.available ?? liveProfile?.available ?? false),
+  );
+  const updatingBinary = $derived(
+    activeUpdate !== undefined ||
+      (ctrl.editingName !== null && store.profileUpdates.startingProfile === ctrl.editingName),
+  );
 </script>
 
 <button class="eliv-proj-back" type="button" onclick={() => ctrl.backToList(store)}>
@@ -51,6 +79,7 @@
           <p class="eliv-set-card-desc">
             {HARNESS_LABEL[ctrl.harness]}
             {#if ctrl.name.trim() !== ''}· <code>{ctrl.name.trim()}</code>{/if}
+            {#if sharedBinaryPeers.length > 0}· shares binary with {sharedBinaryPeers.join(', ')}{/if}
           </p>
         </div>
       </div>
@@ -133,8 +162,10 @@
         </Row>
 
         <Row
-          title="Binary"
-          desc={ctrl.binaryCheck?.resolved_path ?? 'Command name on PATH or full path to the official CLI.'}
+          title={detectedVersion === undefined ? 'Binary' : `Binary · v${detectedVersion}`}
+          desc={ctrl.binaryCheck?.resolved_path ??
+            liveProfile?.resolved_path ??
+            'Command name on PATH or full path to the official CLI.'}
         >
           {#snippet control()}
             <div class="eliv-set-inline">
@@ -157,6 +188,17 @@
                   mono
                 />
               </div>
+              {#if canUpdateBinary && ctrl.editingName !== null}
+                {@const targetName = ctrl.editingName}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  busy={updatingBinary}
+                  onclick={() => void ctrl.runProfileUpdate(store, targetName, toaster)}
+                >
+                  {updatingBinary ? 'Updating…' : 'Check for updates'}
+                </Button>
+              {/if}
             </div>
           {/snippet}
           {#snippet body()}

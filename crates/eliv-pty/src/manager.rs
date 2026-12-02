@@ -29,6 +29,21 @@ pub struct PtyExitInfo {
     pub killed: bool,
 }
 
+/// Final scrollback snapshot captured when a PTY's reader reaches EOF.
+#[derive(Debug, Clone)]
+pub struct PtyOutputSnapshot {
+    pub snapshot: Bytes,
+    pub truncated: bool,
+    pub cols: u16,
+    pub rows: u16,
+}
+
+#[derive(Default)]
+struct PtyStreamHooks {
+    on_status: Option<Box<dyn FnMut(Osc7501Status) + Send>>,
+    on_eof: Option<Box<dyn FnOnce(PtyOutputSnapshot) + Send>>,
+}
+
 struct ActivePty {
     master: Mutex<Option<Box<dyn MasterPty + Send>>>,
     /// Input queue drained by the PTY's own writer thread, so a child that stops reading its input
@@ -65,7 +80,7 @@ impl PtyManager {
     where
         F: FnOnce(PtyExitInfo) + Send + 'static,
     {
-        self.spawn_inner(session_id, spec, cols, rows, on_exit, None)
+        self.spawn_inner(session_id, spec, cols, rows, on_exit, PtyStreamHooks::default())
     }
 
     /// Spawns a PTY and invokes `on_status` in arrival order for each live OSC 7501 status update.
@@ -83,7 +98,45 @@ impl PtyManager {
         F: FnOnce(PtyExitInfo) + Send + 'static,
         S: FnMut(Osc7501Status) + Send + 'static,
     {
-        self.spawn_inner(session_id, spec, cols, rows, on_exit, Some(Box::new(on_status)))
+        self.spawn_inner(
+            session_id,
+            spec,
+            cols,
+            rows,
+            on_exit,
+            PtyStreamHooks {
+                on_status: Some(Box::new(on_status)),
+                on_eof: None,
+            },
+        )
+    }
+
+    /// Spawns a short-lived PTY and captures its final scrollback snapshot once the reader reaches EOF,
+    /// so clients connecting slightly after a quick exit can still replay the complete terminal output.
+    pub fn spawn_with_eof<F, E>(
+        &self,
+        session_id: String,
+        spec: &SpawnSpec,
+        cols: u16,
+        rows: u16,
+        on_exit: F,
+        on_eof: E,
+    ) -> Result<()>
+    where
+        F: FnOnce(PtyExitInfo) + Send + 'static,
+        E: FnOnce(PtyOutputSnapshot) + Send + 'static,
+    {
+        self.spawn_inner(
+            session_id,
+            spec,
+            cols,
+            rows,
+            on_exit,
+            PtyStreamHooks {
+                on_status: None,
+                on_eof: Some(Box::new(on_eof)),
+            },
+        )
     }
 
     fn spawn_inner<F>(
@@ -93,11 +146,15 @@ impl PtyManager {
         cols: u16,
         rows: u16,
         on_exit: F,
-        mut on_status: Option<Box<dyn FnMut(Osc7501Status) + Send>>,
+        hooks: PtyStreamHooks,
     ) -> Result<()>
     where
         F: FnOnce(PtyExitInfo) + Send + 'static,
     {
+        let PtyStreamHooks {
+            mut on_status,
+            on_eof,
+        } = hooks;
         let cols = cols.max(20);
         let rows = rows.max(5);
 
@@ -212,6 +269,22 @@ impl PtyManager {
                             break;
                         }
                     }
+                }
+                if let Some(cb) = on_eof {
+                    let (snapshot, truncated) = {
+                        let ring = reader_active
+                            .scrollback
+                            .lock()
+                            .expect("scrollback mutex poisoned");
+                        (ring.snapshot(), ring.is_truncated())
+                    };
+                    let (cols, rows) = *reader_active.size.lock().expect("size mutex poisoned");
+                    cb(PtyOutputSnapshot {
+                        snapshot,
+                        truncated,
+                        cols,
+                        rows,
+                    });
                 }
             })
             .context("failed to spawn PTY reader thread")?;

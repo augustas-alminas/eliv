@@ -2,6 +2,7 @@
   import { Button, Empty, Icon, Row, Rows, Status, Tag, useToaster } from 'veil-ui';
   import { HarnessMark, useWorkbench, type ProfilePublic } from '$core';
   import CacheWarningsSection from './CacheWarningsSection.svelte';
+  import InstalledClisCard from './InstalledClisCard.svelte';
   import type { ProfilesControl } from './profiles-control.svelte';
   import { hookModeLabel } from './settings-control.svelte';
 
@@ -43,6 +44,7 @@
   {:else}
     <ul class="eliv-proj-list">
       {#each store.profiles as profile (profile.name)}
+        {@const probing = store.profileUpdates.isProbing(profile.name) && profile.version === undefined}
         <li class="eliv-proj-list-row">
           <button
             class="eliv-proj-item"
@@ -66,13 +68,24 @@
               <span class="eliv-prof-row-sub">{profileSubtitle(profile)}</span>
             </span>
             <span class="eliv-proj-item-end">
-              {#if !profile.available}
-                <Status tone="neutral">Missing</Status>
-              {:else if profile.hook_mode === 'project_local'}
-                <Status tone="info">Per-project</Status>
-              {:else}
-                <Status tone="ok">Ready</Status>
+              {#if hasAgentProfiles}
+                <span class="eliv-prof-ver">
+                  {#if probing}
+                    <span class="eliv-prof-ver-skel" aria-label="Checking version"></span>
+                  {:else if profile.version !== undefined}
+                    v{profile.version}
+                  {/if}
+                </span>
               {/if}
+              <span class="eliv-prof-row-status">
+                {#if !profile.available}
+                  <Status tone="neutral">Missing</Status>
+                {:else if profile.hook_mode === 'project_local'}
+                  <Status tone="info">Per-project</Status>
+                {:else}
+                  <Status tone="ok">Ready</Status>
+                {/if}
+              </span>
               <span class="eliv-proj-item-chev" aria-hidden="true"><Icon name="chevron-right" /></span>
             </span>
           </button>
@@ -81,6 +94,8 @@
     </ul>
   {/if}
 </section>
+
+<InstalledClisCard {ctrl} />
 
 {#if unconfiguredPresets.length > 0 || (store.profiles.length === 0 && ctrl.presetsLoading)}
   <section class="eliv-set-card">

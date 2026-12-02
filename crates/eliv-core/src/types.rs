@@ -386,6 +386,9 @@ pub struct SessionView {
     /// `last_activity_at` timestamp for which the prompt-cache expiry warning was dismissed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_warning_dismissed_at: Option<i64>,
+    /// CLI version captured in memory when the session's live PTY started (never persisted).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spawned_version: Option<String>,
 }
 
 /// A pull request as ELIV shows it, read through `gh`.
@@ -610,6 +613,15 @@ pub struct ProfilePublic {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub badge: Option<String>,
     pub available: bool,
+    /// Resolved executable path on disk when `available` is true.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_path: Option<String>,
+    /// Cached installed CLI version (e.g. `2.1.334`), when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Whether this harness supports an official in-app CLI update command.
+    #[serde(default)]
+    pub supports_update: bool,
     /// Whether `binary` resolves to a `.cmd`/`.bat` shim (cannot take free-text prompts as arguments).
     #[serde(default)]
     pub is_batch_shim: bool,
@@ -656,8 +668,60 @@ pub struct ProfileDetails {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config_dir: Option<String>,
     pub available: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub supports_update: bool,
     pub is_batch_shim: bool,
     pub hook_mode: HookMode,
+}
+
+/// Lifecycle state of an ephemeral in-app CLI update run (`POST /api/profiles/{name}/update`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProfileUpdateState {
+    Running,
+    Succeeded,
+    Failed,
+    Cancelled,
+}
+
+/// Live view of an ephemeral harness CLI update PTY run (never persisted to SQLite).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProfileUpdateView {
+    pub run_id: String,
+    pub pty_id: String,
+    pub profile_name: String,
+    pub profile_label: String,
+    pub harness: HarnessKind,
+    pub binary_path: String,
+    /// All configured profile names whose resolved binary matches `binary_path`.
+    #[serde(default)]
+    pub shared_profiles: Vec<String>,
+    /// Human-readable command shown in the modal PTY bar (e.g. `claude update`).
+    pub command_display: String,
+    pub state: ProfileUpdateState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_before: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_after: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    pub started_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_at: Option<i64>,
+}
+
+/// Single profile entry inside a `profile.versions_updated` event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileVersionUpdate {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
 }
 
 /// A `PATH`-probed starter profile preset offered when adding profiles.
@@ -704,6 +768,9 @@ pub struct BootstrapResponse {
     /// New sessions being composed, the most recently edited first.
     #[serde(default)]
     pub drafts: Vec<crate::drafts::DraftRecord>,
+    /// Active or recently finished ephemeral CLI update runs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub profile_updates: Vec<ProfileUpdateView>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -741,6 +808,10 @@ pub enum ServerEvent {
     ProfileUpsert { profile: ProfilePublic },
     #[serde(rename = "profile.removed")]
     ProfileRemoved { name: String },
+    #[serde(rename = "profile.versions_updated")]
+    ProfileVersionsUpdated { updates: Vec<ProfileVersionUpdate> },
+    #[serde(rename = "profile.update_changed")]
+    ProfileUpdateChanged { update: ProfileUpdateView },
     #[serde(rename = "project.hooks_updated")]
     ProjectHooksUpdated {
         project_id: String,

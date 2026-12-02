@@ -10,7 +10,7 @@ All endpoints live under one Axum router (default `http://127.0.0.1:7420`). Ever
 | Method & Path | Purpose |
 | --- | --- |
 | `GET /api/health` | Daemon status, version, uptime seconds, OS platform |
-| `GET /api/bootstrap` | Initial UI snapshot: `version`, `config_path`, `ui`, `preferences` (`PreferencesView`), `workbench_state` (`WorkbenchState`), `session_ui` (per-session panel/tab map, up to 200 most recent), `model_catalog` (built-in models & reasoning efforts), `profiles` (SQLite profiles, including `badge`, `is_batch_shim`, optional `config_dir` and per-profile `cache_warning`), `projects` (with `actions`), `project_hooks`, `sessions` (with runtime `pty_alive`, `active_subagents`, `work`, matched `prs`, `compacted_at`, `unread_done`, and `cache_warning_dismissed_at`), `drafts` (every `DraftRecord` of a project that is not archived, the most recently edited first) |
+| `GET /api/bootstrap` | Initial UI snapshot: `version`, `config_path`, `ui`, `preferences` (`PreferencesView`), `workbench_state` (`WorkbenchState`), `session_ui` (per-session panel/tab map, up to 200 most recent), `model_catalog` (built-in models & reasoning efforts), `profiles` (SQLite profiles, including `badge`, `resolved_path`, cached `version`, `supports_update`, `is_batch_shim`, optional `config_dir` and per-profile `cache_warning`), `projects` (with `actions`), `project_hooks`, `sessions` (with runtime `pty_alive`, `spawned_version`, `active_subagents`, `work`, matched `prs`, `compacted_at`, `unread_done`, and `cache_warning_dismissed_at`), `drafts` (every `DraftRecord` of a project that is not archived, the most recently edited first), `profile_updates` (active or recent ephemeral CLI update PTY runs) |
 | `GET /api/preferences` | Effective user preferences (`theme`, `register`, `wide_layout`, `terminal`, `cache_warnings`, `recent_models`, `last_draft_project_id`, `auto_download_updates`) |
 | `PATCH /api/preferences` | Update user preferences in SQLite (`400` on invalid value); broadcasts `preferences.updated` |
 | `GET /api/ui-state` | Persisted global workbench layout (`rail_mode`, `rail_width`, `rail_collapsed`, `preview_width`, `preview_ratio`, `file_tree_open`, `session_sidebar_open`, `session_width`, `sidebar_collapsed`) |
@@ -24,7 +24,12 @@ All endpoints live under one Axum router (default `http://127.0.0.1:7420`). Ever
 | --- | --- |
 | `GET /api/profiles` | List configured SQLite profiles (`ProfilePublic[]`) |
 | `GET /api/profiles/presets` | Probe `PATH` for official harnesses (`claude`, `agy`, `pi`, OS shell) and return starter presets with `detected`, `resolved_path`, and `already_configured` |
-| `GET /api/profiles/check-binary?binary=...` | Live binary availability and `.cmd`/`.bat` batch-shim check → `{ available, resolved_path?, is_batch_shim }` |
+| `GET /api/profiles/check-binary?binary=...[&harness=...]` | Live binary availability, `.cmd`/`.bat` batch-shim, and (when `harness` is provided) cached/probed version check → `{ available, resolved_path?, version?, is_batch_shim }` |
+| `POST /api/profiles/versions/refresh[?force=true]` | Trigger non-blocking, canonical-path-deduplicated `--version` probes (skips stat-fresh binaries unless `force=true`) → `{ versions, probing }`; resolved versions broadcast via `profile.versions_updated` |
+| `POST /api/profiles/:name/update` | Spawn an ephemeral, non-persisted PTY running the harness's official `<binary> update` command `{ cols?, rows? }` → `201` + `ProfileUpdateView` (or `200` with the active run if that canonical binary is already updating). Streams over `WS /ws/pty/:pty_id`, invalidates and re-probes the binary version on exit, and broadcasts `profile.update_changed` + `profile.versions_updated` |
+| `GET /api/profile-updates` | List active and recently finished ephemeral CLI update runs (`ProfileUpdateView[]`) |
+| `POST /api/profile-updates/:run_id/cancel` | Terminate a running ephemeral CLI update PTY |
+| `DELETE /api/profile-updates/:run_id` | Dismiss an ephemeral CLI update run (terminating it first if still running) |
 | `POST /api/profiles` | Create a SQLite-backed profile `{ name?, harness, label, binary, badge?, config_dir?, allow_delegation?, model?, models?, effort?, interactive_args?, delegate_args?, env?, cache_warning? }` → `201` + `ProfileDetails`; broadcasts `profile.upsert` (`409` on ID collision) |
 | `GET /api/profiles/:name` | Full editable profile view (`ProfileDetails`, including `env`, args, and raw overrides) |
 | `PATCH /api/profiles/:name` | Update a profile in SQLite; broadcasts `profile.upsert` |
@@ -122,6 +127,8 @@ JSON text frames in both directions.
 - `draft.removed` — `{ type, draft_id, session_id? }` (discarded; or sent, and `session_id` names the session that took its place)
 - `project.upsert` / `project.removed`
 - `profile.upsert` / `profile.removed`
+- `profile.versions_updated` — `{ type, updates: [{ name, resolved_path?, version? }] }`
+- `profile.update_changed` — `{ type, update: ProfileUpdateView }`
 - `project.hooks_updated` — `{ type, project_id, providers }`
 - `session.file_added` — `{ type, session_id, file }`
 - `preview.open` — `{ type, session_id, path, line }`

@@ -67,6 +67,7 @@ export class ProfilesControl {
   cacheNotify = $state(true);
 
   binaryCheck = $state.raw<CheckBinaryResponse | null>(null);
+  savedBinary = $state('');
   #checkTimer: ReturnType<typeof setTimeout> | undefined;
   #checkSeq = 0;
 
@@ -175,9 +176,10 @@ export class ProfilesControl {
       return;
     }
     const seq = ++this.#checkSeq;
+    const harness = this.harness;
     this.#checkTimer = setTimeout(() => {
       void store.api
-        .checkBinary(bin)
+        .checkBinary(bin, harness)
         .then((res) => {
           if (seq === this.#checkSeq) this.binaryCheck = res;
         })
@@ -185,6 +187,20 @@ export class ProfilesControl {
           if (seq === this.#checkSeq) this.binaryCheck = null;
         });
     }, 220);
+  }
+
+  async runProfileUpdate(store: WorkbenchStore, profileName: string, toaster: Toaster): Promise<void> {
+    const profile = store.profiles.find((p) => p.name === profileName);
+    const active = profile === undefined ? undefined : store.profileUpdates.runningForProfile(profile);
+    if (active !== undefined) {
+      store.profileUpdates.openRun(active.run_id);
+      return;
+    }
+    try {
+      await store.profileUpdates.start(profileName);
+    } catch (err) {
+      toaster.show(toErrorMessage(err, `Could not start update for ${profileName}`));
+    }
   }
 
   async openEdit(store: WorkbenchStore, name: string): Promise<void> {
@@ -265,7 +281,13 @@ export class ProfilesControl {
     this.cacheWarnMins = d.cache_warning?.warn_after_mins ?? 0;
     this.cacheExpireMins = d.cache_warning?.expire_after_mins ?? 60;
     this.cacheNotify = d.cache_warning?.notify ?? true;
-    this.binaryCheck = { available: d.available, is_batch_shim: d.is_batch_shim };
+    this.savedBinary = d.binary;
+    this.binaryCheck = {
+      available: d.available,
+      ...(d.resolved_path === undefined ? {} : { resolved_path: d.resolved_path }),
+      ...(d.version === undefined ? {} : { version: d.version }),
+      is_batch_shim: d.is_batch_shim,
+    };
   }
 
   #cacheWarningPayload(): CacheWarningRule | null {

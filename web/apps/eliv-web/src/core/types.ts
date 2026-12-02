@@ -7,7 +7,7 @@ import type {
   WorkbenchState,
 } from './preferences-types';
 import type { ProjectAction } from './preview-types';
-import type { ProfilePublic } from './profile-types';
+import type { ProfilePublic, ProfileUpdateServerEvent, ProfileUpdateView } from './profile-types';
 
 export type HarnessKind = 'claude' | 'agy' | 'pi' | 'shell';
 /** Harnesses a project can attach extra CLI arguments to; shells take none. */
@@ -146,6 +146,8 @@ export interface SessionView {
   readonly unread_done?: boolean;
   /** `last_activity_at` timestamp for which the prompt-cache expiry warning was dismissed. */
   readonly cache_warning_dismissed_at?: number | null;
+  /** CLI version captured in memory when the live PTY started. */
+  readonly spawned_version?: string | null;
 }
 
 /** A pull request read through `gh`. */
@@ -258,11 +260,13 @@ export interface BootstrapResponse {
   readonly project_hooks: Readonly<Record<string, readonly ProjectProviderStatus[]>>;
   readonly sessions: readonly SessionView[];
   readonly drafts?: readonly DraftRecord[];
+  readonly profile_updates?: readonly ProfileUpdateView[];
 }
 
 export type ServerEvent =
   | DraftServerEvent
   | PreferencesServerEvent
+  | ProfileUpdateServerEvent
   | { readonly type: 'session.upsert'; readonly session: SessionView }
   | { readonly type: 'sessions.refresh' }
   | { readonly type: 'session.removed'; readonly session_id: string }
@@ -333,6 +337,11 @@ export type {
   ProfileDetails,
   ProfilePreset,
   ProfilePublic,
+  ProfileUpdateServerEvent,
+  ProfileUpdateState,
+  ProfileUpdateView,
+  ProfileVersionUpdate,
+  RefreshVersionsResponse,
 } from './profile-types';
 export type {
   CompactionBlock,

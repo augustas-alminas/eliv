@@ -722,3 +722,17 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.eliv-ss-ver-hint {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vl-space-2);
+  padding: var(--vl-space-1) var(--vl-space-2);
+  border: var(--vl-line-width) solid color-mix(in srgb, var(--vl-info-dot) 24%, transparent);
+  border-radius: var(--vl-radius-sm);
+  background: var(--vl-info-bg);
+  color: var(--vl-info-ink);
+  font: var(--vl-type-meta);
+}

@@ -6,6 +6,7 @@ pub mod embedded_ui;
 pub mod git_probes;
 pub mod preferences;
 pub mod preview;
+pub mod profile_versions;
 pub mod profiles;
 pub mod projects;
 pub mod pulls;

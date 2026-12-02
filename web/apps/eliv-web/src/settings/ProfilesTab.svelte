@@ -10,6 +10,7 @@
 
   $effect(() => {
     void ctrl.loadPresets(store);
+    void store.profileUpdates.refreshVersions(store, false).catch(() => {});
   });
 </script>
 
