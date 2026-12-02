@@ -117,6 +117,16 @@ pub(crate) async fn check_binary(
             "Binary path must be at most {MAX_PROFILE_BINARY_CHARS} characters"
         )));
     }
+    // Never resolve UNC / network share paths or execute binaries on GET: check-binary is strictly
+    // read-only (live PATH/file availability plus already-cached version only).
+    if binary.starts_with(r"\\") || binary.starts_with("//") {
+        return Ok(Json(CheckBinaryResp {
+            available: false,
+            resolved_path: None,
+            version: None,
+            is_batch_shim: false,
+        }));
+    }
     let harness = query.harness;
     let state_bg = Arc::clone(&state);
     let resp = tokio::task::spawn_blocking(move || {
@@ -126,20 +136,9 @@ pub(crate) async fn check_binary(
             (true, Some(resolved), Some(kind))
                 if eliv_providers::provider_for(kind).version_args().is_some() =>
             {
-                let path = std::path::Path::new(resolved);
-                if let Some(cached) = state_bg.binary_versions.lookup_fresh(path) {
-                    cached
-                } else {
-                    let probed = eliv_providers::probe_binary_version(
-                        kind,
-                        path,
-                        &BTreeMap::new(),
-                        std::time::Duration::from_secs(3),
-                    );
-                    let key = eliv_core::profiles::canonical_binary_key(path);
-                    state_bg.binary_versions.store(key, path, probed.clone());
-                    probed
-                }
+                state_bg
+                    .binary_versions
+                    .peek_cached(std::path::Path::new(resolved))
             }
             (true, Some(resolved), None) => state_bg
                 .binary_versions
@@ -262,6 +261,7 @@ pub(crate) async fn update_profile(
         return Err(ApiError::not_found(format!("Profile '{name}' not found")));
     };
 
+    let env_changed = req.env.is_some() || req.config_dir.is_some();
     let mut cfg = existing.config;
     if let Some(label) = req.label {
         cfg.label = Some(clean_label(&label)?);
@@ -322,6 +322,14 @@ pub(crate) async fn update_profile(
     let public = state.enrich_profile_public(profile_to_public(&updated.name, &updated.config));
     let details = state.enrich_profile_details(profile_to_details(&updated.name, &updated.config));
     state.broadcast(ServerEvent::ProfileUpsert { profile: public });
+    if env_changed {
+        let (_, resolved) = resolve_binary_availability(&updated.config.binary);
+        if let Some(resolved) = resolved {
+            state
+                .binary_versions
+                .invalidate(std::path::Path::new(&resolved));
+        }
+    }
     crate::profile_versions::schedule_profile_version_probes(&state, false);
     Ok(Json(details))
 }
@@ -615,5 +623,59 @@ mod tests {
         );
         // Historical session stays intact.
         assert!(state.db.get_session("s1").expect("get").is_some());
+    }
+
+    #[tokio::test]
+    async fn check_binary_is_read_only_and_rejects_unc_paths() {
+        let state = empty_state();
+        let dir = std::env::temp_dir().join(format!("eliv-check-bin-{}", ulid::Ulid::new()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let marker = dir.join("executed.txt");
+        #[cfg(windows)]
+        let script = {
+            let path = dir.join("fake-cli.cmd");
+            std::fs::write(&path, format!("@echo 9.9.9 > \"{}\"\r\n@echo 9.9.9\r\n", marker.display())).unwrap();
+            path
+        };
+        #[cfg(not(windows))]
+        let script = {
+            use std::os::unix::fs::PermissionsExt;
+            let path = dir.join("fake-cli.sh");
+            std::fs::write(&path, format!("#!/bin/sh\necho 9.9.9 > \"{}\"\necho 9.9.9\n", marker.display())).unwrap();
+            let mut perms = std::fs::metadata(&path).unwrap().permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(&path, perms).unwrap();
+            path
+        };
+
+        let Json(resp) = check_binary(
+            State(Arc::clone(&state)),
+            Query(CheckBinaryQuery {
+                binary: script.to_string_lossy().into_owned(),
+                harness: Some(HarnessKind::Claude),
+            }),
+        )
+        .await
+        .expect("check_binary");
+        assert!(resp.available);
+        assert_eq!(resp.version, None);
+        assert!(
+            !marker.exists(),
+            "GET /api/profiles/check-binary must never execute the target binary"
+        );
+
+        let Json(unc) = check_binary(
+            State(Arc::clone(&state)),
+            Query(CheckBinaryQuery {
+                binary: r"\\attacker\share\payload.exe".to_string(),
+                harness: Some(HarnessKind::Claude),
+            }),
+        )
+        .await
+        .expect("unc check");
+        assert!(!unc.available);
+        assert_eq!(unc.resolved_path, None);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1,6 +1,6 @@
 # HTTP & WebSocket API Contract
 
-All endpoints live under one Axum router (default `http://127.0.0.1:7420`). Every route answers only requests whose `Host` names the daemon and whose `Origin`, when sent, is its own (`403` otherwise). Error responses return `{ "error": "<message>" }` with standard HTTP status codes (`400`, `403`, `404`, `409`, `413`, `500`).
+All endpoints live under one Axum router (default `http://127.0.0.1:7420`). Every route answers only requests whose `Host` names the daemon and whose `Origin`, when sent, is its own (`403` otherwise); `/api/*` and `/ws/*` routes also reject browser `Sec-Fetch-Site` values other than `same-origin` or `none`. Error responses return `{ "error": "<message>" }` with standard HTTP status codes (`400`, `403`, `404`, `409`, `413`, `500`).
 
 ---
 
@@ -24,7 +24,7 @@ All endpoints live under one Axum router (default `http://127.0.0.1:7420`). Ever
 | --- | --- |
 | `GET /api/profiles` | List configured SQLite profiles (`ProfilePublic[]`) |
 | `GET /api/profiles/presets` | Probe `PATH` for official harnesses (`claude`, `agy`, `pi`, OS shell) and return starter presets with `detected`, `resolved_path`, and `already_configured` |
-| `GET /api/profiles/check-binary?binary=...[&harness=...]` | Live binary availability, `.cmd`/`.bat` batch-shim, and (when `harness` is provided) cached/probed version check → `{ available, resolved_path?, version?, is_batch_shim }` |
+| `GET /api/profiles/check-binary?binary=...[&harness=...]` | Read-only binary availability, `.cmd`/`.bat` batch-shim, and cached version check (never executes the binary) → `{ available, resolved_path?, version?, is_batch_shim }` |
 | `POST /api/profiles/versions/refresh[?force=true]` | Trigger non-blocking, canonical-path-deduplicated `--version` probes (skips stat-fresh binaries unless `force=true`) → `{ versions, probing }`; resolved versions broadcast via `profile.versions_updated` |
 | `POST /api/profiles/:name/update` | Spawn an ephemeral, non-persisted PTY running the harness's official `<binary> update` command `{ cols?, rows? }` → `201` + `ProfileUpdateView` (or `200` with the active run if that canonical binary is already updating). Streams over `WS /ws/pty/:pty_id`, invalidates and re-probes the binary version on exit, and broadcasts `profile.update_changed` + `profile.versions_updated` |
 | `GET /api/profile-updates` | List active and recently finished ephemeral CLI update runs (`ProfileUpdateView[]`) |

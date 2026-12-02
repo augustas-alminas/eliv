@@ -18,7 +18,7 @@ use eliv_core::types::{
 use eliv_providers::{is_batch_shim, probe_binary_version, provider_for};
 use eliv_pty::PtyOutputSnapshot;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
@@ -28,6 +28,10 @@ const VERSION_PROBE_TIMEOUT: Duration = Duration::from_secs(4);
 /// Batch shims (like `pi.cmd`) rarely change mtime when their underlying package updates, so
 /// their cached version expires after a short soft TTL (explicit Refresh/Update always bypasses).
 const SHIM_CACHE_TTL: Duration = Duration::from_secs(300);
+/// Failed/timed-out `--version` probes (`None`) expire quickly so transient cold-start scans or
+/// fixed environments recover without requiring a forced refresh.
+const NEGATIVE_CACHE_TTL: Duration = Duration::from_secs(20);
+const REPLAY_SNAPSHOT_TIMEOUT: Duration = Duration::from_millis(1500);
 const MAX_CONCURRENT_PROBES: usize = 4;
 const MAX_RETAINED_RUNS: usize = 16;
 const FINISHED_RUN_TTL_MS: i64 = 10 * 60 * 1000;
@@ -41,7 +45,7 @@ struct CachedBinaryVersion {
     is_shim: bool,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct FileStamp {
     file_len: u64,
     modified_ms: u128,
@@ -63,7 +67,8 @@ fn read_file_stamp(path: &FsPath) -> Option<FileStamp> {
 /// Stat-cached, canonical-path-deduplicated store for installed CLI versions.
 pub struct BinaryVersionCache {
     entries: Mutex<HashMap<String, CachedBinaryVersion>>,
-    in_flight: Mutex<HashSet<String>>,
+    /// Maps each in-flight canonical binary key to cold-start sessions waiting for `spawned_version`.
+    in_flight: Mutex<HashMap<String, Vec<(String, u64)>>>,
     epochs: Mutex<HashMap<String, u64>>,
     permits: Arc<Semaphore>,
 }
@@ -72,7 +77,7 @@ impl Default for BinaryVersionCache {
     fn default() -> Self {
         Self {
             entries: Mutex::new(HashMap::new()),
-            in_flight: Mutex::new(HashSet::new()),
+            in_flight: Mutex::new(HashMap::new()),
             epochs: Mutex::new(HashMap::new()),
             permits: Arc::new(Semaphore::new(MAX_CONCURRENT_PROBES)),
         }
@@ -80,7 +85,7 @@ impl Default for BinaryVersionCache {
 }
 
 impl BinaryVersionCache {
-    /// Pure in-memory lookup (zero syscalls) for hot paths like `/api/bootstrap` and `/api/profiles`.
+    /// Cached version lookup for hot paths like `/api/bootstrap` and `/api/profiles`.
     pub fn peek_cached(&self, path: &FsPath) -> Option<String> {
         let key = canonical_binary_key(path);
         self.peek_by_key(&key)
@@ -95,13 +100,16 @@ impl BinaryVersionCache {
     }
 
     /// Returns `Some(version)` when the cached entry still matches the file's `(size, mtime)`
-    /// (and soft TTL for batch shims), or `None` when a fresh `--version` probe is needed.
+    /// (and soft TTL for batch shims / negative entries), or `None` when a fresh `--version` probe is needed.
     pub fn lookup_fresh(&self, path: &FsPath) -> Option<Option<String>> {
         let key = canonical_binary_key(path);
         let stamp = read_file_stamp(path)?;
         let entries = self.entries.lock().expect("binary versions mutex poisoned");
         let entry = entries.get(&key)?;
         if entry.file_len != stamp.file_len || entry.modified_ms != stamp.modified_ms {
+            return None;
+        }
+        if entry.version.is_none() && entry.probed_at.elapsed() >= NEGATIVE_CACHE_TTL {
             return None;
         }
         if entry.is_shim && entry.probed_at.elapsed() >= SHIM_CACHE_TTL {
@@ -115,6 +123,10 @@ impl BinaryVersionCache {
             file_len: 0,
             modified_ms: 0,
         });
+        self.store_with_stamp(key, path, stamp, version);
+    }
+
+    fn store_with_stamp(&self, key: String, path: &FsPath, stamp: FileStamp, version: Option<String>) {
         let entry = CachedBinaryVersion {
             version,
             file_len: stamp.file_len,
@@ -130,31 +142,40 @@ impl BinaryVersionCache {
 
     pub fn invalidate(&self, path: &FsPath) {
         let key = canonical_binary_key(path);
+        self.invalidate_by_key(&key);
+    }
+
+    pub fn invalidate_by_key(&self, key: &str) {
         self.entries
             .lock()
             .expect("binary versions mutex poisoned")
-            .remove(&key);
-    }
-
-    fn claim_probe(&self, key: &str) -> bool {
-        self.in_flight
-            .lock()
-            .expect("binary probe in-flight mutex poisoned")
-            .insert(key.to_string())
-    }
-
-    fn release_probe(&self, key: &str) {
-        self.in_flight
-            .lock()
-            .expect("binary probe in-flight mutex poisoned")
             .remove(key);
     }
 
-    pub fn is_probing(&self, key: &str) -> bool {
+    /// Claims an in-flight probe slot for `key`. Returns `true` when the caller should spawn the
+    /// probe; returns `false` when a probe is already running (enqueuing `waiter` so it still
+    /// receives `spawned_version` when the active probe finishes).
+    fn claim_probe(&self, key: &str, waiter: Option<(String, u64)>) -> bool {
+        let mut guard = self
+            .in_flight
+            .lock()
+            .expect("binary probe in-flight mutex poisoned");
+        if let Some(waiters) = guard.get_mut(key) {
+            if let Some(w) = waiter {
+                waiters.push(w);
+            }
+            return false;
+        }
+        guard.insert(key.to_string(), waiter.into_iter().collect());
+        true
+    }
+
+    fn finish_probe(&self, key: &str) -> Vec<(String, u64)> {
         self.in_flight
             .lock()
             .expect("binary probe in-flight mutex poisoned")
-            .contains(key)
+            .remove(key)
+            .unwrap_or_default()
     }
 
     pub fn binary_epoch(&self, key: &str) -> u64 {
@@ -181,24 +202,55 @@ struct ProfileUpdateRecord {
     output_ready: Arc<Notify>,
 }
 
+#[derive(Default)]
+struct ProfileUpdateStore {
+    runs: HashMap<String, ProfileUpdateRecord>,
+    by_pty: HashMap<String, String>,
+    active_by_binary: HashMap<String, String>,
+}
+
+impl ProfileUpdateStore {
+    fn prune_stale(&mut self) {
+        let cutoff = now_ms() - FINISHED_RUN_TTL_MS;
+        let mut finished: Vec<(String, i64, String)> = self
+            .runs
+            .iter()
+            .filter(|(_, r)| r.view.state != ProfileUpdateState::Running)
+            .map(|(id, r)| {
+                (
+                    id.clone(),
+                    r.view.finished_at.unwrap_or(r.view.started_at),
+                    r.view.pty_id.clone(),
+                )
+            })
+            .collect();
+        finished.sort_by_key(|(_, ts, _)| *ts);
+        let excess = finished.len().saturating_sub(MAX_RETAINED_RUNS);
+        for (idx, (id, ts, pty_id)) in finished.into_iter().enumerate() {
+            if idx < excess || ts < cutoff {
+                self.runs.remove(&id);
+                self.by_pty.remove(&pty_id);
+            }
+        }
+    }
+}
+
+enum ClaimRunResult {
+    Claimed(ProfileUpdateView),
+    Existing(ProfileUpdateView),
+}
+
 /// Manages ephemeral, non-persisted PTY runs for updating harness CLIs.
 #[derive(Default)]
 pub struct ProfileUpdateManager {
-    runs: Mutex<HashMap<String, ProfileUpdateRecord>>,
-    by_pty: Mutex<HashMap<String, String>>,
-    active_by_binary: Mutex<HashMap<String, String>>,
+    inner: Mutex<ProfileUpdateStore>,
 }
 
 impl ProfileUpdateManager {
     pub fn list_views(&self) -> Vec<ProfileUpdateView> {
-        self.prune_stale();
-        let mut list: Vec<ProfileUpdateView> = self
-            .runs
-            .lock()
-            .expect("profile updates mutex poisoned")
-            .values()
-            .map(|r| r.view.clone())
-            .collect();
+        let mut store = self.inner.lock().expect("profile updates mutex poisoned");
+        store.prune_stale();
+        let mut list: Vec<ProfileUpdateView> = store.runs.values().map(|r| r.view.clone()).collect();
         list.sort_by(|a, b| b.started_at.cmp(&a.started_at));
         list
     }
@@ -206,100 +258,97 @@ impl ProfileUpdateManager {
     /// Returns the captured final PTY scrollback for a finished update run so WebSockets connecting
     /// right after a fast exit still receive the full replay before closing.
     pub async fn replay_snapshot(&self, pty_id: &str) -> Option<PtyOutputSnapshot> {
-        let (run_id, existing, notify) = {
-            let run_id = self
-                .by_pty
-                .lock()
-                .expect("profile update by_pty mutex poisoned")
-                .get(pty_id)
-                .cloned()?;
-            let runs = self.runs.lock().expect("profile updates mutex poisoned");
-            let rec = runs.get(&run_id)?;
+        let (run_id, notify) = {
+            let store = self.inner.lock().expect("profile updates mutex poisoned");
+            let run_id = store.by_pty.get(pty_id)?.clone();
+            let rec = store.runs.get(&run_id)?;
             if let Some(snap) = &rec.final_output {
                 return Some(snap.clone());
             }
-            (run_id, None::<PtyOutputSnapshot>, Arc::clone(&rec.output_ready))
+            (run_id, Arc::clone(&rec.output_ready))
         };
-        if existing.is_some() {
-            return existing;
+
+        // Arm the waiter before re-checking under lock so an EOF arriving in between cannot be lost.
+        let notified = notify.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        {
+            let store = self.inner.lock().expect("profile updates mutex poisoned");
+            if let Some(snap) = store.runs.get(&run_id).and_then(|r| r.final_output.as_ref()) {
+                return Some(snap.clone());
+            }
         }
-        let _ = tokio::time::timeout(Duration::from_millis(250), notify.notified()).await;
-        self.runs
+
+        let _ = tokio::time::timeout(REPLAY_SNAPSHOT_TIMEOUT, notified).await;
+        self.inner
             .lock()
             .expect("profile updates mutex poisoned")
+            .runs
             .get(&run_id)
             .and_then(|r| r.final_output.clone())
     }
 
-    fn active_run_for_binary(&self, canonical_key: &str) -> Option<ProfileUpdateView> {
-        let run_id = self
-            .active_by_binary
-            .lock()
-            .expect("active binary updates mutex poisoned")
-            .get(canonical_key)
-            .cloned()?;
-        self.runs
-            .lock()
-            .expect("profile updates mutex poisoned")
-            .get(&run_id)
-            .map(|r| r.view.clone())
-    }
-
-    fn insert_run(&self, rec: ProfileUpdateRecord) {
-        self.prune_stale();
+    /// Atomically claims the 1-per-binary lock for `canonical_key`. Returns `Claimed` when
+    /// claimed or `Existing` if another update is already running for that binary.
+    fn try_claim_run(
+        &self,
+        canonical_key: &str,
+        build: impl FnOnce() -> ProfileUpdateRecord,
+    ) -> ClaimRunResult {
+        let mut store = self.inner.lock().expect("profile updates mutex poisoned");
+        store.prune_stale();
+        if let Some(existing_id) = store.active_by_binary.get(canonical_key).cloned()
+            && let Some(rec) = store.runs.get(&existing_id)
+        {
+            return ClaimRunResult::Existing(rec.view.clone());
+        }
+        let rec = build();
         let run_id = rec.view.run_id.clone();
         let pty_id = rec.view.pty_id.clone();
         let key = rec.canonical_key.clone();
-        self.runs
-            .lock()
-            .expect("profile updates mutex poisoned")
-            .insert(run_id.clone(), rec);
-        self.by_pty
-            .lock()
-            .expect("profile update by_pty mutex poisoned")
-            .insert(pty_id, run_id.clone());
-        self.active_by_binary
-            .lock()
-            .expect("active binary updates mutex poisoned")
-            .insert(key, run_id);
+        let view = rec.view.clone();
+        store.runs.insert(run_id.clone(), rec);
+        store.by_pty.insert(pty_id, run_id.clone());
+        store.active_by_binary.insert(key, run_id);
+        ClaimRunResult::Claimed(view)
     }
 
     fn mark_exited(&self, run_id: &str, exit_code: i32, killed: bool) -> Option<ProfileUpdateView> {
-        let mut runs = self.runs.lock().expect("profile updates mutex poisoned");
-        let rec = runs.get_mut(run_id)?;
-        rec.view.state = if killed {
-            ProfileUpdateState::Cancelled
-        } else if exit_code == 0 {
-            ProfileUpdateState::Succeeded
-        } else {
-            ProfileUpdateState::Failed
+        let mut store = self.inner.lock().expect("profile updates mutex poisoned");
+        let (key, view) = {
+            let rec = store.runs.get_mut(run_id)?;
+            rec.view.state = if killed {
+                ProfileUpdateState::Cancelled
+            } else if exit_code == 0 {
+                ProfileUpdateState::Succeeded
+            } else {
+                ProfileUpdateState::Failed
+            };
+            rec.view.exit_code = Some(exit_code);
+            rec.view.finished_at = Some(now_ms());
+            (rec.canonical_key.clone(), rec.view.clone())
         };
-        rec.view.exit_code = Some(exit_code);
-        rec.view.finished_at = Some(now_ms());
-        let key = rec.canonical_key.clone();
-        let view = rec.view.clone();
-        drop(runs);
-        let mut active = self
+        if store
             .active_by_binary
-            .lock()
-            .expect("active binary updates mutex poisoned");
-        if active.get(&key).is_some_and(|id| id == run_id) {
-            active.remove(&key);
+            .get(&key)
+            .is_some_and(|id| id == run_id)
+        {
+            store.active_by_binary.remove(&key);
         }
         Some(view)
     }
 
     fn set_version_after(&self, run_id: &str, version: Option<String>) -> Option<ProfileUpdateView> {
-        let mut runs = self.runs.lock().expect("profile updates mutex poisoned");
-        let rec = runs.get_mut(run_id)?;
+        let mut store = self.inner.lock().expect("profile updates mutex poisoned");
+        let rec = store.runs.get_mut(run_id)?;
         rec.view.version_after = version;
         Some(rec.view.clone())
     }
 
     fn set_final_output(&self, run_id: &str, snapshot: PtyOutputSnapshot) {
         let notify = {
-            let mut runs = self.runs.lock().expect("profile updates mutex poisoned");
-            let Some(rec) = runs.get_mut(run_id) else {
+            let mut store = self.inner.lock().expect("profile updates mutex poisoned");
+            let Some(rec) = store.runs.get_mut(run_id) else {
                 return;
             };
             rec.final_output = Some(snapshot);
@@ -309,21 +358,15 @@ impl ProfileUpdateManager {
     }
 
     fn remove_run(&self, run_id: &str) -> Option<(String, String, bool)> {
-        let rec = self
-            .runs
-            .lock()
-            .expect("profile updates mutex poisoned")
-            .remove(run_id)?;
-        self.by_pty
-            .lock()
-            .expect("profile update by_pty mutex poisoned")
-            .remove(&rec.view.pty_id);
-        let mut active = self
+        let mut store = self.inner.lock().expect("profile updates mutex poisoned");
+        let rec = store.runs.remove(run_id)?;
+        store.by_pty.remove(&rec.view.pty_id);
+        if store
             .active_by_binary
-            .lock()
-            .expect("active binary updates mutex poisoned");
-        if active.get(&rec.canonical_key).is_some_and(|id| id == run_id) {
-            active.remove(&rec.canonical_key);
+            .get(&rec.canonical_key)
+            .is_some_and(|id| id == run_id)
+        {
+            store.active_by_binary.remove(&rec.canonical_key);
         }
         Some((
             rec.view.pty_id,
@@ -333,43 +376,12 @@ impl ProfileUpdateManager {
     }
 
     fn get_view(&self, run_id: &str) -> Option<ProfileUpdateView> {
-        self.runs
+        self.inner
             .lock()
             .expect("profile updates mutex poisoned")
+            .runs
             .get(run_id)
             .map(|r| r.view.clone())
-    }
-
-    fn prune_stale(&self) {
-        let cutoff = now_ms() - FINISHED_RUN_TTL_MS;
-        let mut doomed: Vec<(String, String)> = Vec::new();
-        {
-            let runs = self.runs.lock().expect("profile updates mutex poisoned");
-            let mut finished: Vec<(&String, i64, &String)> = runs
-                .iter()
-                .filter(|(_, r)| r.view.state != ProfileUpdateState::Running)
-                .map(|(id, r)| (id, r.view.finished_at.unwrap_or(r.view.started_at), &r.view.pty_id))
-                .collect();
-            finished.sort_by_key(|(_, ts, _)| *ts);
-            let excess = finished.len().saturating_sub(MAX_RETAINED_RUNS);
-            for (idx, (id, ts, pty_id)) in finished.into_iter().enumerate() {
-                if idx < excess || ts < cutoff {
-                    doomed.push((id.clone(), pty_id.clone()));
-                }
-            }
-        }
-        if doomed.is_empty() {
-            return;
-        }
-        let mut runs = self.runs.lock().expect("profile updates mutex poisoned");
-        let mut by_pty = self
-            .by_pty
-            .lock()
-            .expect("profile update by_pty mutex poisoned");
-        for (id, pty_id) in doomed {
-            runs.remove(&id);
-            by_pty.remove(&pty_id);
-        }
     }
 }
 
@@ -420,16 +432,11 @@ pub fn schedule_profile_version_probes(state: &Arc<AppState>, force: bool) -> Ve
         if !force && state.binary_versions.lookup_fresh(&path).is_some() {
             continue;
         }
-        if state.binary_versions.is_probing(&key) {
-            probing_profiles.extend(names);
-            continue;
-        }
-        if !state.binary_versions.claim_probe(&key) {
-            probing_profiles.extend(names);
-            continue;
-        }
         probing_profiles.extend(names);
-        spawn_binary_probe(Arc::clone(state), key, harness, path, env, None);
+        if !state.binary_versions.claim_probe(&key, None) {
+            continue;
+        }
+        spawn_binary_probe(Arc::clone(state), key, harness, path, env);
     }
     probing_profiles.sort();
     probing_profiles.dedup();
@@ -437,7 +444,8 @@ pub fn schedule_profile_version_probes(state: &Arc<AppState>, force: bool) -> Ve
 }
 
 /// Schedules a single binary probe (used on cold session spawn to backfill `spawned_version` with
-/// zero spawn latency). Guards against racing with an update via `binary_epoch`.
+/// zero spawn latency). Guards against racing with an update via `binary_epoch`, and attaches to
+/// an already-in-flight probe when one is running for the same binary.
 pub fn schedule_session_version_backfill(
     state: &Arc<AppState>,
     session_id: String,
@@ -450,17 +458,10 @@ pub fn schedule_session_version_backfill(
     }
     let key = canonical_binary_key(&program);
     let epoch = state.binary_versions.binary_epoch(&key);
-    if !state.binary_versions.claim_probe(&key) {
+    if !state.binary_versions.claim_probe(&key, Some((session_id, epoch))) {
         return;
     }
-    spawn_binary_probe(
-        Arc::clone(state),
-        key,
-        harness,
-        program,
-        env,
-        Some((session_id, epoch)),
-    );
+    spawn_binary_probe(Arc::clone(state), key, harness, program, env);
 }
 
 fn spawn_binary_probe(
@@ -469,10 +470,11 @@ fn spawn_binary_probe(
     harness: HarnessKind,
     path: PathBuf,
     env: BTreeMap<String, String>,
-    session_backfill: Option<(String, u64)>,
 ) {
     tokio::spawn(async move {
         let permit = state.binary_versions.permits.clone().acquire_owned().await;
+        let expected_epoch = state.binary_versions.binary_epoch(&key);
+        let pre_stamp = read_file_stamp(&path);
         let probe_path = path.clone();
         let version = tokio::task::spawn_blocking(move || {
             probe_binary_version(harness, &probe_path, &env, VERSION_PROBE_TIMEOUT)
@@ -482,20 +484,35 @@ fn spawn_binary_probe(
         .flatten();
         drop(permit);
 
-        state.binary_versions.store(key.clone(), &path, version.clone());
-        state.binary_versions.release_probe(&key);
-        broadcast_versions_for_binary(&state, &key, version.clone());
+        let waiters = state.binary_versions.finish_probe(&key);
+        let current_epoch = state.binary_versions.binary_epoch(&key);
+        let post_stamp = read_file_stamp(&path);
+        let still_current = current_epoch == expected_epoch && post_stamp == pre_stamp;
 
-        if let Some((session_id, expected_epoch)) = session_backfill
-            && let Some(ver) = version
-            && state.binary_versions.binary_epoch(&key) == expected_epoch
-            && state.pty.is_alive(&session_id)
-        {
-            state.set_session_spawned_version_if_unset(&session_id, ver);
-            if let Ok(Some(record)) = state.db.get_session(&session_id) {
-                state.broadcast(ServerEvent::SessionUpsert {
-                    session: state.session_view(record),
-                });
+        if still_current {
+            if let Some(stamp) = pre_stamp {
+                state
+                    .binary_versions
+                    .store_with_stamp(key.clone(), &path, stamp, version.clone());
+            } else {
+                state.binary_versions.store(key.clone(), &path, version.clone());
+            }
+            broadcast_versions_for_binary(&state, &key, version.clone());
+        }
+
+        if let Some(ver) = version {
+            for (session_id, waiter_epoch) in waiters {
+                if current_epoch == waiter_epoch
+                    && post_stamp == pre_stamp
+                    && state.pty.is_alive(&session_id)
+                {
+                    state.set_session_spawned_version_if_unset(&session_id, ver.clone());
+                    if let Ok(Some(record)) = state.db.get_session(&session_id) {
+                        state.broadcast(ServerEvent::SessionUpsert {
+                            session: state.session_view(record),
+                        });
+                    }
+                }
             }
         }
     });
@@ -617,17 +634,9 @@ pub(crate) async fn start_profile_update(
     let program_path = PathBuf::from(&resolved_path);
     let canonical_key = canonical_binary_key(&program_path);
 
-    // Idempotent per canonical binary: if an update is already running for this executable (e.g.
-    // started via `claude` and clicked again via `claude-api`), return the live run instead of
-    // racing two installers on the same binary.
-    if let Some(existing) = state.profile_updates.active_run_for_binary(&canonical_key) {
-        return Ok((StatusCode::OK, Json(existing)));
-    }
-
     let all_profiles = state.profiles_map();
     let shared_profiles = profiles_sharing_binary(&all_profiles, &canonical_key);
     let version_before = state.binary_versions.peek_by_key(&canonical_key);
-    state.binary_versions.bump_binary_epoch(&canonical_key);
 
     let run_id = format!("upd-{}", ulid::Ulid::new());
     let pty_id = format!("upd-pty-{}", ulid::Ulid::new());
@@ -636,29 +645,37 @@ pub(crate) async fn start_profile_update(
         .clone()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| name.clone());
-    let view = ProfileUpdateView {
-        run_id: run_id.clone(),
-        pty_id: pty_id.clone(),
-        profile_name: name.clone(),
-        profile_label,
-        harness: profile.harness,
-        binary_path: resolved_path.clone(),
-        shared_profiles,
-        command_display,
-        state: ProfileUpdateState::Running,
-        version_before,
-        version_after: None,
-        exit_code: None,
-        started_at: now_ms(),
-        finished_at: None,
-    };
 
-    state.profile_updates.insert_run(ProfileUpdateRecord {
-        view: view.clone(),
-        canonical_key: canonical_key.clone(),
-        final_output: None,
-        output_ready: Arc::new(Notify::new()),
-    });
+    // Atomically claim the 1-per-binary lock so concurrent clicks on profiles sharing an executable
+    // (e.g. `claude` and `claude-api`) never race two updaters on disk.
+    let view = match state.profile_updates.try_claim_run(&canonical_key, || {
+        let view = ProfileUpdateView {
+            run_id: run_id.clone(),
+            pty_id: pty_id.clone(),
+            profile_name: name.clone(),
+            profile_label,
+            harness: profile.harness,
+            binary_path: resolved_path.clone(),
+            shared_profiles,
+            command_display,
+            state: ProfileUpdateState::Running,
+            version_before,
+            version_after: None,
+            exit_code: None,
+            started_at: now_ms(),
+            finished_at: None,
+        };
+        ProfileUpdateRecord {
+            view,
+            canonical_key: canonical_key.clone(),
+            final_output: None,
+            output_ready: Arc::new(Notify::new()),
+        }
+    }) {
+        ClaimRunResult::Claimed(claimed) => claimed,
+        ClaimRunResult::Existing(existing) => return Ok((StatusCode::OK, Json(existing))),
+    };
+    state.binary_versions.bump_binary_epoch(&canonical_key);
 
     let rt_handle = tokio::runtime::Handle::current();
     let exit_state = Arc::clone(&state);
@@ -686,11 +703,21 @@ pub(crate) async fn start_profile_update(
             {
                 exit_state.broadcast(ServerEvent::ProfileUpdateChanged { update: updated });
             }
-            // Invalidate the stat cache and re-probe `--version` off the exit-watcher thread.
-            exit_state.binary_versions.invalidate(&exit_program);
+            // Invalidate both the pre-update canonical key and the post-update canonical target
+            // (handling symlink-managed CLIs like native Claude / Homebrew / Scoop) and bump epochs
+            // so any older in-flight probe cannot overwrite the refreshed version.
+            exit_state.binary_versions.invalidate_by_key(&exit_key);
             exit_state.binary_versions.bump_binary_epoch(&exit_key);
+            let post_key = canonical_binary_key(&exit_program);
+            if post_key != exit_key {
+                exit_state.binary_versions.invalidate_by_key(&post_key);
+                exit_state.binary_versions.bump_binary_epoch(&post_key);
+            }
             let probe_state = Arc::clone(&exit_state);
             rt_handle.spawn(async move {
+                let permit = probe_state.binary_versions.permits.clone().acquire_owned().await;
+                let expected_epoch = probe_state.binary_versions.binary_epoch(&post_key);
+                let pre_stamp = read_file_stamp(&exit_program);
                 let probe_path = exit_program.clone();
                 let new_ver = tokio::task::spawn_blocking(move || {
                     probe_binary_version(
@@ -703,10 +730,28 @@ pub(crate) async fn start_profile_update(
                 .await
                 .ok()
                 .flatten();
-                probe_state
-                    .binary_versions
-                    .store(exit_key.clone(), &exit_program, new_ver.clone());
-                broadcast_versions_for_binary(&probe_state, &exit_key, new_ver.clone());
+                drop(permit);
+
+                let post_stamp = read_file_stamp(&exit_program);
+                if probe_state.binary_versions.binary_epoch(&post_key) == expected_epoch
+                    && post_stamp == pre_stamp
+                {
+                    if let Some(stamp) = pre_stamp {
+                        probe_state.binary_versions.store_with_stamp(
+                            post_key.clone(),
+                            &exit_program,
+                            stamp,
+                            new_ver.clone(),
+                        );
+                    } else {
+                        probe_state.binary_versions.store(
+                            post_key.clone(),
+                            &exit_program,
+                            new_ver.clone(),
+                        );
+                    }
+                    broadcast_versions_for_binary(&probe_state, &post_key, new_ver.clone());
+                }
                 if let Some(final_view) = probe_state
                     .profile_updates
                     .set_version_after(&exit_run_id, new_ver)
@@ -729,10 +774,14 @@ pub(crate) async fn start_profile_update(
         )));
     }
 
-    state.broadcast(ServerEvent::ProfileUpdateChanged {
-        update: view.clone(),
-    });
-    Ok((StatusCode::CREATED, Json(view)))
+    // Re-read the live record so a sub-millisecond exit cannot be overwritten by a stale Running broadcast.
+    let current = state.profile_updates.get_view(&run_id).unwrap_or(view);
+    if current.state == ProfileUpdateState::Running {
+        state.broadcast(ServerEvent::ProfileUpdateChanged {
+            update: current.clone(),
+        });
+    }
+    Ok((StatusCode::CREATED, Json(current)))
 }
 
 pub(crate) async fn cancel_profile_update(
@@ -808,5 +857,118 @@ mod tests {
         assert_eq!(cache.binary_epoch("claude"), 0);
         assert_eq!(cache.bump_binary_epoch("claude"), 1);
         assert_eq!(cache.binary_epoch("claude"), 1);
+    }
+
+    #[test]
+    fn claim_probe_queues_backfill_waiters_when_probe_already_in_flight() {
+        let cache = BinaryVersionCache::default();
+        assert!(cache.claim_probe("claude", None));
+        assert!(!cache.claim_probe("claude", Some(("sess-1".to_string(), 0))));
+        assert!(!cache.claim_probe("claude", Some(("sess-2".to_string(), 0))));
+        let waiters = cache.finish_probe("claude");
+        assert_eq!(
+            waiters,
+            vec![("sess-1".to_string(), 0), ("sess-2".to_string(), 0)]
+        );
+        assert!(cache.finish_probe("claude").is_empty());
+    }
+
+    #[test]
+    fn negative_cache_entry_expires_after_ttl() {
+        let dir = std::env::temp_dir().join(format!("eliv-neg-cache-{}", ulid::Ulid::new()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bin = dir.join("fake-claude.exe");
+        std::fs::write(&bin, b"v1").unwrap();
+
+        let cache = BinaryVersionCache::default();
+        let key = canonical_binary_key(&bin);
+        cache.store(key.clone(), &bin, None);
+        assert_eq!(cache.lookup_fresh(&bin), Some(None));
+
+        // Backdate probed_at past NEGATIVE_CACHE_TTL and verify lookup_fresh requests a re-probe.
+        {
+            let mut entries = cache.entries.lock().unwrap();
+            entries.get_mut(&key).unwrap().probed_at =
+                Instant::now() - NEGATIVE_CACHE_TTL - Duration::from_secs(1);
+        }
+        assert_eq!(cache.lookup_fresh(&bin), None);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn dummy_record(run_id: &str, pty_id: &str, key: &str) -> ProfileUpdateRecord {
+        ProfileUpdateRecord {
+            view: ProfileUpdateView {
+                run_id: run_id.to_string(),
+                pty_id: pty_id.to_string(),
+                profile_name: "claude".to_string(),
+                profile_label: "Claude Code".to_string(),
+                harness: HarnessKind::Claude,
+                binary_path: "/usr/bin/claude".to_string(),
+                shared_profiles: vec!["claude".to_string()],
+                command_display: "claude update".to_string(),
+                state: ProfileUpdateState::Running,
+                version_before: Some("2.1.0".to_string()),
+                version_after: None,
+                exit_code: None,
+                started_at: 100,
+                finished_at: None,
+            },
+            canonical_key: key.to_string(),
+            final_output: None,
+            output_ready: Arc::new(Notify::new()),
+        }
+    }
+
+    #[test]
+    fn try_claim_run_is_atomic_per_binary_until_exited() {
+        let mgr = ProfileUpdateManager::default();
+        let ClaimRunResult::Claimed(first) =
+            mgr.try_claim_run("bin-key", || dummy_record("r1", "p1", "bin-key"))
+        else {
+            panic!("first claim should succeed");
+        };
+        assert_eq!(first.run_id, "r1");
+
+        let ClaimRunResult::Existing(second) =
+            mgr.try_claim_run("bin-key", || dummy_record("r2", "p2", "bin-key"))
+        else {
+            panic!("second claim should return existing run");
+        };
+        assert_eq!(second.run_id, "r1");
+
+        mgr.mark_exited("r1", 0, false);
+        let ClaimRunResult::Claimed(third) =
+            mgr.try_claim_run("bin-key", || dummy_record("r3", "p3", "bin-key"))
+        else {
+            panic!("claim should succeed after exit");
+        };
+        assert_eq!(third.run_id, "r3");
+    }
+
+    #[tokio::test]
+    async fn replay_snapshot_wakes_promptly_when_final_output_arrives() {
+        let mgr = Arc::new(ProfileUpdateManager::default());
+        assert!(matches!(
+            mgr.try_claim_run("bin-key", || dummy_record("r1", "p1", "bin-key")),
+            ClaimRunResult::Claimed(_)
+        ));
+
+        let mgr_bg = Arc::clone(&mgr);
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            mgr_bg.set_final_output(
+                "r1",
+                PtyOutputSnapshot {
+                    snapshot: bytes::Bytes::from_static(b"done\n"),
+                    truncated: false,
+                    cols: 80,
+                    rows: 24,
+                },
+            );
+        });
+
+        let snap = mgr.replay_snapshot("p1").await.expect("snapshot");
+        assert_eq!(snap.snapshot.as_ref(), b"done\n");
     }
 }

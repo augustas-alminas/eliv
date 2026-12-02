@@ -1012,19 +1012,25 @@ impl AppState {
         spawn_result?;
 
         if harness != HarnessKind::Shell {
-            if let Some(version) = self.binary_versions.peek_cached(&spec.program) {
-                self.session_spawned_versions
-                    .lock()
-                    .expect("session spawned versions mutex poisoned")
-                    .insert(session_id, version);
-            } else {
-                crate::profile_versions::schedule_session_version_backfill(
-                    self,
-                    session_id,
-                    harness,
-                    spec.program.clone(),
-                    spec.env.clone(),
-                );
+            match self.binary_versions.lookup_fresh(&spec.program) {
+                Some(Some(version)) => {
+                    if self.pty.is_alive(&session_id) {
+                        self.session_spawned_versions
+                            .lock()
+                            .expect("session spawned versions mutex poisoned")
+                            .insert(session_id, version);
+                    }
+                }
+                Some(None) => {}
+                None => {
+                    crate::profile_versions::schedule_session_version_backfill(
+                        self,
+                        session_id,
+                        harness,
+                        spec.program.clone(),
+                        spec.env.clone(),
+                    );
+                }
             }
         }
         Ok(())
@@ -1051,6 +1057,11 @@ impl AppState {
     pub fn spawn_exit_handler(self: &Arc<Self>) -> impl FnOnce(eliv_pty::PtyExitInfo) + Send + 'static {
         let state = Arc::clone(self);
         move |info| {
+            // If a newer PTY was already spawned for this session (e.g. Stop & Resume), this
+            // exit belongs to the superseded process and must not wipe the replacement's state.
+            if state.pty.is_alive(&info.session_id) {
+                return;
+            }
             state.clear_session_subagents(&info.session_id);
             state.clear_session_spawned_version(&info.session_id);
             state.set_unread_done(&info.session_id, false);

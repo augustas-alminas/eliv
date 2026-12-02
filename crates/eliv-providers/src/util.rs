@@ -183,7 +183,7 @@ pub fn build_standard_update_spec(
 
 /// Extracts the first semver-like version token (e.g. `2.1.334`, `1.5.21`, `1.7.0-beta.1`) from CLI output.
 pub fn extract_semver_token(text: &str) -> Option<String> {
-    let cleaned = strip_ansi_escapes(text);
+    let cleaned = strip_ansi(text);
     for line in cleaned.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
@@ -236,24 +236,76 @@ fn is_semver_like(token: &str) -> bool {
     }
 }
 
-fn strip_ansi_escapes(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut chars = input.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\x1b' {
-            if matches!(chars.peek(), Some('[')) {
-                chars.next();
-                for next in chars.by_ref() {
-                    if ('@'..='~').contains(&next) {
-                        break;
-                    }
+fn build_probe_command(
+    program: &Path,
+    args: &[&str],
+    profile_env: &BTreeMap<String, String>,
+) -> Command {
+    let mut cmd = Command::new(program);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for (k, v) in profile_env {
+        cmd.env(k, expand_tilde(v));
+    }
+    // Strip session-scoped markers after applying profile_env so callers passing a full SpawnSpec
+    // environment cannot re-inject ELIV_* or parent-session markers into a version probe.
+    for key in SCRUBBED_SESSION_ENV_VARS {
+        cmd.env_remove(key);
+    }
+    for key in [
+        "ELIV_URL",
+        "ELIV_SESSION_ID",
+        "ELIV_PROJECT_ID",
+        "ELIV_PROFILE",
+        "ELIV_DELEGATED",
+        "AGY_CLI_OSC7501",
+    ] {
+        cmd.env_remove(key);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
+fn read_bounded_and_drain<R: Read>(mut reader: R, cap: usize) -> String {
+    let mut captured = Vec::new();
+    let mut chunk = [0u8; 2048];
+    loop {
+        match reader.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                if captured.len() < cap {
+                    let take = n.min(cap - captured.len());
+                    captured.extend_from_slice(&chunk[..take]);
                 }
             }
-            continue;
         }
-        out.push(c);
     }
-    out
+    String::from_utf8_lossy(&captured).into_owned()
+}
+
+fn kill_probe_tree(child: &mut std::process::Child) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let pid = child.id().to_string();
+        let _ = Command::new("taskkill")
+            .args(["/F", "/T", "/PID", &pid])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// Runs a harness binary's version flag with strict timeout, bounded output capture, and no console window.
@@ -265,45 +317,21 @@ pub fn probe_binary_version(
 ) -> Option<String> {
     let provider = provider_for(harness);
     let args = provider.version_args()?;
-
-    let mut cmd = Command::new(program);
-    cmd.args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    for key in SCRUBBED_SESSION_ENV_VARS {
-        cmd.env_remove(key);
-    }
-    for key in ["ELIV_URL", "ELIV_SESSION_ID", "ELIV_PROJECT_ID", "ELIV_PROFILE"] {
-        cmd.env_remove(key);
-    }
-    for (k, v) in profile_env {
-        cmd.env(k, expand_tilde(v));
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
+    let mut cmd = build_probe_command(program, args, profile_env);
 
     let mut child = cmd.spawn().ok()?;
     let stdout_pipe = child.stdout.take();
     let stderr_pipe = child.stderr.take();
-    const MAX_CAPTURE_BYTES: u64 = 8 * 1024;
+    const MAX_CAPTURE_BYTES: usize = 8 * 1024;
     let out_handle = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(pipe) = stdout_pipe {
-            let _ = pipe.take(MAX_CAPTURE_BYTES).read_to_end(&mut buf);
-        }
-        String::from_utf8_lossy(&buf).into_owned()
+        stdout_pipe
+            .map(|pipe| read_bounded_and_drain(pipe, MAX_CAPTURE_BYTES))
+            .unwrap_or_default()
     });
     let err_handle = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(pipe) = stderr_pipe {
-            let _ = pipe.take(MAX_CAPTURE_BYTES).read_to_end(&mut buf);
-        }
-        String::from_utf8_lossy(&buf).into_owned()
+        stderr_pipe
+            .map(|pipe| read_bounded_and_drain(pipe, MAX_CAPTURE_BYTES))
+            .unwrap_or_default()
     });
 
     let deadline = Instant::now() + timeout;
@@ -312,25 +340,25 @@ pub fn probe_binary_version(
             Ok(Some(st)) => break Some(st),
             Ok(None) => {
                 if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    kill_probe_tree(&mut child);
                     break None;
                 }
                 std::thread::sleep(Duration::from_millis(12));
             }
             Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                kill_probe_tree(&mut child);
                 break None;
             }
         }
     };
 
-    let stdout = out_handle.join().unwrap_or_default();
-    let stderr = err_handle.join().unwrap_or_default();
+    // Bail before joining reader threads on timeout or failure so an orphaned grandchild holding
+    // inherited pipe handles can never block the caller indefinitely.
     if !status.is_some_and(|st| st.success()) {
         return None;
     }
+    let stdout = out_handle.join().unwrap_or_default();
+    let stderr = err_handle.join().unwrap_or_default();
     provider.parse_version(&stdout, &stderr)
 }
 
@@ -578,8 +606,77 @@ mod tests {
             extract_semver_token("\x1b[32mv2.4.0-beta.1\x1b[0m"),
             Some("2.4.0-beta.1".to_string())
         );
+        assert_eq!(
+            extract_semver_token("\x1b]0;title 9.9.9\x071.5.21\n"),
+            Some("1.5.21".to_string())
+        );
         assert_eq!(extract_semver_token("Error: command not found"), None);
         assert_eq!(extract_semver_token("   \n  "), None);
+    }
+
+    #[test]
+    fn build_probe_command_scrubs_eliv_session_vars_even_from_profile_env() {
+        let mut env = BTreeMap::new();
+        env.insert("CLAUDE_CONFIG_DIR".to_string(), "~/.claude-api".to_string());
+        env.insert("ELIV_SESSION_ID".to_string(), "sess-123".to_string());
+        env.insert("ELIV_URL".to_string(), "http://127.0.0.1:7420".to_string());
+        env.insert("ELIV_LAUNCH_PROMPT".to_string(), "1".to_string());
+        env.insert("ELIV_DELEGATED".to_string(), "1".to_string());
+        env.insert("AGY_CLI_OSC7501".to_string(), "on".to_string());
+
+        let cmd = build_probe_command(Path::new("claude"), &["--version"], &env);
+        let envs: BTreeMap<_, _> = cmd.get_envs().collect();
+        assert!(envs.get(OsStr::new("CLAUDE_CONFIG_DIR")).and_then(|v| *v).is_some());
+        for forbidden in [
+            "ELIV_SESSION_ID",
+            "ELIV_URL",
+            "ELIV_LAUNCH_PROMPT",
+            "ELIV_DELEGATED",
+            "AGY_CLI_OSC7501",
+        ] {
+            assert_eq!(
+                envs.get(OsStr::new(forbidden)).copied(),
+                Some(None),
+                "{forbidden} must be removed from probe env"
+            );
+        }
+    }
+
+    #[test]
+    fn probe_binary_version_returns_promptly_on_timeout_without_hanging() {
+        let dir = std::env::temp_dir().join(format!("eliv-probe-timeout-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        #[cfg(windows)]
+        let script = {
+            let path = dir.join("hang.cmd");
+            std::fs::write(&path, "@echo off\r\nping -n 10 127.0.0.1 >nul\r\n").unwrap();
+            path
+        };
+        #[cfg(not(windows))]
+        let script = {
+            use std::os::unix::fs::PermissionsExt;
+            let path = dir.join("hang.sh");
+            std::fs::write(&path, "#!/bin/sh\nsleep 10\n").unwrap();
+            let mut perms = std::fs::metadata(&path).unwrap().permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(&path, perms).unwrap();
+            path
+        };
+
+        let start = Instant::now();
+        let ver = probe_binary_version(
+            HarnessKind::Claude,
+            &script,
+            &BTreeMap::new(),
+            Duration::from_millis(120),
+        );
+        let elapsed = start.elapsed();
+        assert_eq!(ver, None);
+        assert!(
+            elapsed < Duration::from_secs(4),
+            "timeout probe should bail quickly, took {elapsed:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

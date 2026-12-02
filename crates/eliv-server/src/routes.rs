@@ -237,11 +237,24 @@ fn own_hosts(eliv_url: &str) -> Vec<String> {
 }
 
 /// A web page the person visits, or a name rebound to 127.0.0.1, gets nothing: the daemon answers only requests
-/// naming its own host, from its own origin or from no page at all (the CLI, hooks).
-fn is_own_request(own: &[String], host: Option<&str>, origin: Option<&str>) -> bool {
+/// naming its own host, from its own origin or from no page at all (the CLI, hooks). API and WebSocket routes also
+/// reject browser `Sec-Fetch-Site` values other than `same-origin` or `none` (blocking cross-site `<img>`/`<script>`
+/// subresource probes where browsers omit `Origin`).
+fn is_own_request(
+    own: &[String],
+    host: Option<&str>,
+    origin: Option<&str>,
+    sec_fetch_site: Option<&str>,
+    is_api_or_ws: bool,
+) -> bool {
     let named = |host: &str| own.iter().any(|own| own.eq_ignore_ascii_case(host));
+    let fetch_site_ok = !is_api_or_ws
+        || sec_fetch_site.is_none_or(|site| {
+            site.eq_ignore_ascii_case("same-origin") || site.eq_ignore_ascii_case("none")
+        });
     host.is_some_and(named)
         && origin.is_none_or(|origin| origin.strip_prefix("http://").is_some_and(named))
+        && fetch_site_ok
 }
 
 async fn same_origin_only(
@@ -249,9 +262,17 @@ async fn same_origin_only(
     request: axum::extract::Request,
     next: middleware::Next,
 ) -> Response {
+    let path = request.uri().path();
+    let is_api_or_ws = path.starts_with("/api/") || path.starts_with("/ws/");
     let headers = request.headers();
-    let value = |name| headers.get(name).and_then(|v: &HeaderValue| v.to_str().ok());
-    if !is_own_request(&own, value(header::HOST), value(header::ORIGIN)) {
+    let value = |name: &str| headers.get(name).and_then(|v: &HeaderValue| v.to_str().ok());
+    if !is_own_request(
+        &own,
+        value(header::HOST.as_str()),
+        value(header::ORIGIN.as_str()),
+        value("sec-fetch-site"),
+        is_api_or_ws,
+    ) {
         return ApiError::forbidden("Requests must come from ELIV's own origin and host").into_response();
     }
     let mut response = next.run(request).await;
@@ -1563,6 +1584,7 @@ async fn update_session(
                 state.delegations.cascade_parent_settle(&state, &id).await;
             }
             state.clear_session_subagents(&id);
+            state.clear_session_spawned_version(&id);
             state.set_unread_done(&id, false);
             state.kill_session_companions(&id);
             state.pty.kill(&id);
@@ -3509,7 +3531,7 @@ mod tests {
     #[test]
     fn answers_only_its_own_host_and_origin() {
         let own = own_hosts("http://127.0.0.1:7420");
-        let ok = |host: &str, origin: Option<&str>| is_own_request(&own, Some(host), origin);
+        let ok = |host: &str, origin: Option<&str>| is_own_request(&own, Some(host), origin, None, true);
         assert!(ok("127.0.0.1:7420", None));
         assert!(ok("localhost:7420", Some("http://localhost:7420")));
         assert!(ok("127.0.0.1:7420", Some("http://127.0.0.1:7420")));
@@ -3517,7 +3539,14 @@ mod tests {
         assert!(!ok("127.0.0.1:7421", None));
         assert!(!ok("127.0.0.1:7420", Some("https://evil.example")));
         assert!(!ok("127.0.0.1:7420", Some("null")), "a sandboxed frame");
-        assert!(!is_own_request(&own, None, None));
+        assert!(!is_own_request(&own, None, None, None, true));
+        // Browser Sec-Fetch-Site enforcement on /api/* and /ws/*.
+        assert!(is_own_request(&own, Some("127.0.0.1:7420"), None, Some("same-origin"), true));
+        assert!(is_own_request(&own, Some("127.0.0.1:7420"), None, Some("none"), true));
+        assert!(!is_own_request(&own, Some("127.0.0.1:7420"), None, Some("cross-site"), true));
+        assert!(!is_own_request(&own, Some("127.0.0.1:7420"), None, Some("same-site"), true));
+        // Top-level link navigation to the root UI page remains allowed.
+        assert!(is_own_request(&own, Some("127.0.0.1:7420"), None, Some("cross-site"), false));
     }
 
     #[tokio::test]
