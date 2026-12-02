@@ -142,16 +142,41 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font: var(--vl-type-label-sm);
+  font-weight: var(--vl-weight-strong);
   color: var(--vl-ink);
 }
 
 .eliv-card[data-stopped] .eliv-card-title {
-  color: var(--vl-ink-2);
+  font-weight: 400;
+  color: var(--vl-ink-3);
+}
+
+.eliv-card[data-stopped] .eliv-card-mono,
+.eliv-card[data-stopped] .eliv-card-mark,
+.eliv-card[data-stopped] .eliv-card-diff {
+  opacity: 0.5;
 }
 
 .eliv-card[data-stopped]:hover .eliv-card-title,
 .eliv-card[data-stopped][data-selected] .eliv-card-title {
   color: var(--vl-ink);
+}
+
+.eliv-card[data-stopped]:hover .eliv-card-mono,
+.eliv-card[data-stopped]:hover .eliv-card-mark,
+.eliv-card[data-stopped]:hover .eliv-card-diff,
+.eliv-card[data-stopped][data-selected] .eliv-card-mono,
+.eliv-card[data-stopped][data-selected] .eliv-card-mark,
+.eliv-card[data-stopped][data-selected] .eliv-card-diff {
+  opacity: 1;
+}
+
+@media (forced-colors: active) {
+  .eliv-card[data-stopped] .eliv-card-mono,
+  .eliv-card[data-stopped] .eliv-card-mark,
+  .eliv-card[data-stopped] .eliv-card-diff {
+    opacity: 1;
+  }
 }
 
 .eliv-card-rename {
