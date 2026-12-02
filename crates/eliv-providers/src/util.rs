@@ -1,11 +1,15 @@
-use crate::SessionContext;
+use crate::{SessionContext, provider_for};
 use eliv_core::config::{ProfileConfig, expand_tilde};
 use eliv_core::launch::overlay_env;
 use eliv_core::transcript::{TranscriptBlock, TranscriptItem, TranscriptRole};
+use eliv_core::types::{HarnessKind, SpawnSpec};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
+use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 pub const MAX_TOOL_OUTPUT_CHARS: usize = 4000;
 
@@ -141,6 +145,193 @@ fn is_path_key(key: &str) -> bool {
     } else {
         key == "PATH"
     }
+}
+
+/// Environment for an ephemeral CLI update PTY: keeps the profile's own `env` (e.g. `CLAUDE_CONFIG_DIR`,
+/// `PI_CODING_AGENT_DIR`, proxy vars) with `~` expanded and color terminal defaults, while intentionally
+/// omitting `ELIV_SESSION_ID` / `ELIV_URL` so session lifecycle hooks never fire for the updater.
+pub fn update_env(profile: &ProfileConfig) -> BTreeMap<String, String> {
+    let mut env = BTreeMap::new();
+    for (k, v) in &profile.env {
+        env.insert(k.clone(), expand_tilde(v));
+    }
+    env.insert("TERM".to_string(), "xterm-256color".to_string());
+    env.insert("COLORTERM".to_string(), "truecolor".to_string());
+    env
+}
+
+/// Builds a direct, shell-free `SpawnSpec` for running a harness's official `<binary> update` command.
+pub fn build_standard_update_spec(
+    profile: &ProfileConfig,
+    cwd: &Path,
+    display_name: &str,
+) -> (SpawnSpec, String) {
+    let mut env_remove = scrub_env_keys();
+    for key in ["ELIV_URL", "ELIV_SESSION_ID", "ELIV_PROJECT_ID", "ELIV_PROFILE"] {
+        env_remove.push(key.to_string());
+    }
+    let spec = SpawnSpec {
+        program: resolve_binary(&profile.binary),
+        args: vec!["update".to_string()],
+        cwd: cwd.to_path_buf(),
+        env: update_env(profile),
+        env_remove,
+        assigned_native_id: None,
+    };
+    (spec, format!("{display_name} update"))
+}
+
+/// Extracts the first semver-like version token (e.g. `2.1.334`, `1.5.21`, `1.7.0-beta.1`) from CLI output.
+pub fn extract_semver_token(text: &str) -> Option<String> {
+    let cleaned = strip_ansi_escapes(text);
+    for line in cleaned.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        for raw_tok in trimmed.split_whitespace() {
+            let tok = raw_tok
+                .trim_matches(|c: char| matches!(c, '(' | ')' | '[' | ']' | ',' | ';' | ':' | '"' | '\''))
+                .trim_start_matches(['v', 'V']);
+            if is_semver_like(tok) {
+                return Some(tok.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn is_semver_like(token: &str) -> bool {
+    if token.is_empty() || token.len() > 64 {
+        return false;
+    }
+    let core = token
+        .split_once(['-', '+'])
+        .map_or(token, |(head, _)| head);
+    let mut parts = core.split('.');
+    let Some(major) = parts.next() else {
+        return false;
+    };
+    let Some(minor) = parts.next() else {
+        return false;
+    };
+    let rest: Vec<&str> = parts.collect();
+    if rest.len() > 2 {
+        return false;
+    }
+    let numeric_ok = [major, minor]
+        .into_iter()
+        .chain(rest)
+        .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()));
+    if !numeric_ok {
+        return false;
+    }
+    if let Some((_, suffix)) = token.split_once(['-', '+']) {
+        !suffix.is_empty()
+            && suffix
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))
+    } else {
+        true
+    }
+}
+
+fn strip_ansi_escapes(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            if matches!(chars.peek(), Some('[')) {
+                chars.next();
+                for next in chars.by_ref() {
+                    if ('@'..='~').contains(&next) {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Runs a harness binary's version flag with strict timeout, bounded output capture, and no console window.
+pub fn probe_binary_version(
+    harness: HarnessKind,
+    program: &Path,
+    profile_env: &BTreeMap<String, String>,
+    timeout: Duration,
+) -> Option<String> {
+    let provider = provider_for(harness);
+    let args = provider.version_args()?;
+
+    let mut cmd = Command::new(program);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for key in SCRUBBED_SESSION_ENV_VARS {
+        cmd.env_remove(key);
+    }
+    for key in ["ELIV_URL", "ELIV_SESSION_ID", "ELIV_PROJECT_ID", "ELIV_PROFILE"] {
+        cmd.env_remove(key);
+    }
+    for (k, v) in profile_env {
+        cmd.env(k, expand_tilde(v));
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let mut child = cmd.spawn().ok()?;
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    const MAX_CAPTURE_BYTES: u64 = 8 * 1024;
+    let out_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(pipe) = stdout_pipe {
+            let _ = pipe.take(MAX_CAPTURE_BYTES).read_to_end(&mut buf);
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    });
+    let err_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(pipe) = stderr_pipe {
+            let _ = pipe.take(MAX_CAPTURE_BYTES).read_to_end(&mut buf);
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    });
+
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break Some(st),
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break None;
+                }
+                std::thread::sleep(Duration::from_millis(12));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
+
+    let stdout = out_handle.join().unwrap_or_default();
+    let stderr = err_handle.join().unwrap_or_default();
+    if !status.is_some_and(|st| st.success()) {
+        return None;
+    }
+    provider.parse_version(&stdout, &stderr)
 }
 
 pub fn json_str<'a>(value: &'a Value, keys: &[&str]) -> Option<&'a str> {
@@ -373,5 +564,46 @@ mod tests {
                 "user config var {preserved} must not be scrubbed"
             );
         }
+    }
+
+    #[test]
+    fn extract_semver_parses_all_harness_formats_and_ignores_noise() {
+        assert_eq!(
+            extract_semver_token("2.1.334 (Claude Code)\n"),
+            Some("2.1.334".to_string())
+        );
+        assert_eq!(extract_semver_token("1.5.21\r\n"), Some("1.5.21".to_string()));
+        assert_eq!(extract_semver_token("1.7.0\n"), Some("1.7.0".to_string()));
+        assert_eq!(
+            extract_semver_token("\x1b[32mv2.4.0-beta.1\x1b[0m"),
+            Some("2.4.0-beta.1".to_string())
+        );
+        assert_eq!(extract_semver_token("Error: command not found"), None);
+        assert_eq!(extract_semver_token("   \n  "), None);
+    }
+
+    #[test]
+    fn update_spec_preserves_profile_env_and_strips_session_markers() {
+        let mut profile = ProfileConfig::starter_for(HarnessKind::Claude);
+        profile
+            .env
+            .insert("CLAUDE_CONFIG_DIR".to_string(), "~/.claude-api".to_string());
+        let cwd = std::env::temp_dir();
+
+        let (spec, display) = provider_for(HarnessKind::Claude)
+            .build_update_spec(&profile, &cwd)
+            .expect("claude update spec");
+        assert_eq!(spec.args, vec!["update"]);
+        assert_eq!(display, "claude update");
+        assert!(spec.env.contains_key("CLAUDE_CONFIG_DIR"));
+        assert!(!spec.env.contains_key("ELIV_SESSION_ID"));
+        assert!(spec.env_remove.iter().any(|k| k == "ELIV_SESSION_ID"));
+        assert!(spec.env_remove.iter().any(|k| k == "CLAUDECODE"));
+
+        assert!(
+            provider_for(HarnessKind::Shell)
+                .build_update_spec(&ProfileConfig::starter_for(HarnessKind::Shell), &cwd)
+                .is_none()
+        );
     }
 }

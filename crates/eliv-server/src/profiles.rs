@@ -77,6 +77,8 @@ where
 #[derive(Debug, Deserialize)]
 pub(crate) struct CheckBinaryQuery {
     pub binary: String,
+    #[serde(default)]
+    pub harness: Option<HarnessKind>,
 }
 
 #[derive(Debug, Serialize)]
@@ -84,6 +86,8 @@ pub(crate) struct CheckBinaryResp {
     pub available: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resolved_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
     pub is_batch_shim: bool,
 }
 
@@ -104,6 +108,7 @@ pub(crate) async fn list_profile_presets(
 }
 
 pub(crate) async fn check_binary(
+    State(state): State<Arc<AppState>>,
     Query(query): Query<CheckBinaryQuery>,
 ) -> Result<Json<CheckBinaryResp>, ApiError> {
     let binary = query.binary.trim().to_string();
@@ -112,12 +117,39 @@ pub(crate) async fn check_binary(
             "Binary path must be at most {MAX_PROFILE_BINARY_CHARS} characters"
         )));
     }
+    let harness = query.harness;
+    let state_bg = Arc::clone(&state);
     let resp = tokio::task::spawn_blocking(move || {
         let (available, resolved_path) = resolve_binary_availability(&binary);
         let is_batch_shim = is_batch_shim_binary(&binary);
+        let version = match (available, resolved_path.as_deref(), harness) {
+            (true, Some(resolved), Some(kind))
+                if eliv_providers::provider_for(kind).version_args().is_some() =>
+            {
+                let path = std::path::Path::new(resolved);
+                if let Some(cached) = state_bg.binary_versions.lookup_fresh(path) {
+                    cached
+                } else {
+                    let probed = eliv_providers::probe_binary_version(
+                        kind,
+                        path,
+                        &BTreeMap::new(),
+                        std::time::Duration::from_secs(3),
+                    );
+                    let key = eliv_core::profiles::canonical_binary_key(path);
+                    state_bg.binary_versions.store(key, path, probed.clone());
+                    probed
+                }
+            }
+            (true, Some(resolved), None) => state_bg
+                .binary_versions
+                .peek_cached(std::path::Path::new(resolved)),
+            _ => None,
+        };
         CheckBinaryResp {
             available,
             resolved_path,
+            version,
             is_batch_shim,
         }
     })
@@ -133,7 +165,9 @@ pub(crate) async fn get_profile(
     let Some(profile) = state.profile_config(&name) else {
         return Err(ApiError::not_found(format!("Profile '{name}' not found")));
     };
-    Ok(Json(profile_to_details(&name, &profile)))
+    Ok(Json(
+        state.enrich_profile_details(profile_to_details(&name, &profile)),
+    ))
 }
 
 pub(crate) async fn create_profile(
@@ -208,9 +242,10 @@ pub(crate) async fn create_profile(
         .db
         .create_profile(&id, &config)
         .map_err(|e| ApiError::internal(e.to_string()))?;
-    let public = profile_to_public(&created.name, &created.config);
-    let details = profile_to_details(&created.name, &created.config);
+    let public = state.enrich_profile_public(profile_to_public(&created.name, &created.config));
+    let details = state.enrich_profile_details(profile_to_details(&created.name, &created.config));
     state.broadcast(ServerEvent::ProfileUpsert { profile: public });
+    crate::profile_versions::schedule_profile_version_probes(&state, false);
     Ok((StatusCode::CREATED, Json(details)))
 }
 
@@ -284,9 +319,10 @@ pub(crate) async fn update_profile(
         .update_profile(&name, &cfg)
         .map_err(|e| ApiError::internal(e.to_string()))?
         .ok_or_else(|| ApiError::not_found(format!("Profile '{name}' not found")))?;
-    let public = profile_to_public(&updated.name, &updated.config);
-    let details = profile_to_details(&updated.name, &updated.config);
+    let public = state.enrich_profile_public(profile_to_public(&updated.name, &updated.config));
+    let details = state.enrich_profile_details(profile_to_details(&updated.name, &updated.config));
     state.broadcast(ServerEvent::ProfileUpsert { profile: public });
+    crate::profile_versions::schedule_profile_version_probes(&state, false);
     Ok(Json(details))
 }
 

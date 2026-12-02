@@ -75,10 +75,10 @@ Global flags accepted before any subcommand:
 # Start the local daemon and serve the web UI (default http://127.0.0.1:7420)
 eliv serve [--host 127.0.0.1] [--port 7420] [--ui-dir <dir>]
 
-# Verify config, binaries, CLAUDE_CONFIG_DIR isolation, per-project hook readiness, and GitHub (`gh`) for pull requests
+# Verify config, binaries, installed CLI versions, CLAUDE_CONFIG_DIR isolation, per-project hook readiness, and GitHub (`gh`) for pull requests
 eliv doctor
 
-# List configured profiles, harnesses, binary availability, and delegation status (delegate=on|opt-in|off)
+# List configured profiles, harnesses, installed CLI versions, binary availability, and delegation status (delegate=on|opt-in|off)
 eliv profiles
 
 # Register, list, or archive project roots

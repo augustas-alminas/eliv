@@ -327,7 +327,29 @@ pub trait HarnessProvider: Send + Sync {
             checked_at: now_ms(),
         }
     }
+
+    /// CLI arguments used to query the installed binary version (e.g. `["--version"]`), or `None` when unsupported.
+    fn version_args(&self) -> Option<&'static [&'static str]> {
+        None
+    }
+
+    /// Parses the installed version from the output of [`Self::version_args`].
+    fn parse_version(&self, stdout: &str, stderr: &str) -> Option<String> {
+        util::extract_semver_token(stdout).or_else(|| util::extract_semver_token(stderr))
+    }
+
+    /// Builds the direct `SpawnSpec` and display command for running this harness's official CLI updater,
+    /// or `None` when the harness does not support self-updates (e.g. `shell`).
+    fn build_update_spec(
+        &self,
+        _profile: &ProfileConfig,
+        _cwd: &Path,
+    ) -> Option<(SpawnSpec, String)> {
+        None
+    }
 }
+
+pub use util::probe_binary_version;
 
 static CLAUDE: claude::ClaudeProvider = claude::ClaudeProvider;
 static AGY: agy::AgyProvider = agy::AgyProvider;

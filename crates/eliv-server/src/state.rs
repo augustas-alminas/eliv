@@ -5,9 +5,9 @@ use eliv_core::db::{Db, SessionCompaction};
 use eliv_core::preferences::{PreferencesView, SessionAttention, WorkbenchState, resolve_preferences};
 use eliv_core::transcript::TranscriptDocument;
 use eliv_core::types::{
-    CompanionTerminalView, DelegationSummary, HarnessKind, ProfilePublic, ProjectLaunchArgs,
-    ProjectRecord, ProjectSettingsView, ServerEvent, SessionRecord, SessionView, SessionWork,
-    now_ms,
+    CompanionTerminalView, DelegationSummary, HarnessKind, ProfileDetails, ProfilePublic,
+    ProjectLaunchArgs, ProjectRecord, ProjectSettingsView, ServerEvent, SessionRecord, SessionView,
+    SessionWork, now_ms,
 };
 use eliv_core::workspace::{self, WorkspaceLayout};
 use eliv_pty::PtyManager;
@@ -387,6 +387,12 @@ pub struct AppState {
     pub prs: crate::pulls::PullRequestCache,
     /// First prompts waiting for a harness's extension to collect them (`drafts.rs`).
     pub launch_prompts: Arc<crate::drafts::LaunchPrompts>,
+    /// Stat-cached installed CLI versions keyed by canonical binary path (`profile_versions.rs`).
+    pub binary_versions: crate::profile_versions::BinaryVersionCache,
+    /// Ephemeral in-app harness CLI update PTYs (`profile_versions.rs`).
+    pub profile_updates: crate::profile_versions::ProfileUpdateManager,
+    /// CLI version captured in memory when each live session's PTY spawned (cleared on exit).
+    pub session_spawned_versions: Mutex<HashMap<String, String>>,
     pub events_tx: broadcast::Sender<ServerEvent>,
     pub started_at: Instant,
     pub eliv_url: String,
@@ -439,6 +445,9 @@ impl AppState {
             search,
             prs: crate::pulls::PullRequestCache::default(),
             launch_prompts: Arc::new(crate::drafts::LaunchPrompts::default()),
+            binary_versions: crate::profile_versions::BinaryVersionCache::default(),
+            profile_updates: crate::profile_versions::ProfileUpdateManager::default(),
+            session_spawned_versions: Mutex::new(HashMap::new()),
             events_tx,
             started_at: Instant::now(),
             eliv_url,
@@ -465,9 +474,26 @@ impl AppState {
         self.profile_config(name).is_some()
     }
 
+    pub fn enrich_profile_public(&self, mut profile: ProfilePublic) -> ProfilePublic {
+        if let Some(resolved) = profile.resolved_path.as_deref() {
+            profile.version = self.binary_versions.peek_cached(Path::new(resolved));
+        }
+        profile
+    }
+
+    pub fn enrich_profile_details(&self, mut details: ProfileDetails) -> ProfileDetails {
+        if let Some(resolved) = details.resolved_path.as_deref() {
+            details.version = self.binary_versions.peek_cached(Path::new(resolved));
+        }
+        details
+    }
+
     pub fn public_profiles(&self) -> Vec<ProfilePublic> {
         let profiles = self.profiles_map();
         eliv_core::profiles::public_profiles_from(&profiles)
+            .into_iter()
+            .map(|p| self.enrich_profile_public(p))
+            .collect()
     }
 
     /// Settles every project's layout before the server answers, so no client sees a layout change mid-session.
@@ -732,6 +758,11 @@ impl AppState {
             && pty_alive
             && session.status == eliv_core::SessionStatus::Idle
             && session.parent_session_id.is_none();
+        let spawned_version = if pty_alive {
+            self.session_spawned_version_of(&session.id)
+        } else {
+            None
+        };
         SessionView {
             session,
             pty_alive,
@@ -742,7 +773,31 @@ impl AppState {
             compacted_at,
             unread_done,
             cache_warning_dismissed_at: attention.cache_warning_dismissed_at,
+            spawned_version,
         }
+    }
+
+    pub fn session_spawned_version_of(&self, session_id: &str) -> Option<String> {
+        self.session_spawned_versions
+            .lock()
+            .expect("session spawned versions mutex poisoned")
+            .get(session_id)
+            .cloned()
+    }
+
+    pub fn set_session_spawned_version_if_unset(&self, session_id: &str, version: String) {
+        self.session_spawned_versions
+            .lock()
+            .expect("session spawned versions mutex poisoned")
+            .entry(session_id.to_string())
+            .or_insert(version);
+    }
+
+    pub fn clear_session_spawned_version(&self, session_id: &str) {
+        self.session_spawned_versions
+            .lock()
+            .expect("session spawned versions mutex poisoned")
+            .remove(session_id);
     }
 
     pub fn preferences_view(&self) -> PreferencesView {
@@ -941,19 +996,38 @@ impl AppState {
         cols: u16,
         rows: u16,
     ) -> anyhow::Result<()> {
-        if harness == HarnessKind::Agy {
+        let spawn_result = if harness == HarnessKind::Agy {
             self.pty.spawn_with_status(
                 session_id.clone(),
                 spec,
                 cols,
                 rows,
                 self.spawn_exit_handler(),
-                self.spawn_status_handler(session_id),
+                self.spawn_status_handler(session_id.clone()),
             )
         } else {
             self.pty
-                .spawn(session_id, spec, cols, rows, self.spawn_exit_handler())
+                .spawn(session_id.clone(), spec, cols, rows, self.spawn_exit_handler())
+        };
+        spawn_result?;
+
+        if harness != HarnessKind::Shell {
+            if let Some(version) = self.binary_versions.peek_cached(&spec.program) {
+                self.session_spawned_versions
+                    .lock()
+                    .expect("session spawned versions mutex poisoned")
+                    .insert(session_id, version);
+            } else {
+                crate::profile_versions::schedule_session_version_backfill(
+                    self,
+                    session_id,
+                    harness,
+                    spec.program.clone(),
+                    spec.env.clone(),
+                );
+            }
         }
+        Ok(())
     }
 
     pub fn spawn_status_handler(
@@ -978,6 +1052,7 @@ impl AppState {
         let state = Arc::clone(self);
         move |info| {
             state.clear_session_subagents(&info.session_id);
+            state.clear_session_spawned_version(&info.session_id);
             state.set_unread_done(&info.session_id, false);
             crate::drafts::on_session_exited(&state, &info.session_id);
             crate::titles::on_session_exit(&state, &info.session_id);

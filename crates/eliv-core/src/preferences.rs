@@ -923,6 +923,9 @@ mod tests {
             binary: harness.as_str().to_string(),
             badge: None,
             available: true,
+            resolved_path: None,
+            version: None,
+            supports_update: harness != HarnessKind::Shell,
             is_batch_shim: false,
             hook_mode: crate::types::HookMode::EphemeralCli,
             supports_import: true,
@@ -970,6 +973,7 @@ mod tests {
             compacted_at: None,
             unread_done: false,
             cache_warning_dismissed_at: None,
+            spawned_version: None,
         }
     }
 

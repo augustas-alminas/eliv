@@ -248,6 +248,7 @@ async fn run_async(cli: Cli) -> Result<i32> {
                 .unwrap_or_default();
             let profiles = eliv_core::profiles::profiles_map(&db_profiles);
             let public = eliv_core::profiles::public_profiles_from(&profiles);
+            let versions = probe_cli_profile_versions(&profiles).await;
             if public.is_empty() {
                 println!("No profiles configured yet. Add one in Settings → Profiles.");
             }
@@ -260,12 +261,17 @@ async fn run_async(cli: Cli) -> Result<i32> {
                 } else {
                     "delegate=off"
                 };
+                let ver = versions
+                    .get(&p.name)
+                    .map(|v| format!("v{v}"))
+                    .unwrap_or_else(|| "-".to_string());
                 println!(
-                    "{:<14} {:<8} {:<8} {:<16} binary={}",
+                    "{:<14} {:<8} {:<8} {:<16} {:<10} binary={}",
                     p.name,
                     p.harness.as_str(),
                     state,
                     del,
+                    ver,
                     p.binary
                 );
             }
@@ -410,6 +416,7 @@ async fn run_async(cli: Cli) -> Result<i32> {
                 .unwrap_or_default();
             let profiles = eliv_core::profiles::profiles_map(&db_profiles);
             let public = eliv_core::profiles::public_profiles_from(&profiles);
+            let versions = probe_cli_profile_versions(&profiles).await;
             if public.is_empty() {
                 println!("  (none configured — add profiles in Settings → Profiles)");
             }
@@ -441,11 +448,16 @@ async fn run_async(cli: Cli) -> Result<i32> {
                 } else {
                     "off"
                 };
+                let ver = versions
+                    .get(&p.name)
+                    .map(|v| format!("v{v}"))
+                    .unwrap_or_else(|| "-".to_string());
                 println!(
-                    "  {:<12} [{:<6}] {:<9} hooks={:<11} delegate={:<6} ({}){}",
+                    "  {:<12} [{:<6}] {:<9} {:<10} hooks={:<11} delegate={:<6} ({}){}",
                     p.name,
                     p.harness.as_str(),
                     state,
+                    ver,
                     mode,
                     del,
                     p.binary,
@@ -674,4 +686,76 @@ fn run_title_command(
 
     println!("Title set: {clean}");
     Ok(())
+}
+
+struct CliVersionGroup {
+    harness: eliv_core::HarnessKind,
+    path: PathBuf,
+    env: std::collections::BTreeMap<String, String>,
+    names: Vec<String>,
+}
+
+/// Probes unique updatable profile binaries in parallel (deduplicated by canonical binary path).
+async fn probe_cli_profile_versions(
+    profiles: &std::collections::BTreeMap<String, eliv_core::config::ProfileConfig>,
+) -> std::collections::BTreeMap<String, String> {
+    let mut by_key: std::collections::BTreeMap<String, CliVersionGroup> =
+        std::collections::BTreeMap::new();
+
+    for (name, cfg) in profiles {
+        if eliv_providers::provider_for(cfg.harness)
+            .version_args()
+            .is_none()
+        {
+            continue;
+        }
+        let (available, Some(resolved)) =
+            eliv_core::profiles::resolve_binary_availability(&cfg.binary)
+        else {
+            continue;
+        };
+        if !available {
+            continue;
+        }
+        let path = PathBuf::from(&resolved);
+        let key = eliv_core::profiles::canonical_binary_key(&path);
+        by_key
+            .entry(key)
+            .and_modify(|entry| entry.names.push(name.clone()))
+            .or_insert_with(|| CliVersionGroup {
+                harness: cfg.harness,
+                path,
+                env: cfg.env.clone(),
+                names: vec![name.clone()],
+            });
+    }
+
+    let mut handles = Vec::with_capacity(by_key.len());
+    for (_, group) in by_key {
+        let CliVersionGroup {
+            harness,
+            path,
+            env,
+            names,
+        } = group;
+        handles.push(tokio::task::spawn_blocking(move || {
+            let ver = eliv_providers::probe_binary_version(
+                harness,
+                &path,
+                &env,
+                Duration::from_secs(3),
+            );
+            (names, ver)
+        }));
+    }
+
+    let mut out = std::collections::BTreeMap::new();
+    for handle in handles {
+        if let Ok((names, Some(ver))) = handle.await {
+            for name in names {
+                out.insert(name, ver.clone());
+            }
+        }
+    }
+    out
 }

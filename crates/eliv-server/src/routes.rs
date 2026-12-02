@@ -56,10 +56,30 @@ pub fn router(state: Arc<AppState>, ui_dir: Option<PathBuf>) -> Router {
             get(crate::profiles::check_binary),
         )
         .route(
+            "/api/profiles/versions/refresh",
+            post(crate::profile_versions::refresh_profile_versions),
+        )
+        .route(
             "/api/profiles/{name}",
             get(crate::profiles::get_profile)
                 .patch(crate::profiles::update_profile)
                 .delete(crate::profiles::delete_profile),
+        )
+        .route(
+            "/api/profiles/{name}/update",
+            post(crate::profile_versions::start_profile_update),
+        )
+        .route(
+            "/api/profile-updates",
+            get(crate::profile_versions::list_profile_updates),
+        )
+        .route(
+            "/api/profile-updates/{run_id}/cancel",
+            post(crate::profile_versions::cancel_profile_update),
+        )
+        .route(
+            "/api/profile-updates/{run_id}",
+            delete(crate::profile_versions::dismiss_profile_update),
         )
         .route("/api/hooks/{harness}", post(ingest_hook))
         .route("/api/fs/browse", get(browse_fs))
@@ -412,6 +432,7 @@ async fn bootstrap(
         project_hooks,
         sessions,
         drafts: state.db.list_drafts().unwrap_or_default(),
+        profile_updates: state.profile_updates.list_views(),
     }))
 }
 
@@ -1734,6 +1755,7 @@ async fn kill_session(
         state.delegations.cancel_if_active_sync(&state, &id);
     }
     state.clear_session_subagents(&id);
+    state.clear_session_spawned_version(&id);
     state.set_unread_done(&id, false);
     state.kill_session_companions(&id);
     state.pty.kill(&id);
@@ -1763,6 +1785,7 @@ async fn delete_session(
     for sid in &tree {
         state.delegations.cancel_if_active_sync(&state, sid);
         state.clear_session_subagents(sid);
+        state.clear_session_spawned_version(sid);
         state.clear_session_attention_cache(sid);
         state.kill_session_companions(sid);
         state.pty.kill(sid);
@@ -2781,14 +2804,31 @@ async fn ws_pty(
     Path(id): Path<String>,
     State(state): State<Arc<AppState>>,
 ) -> Response {
-    if !state.pty.is_alive(&id) {
-        return ApiError::not_found(format!("No live PTY for session {id}")).into_response();
+    if state.pty.is_alive(&id) {
+        return ws.on_upgrade(move |socket| handle_pty_socket(socket, state, id));
     }
-    ws.on_upgrade(move |socket| handle_pty_socket(socket, state, id))
+    if let Some(snapshot) = state.profile_updates.replay_snapshot(&id).await {
+        return ws.on_upgrade(move |socket| handle_finished_pty_replay(socket, snapshot));
+    }
+    ApiError::not_found(format!("No live PTY for session {id}")).into_response()
+}
+
+async fn handle_finished_pty_replay(socket: WebSocket, snap: eliv_pty::PtyOutputSnapshot) {
+    let (mut sender, _receiver) = socket.split();
+    if send_pty_replay(&mut sender, snap.snapshot, snap.cols, snap.rows, snap.truncated).await {
+        let closed = serde_json::to_string(&PtyServerControl::Closed {
+            reason: "pty_exited".to_string(),
+        })
+        .unwrap_or_default();
+        let _ = sender.send(Message::Text(closed.into())).await;
+    }
 }
 
 async fn handle_pty_socket(socket: WebSocket, state: Arc<AppState>, session_id: String) {
     let Some(attachment) = state.pty.attach(&session_id) else {
+        if let Some(snap) = state.profile_updates.replay_snapshot(&session_id).await {
+            handle_finished_pty_replay(socket, snap).await;
+        }
         return;
     };
     let (mut sender, mut receiver) = socket.split();
