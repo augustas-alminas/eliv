@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { useWorkbench, type HarnessKind, type TerminalRenderer } from '$core';
+  import { SlotPresence, useWorkbench, type HarnessKind, type TerminalRenderer } from '$core';
   import { TerminalControl } from './terminal-control.svelte';
 
   let {
@@ -20,6 +20,7 @@
 
   const store = useWorkbench();
   const control = new TerminalControl();
+  const presence = new SlotPresence();
   let host = $state<HTMLElement>();
   const stableId = $derived(sessionId);
   const effectivePrefs = $derived(
@@ -35,7 +36,7 @@
       resolvedHarness: harness ?? store.sessions.find((s) => s.id === id)?.harness ?? 'shell',
       previewOwner: linkSessionId ?? id,
     }));
-    return control.mount(el, store.api, id, prefs, resolvedHarness, (target) => {
+    const unmount = control.mount(el, store.api, id, prefs, resolvedHarness, (target) => {
       if (target.kind === 'file') {
         store.openPreviewFile(target.path, {
           line: target.line,
@@ -44,6 +45,11 @@
         });
       }
     });
+    const stopDraws = control.onRender(() => presence.markDrawn());
+    return () => {
+      stopDraws();
+      unmount();
+    };
   });
 
   $effect(() => {
@@ -51,14 +57,31 @@
   });
 
   $effect(() => {
-    control.setActive(active);
+    const isActive = active;
+    // Only `active` drives this; the presence reads its own state while it updates.
+    untrack(() => {
+      presence.setActive(isActive);
+      control.setActive(isActive);
+    });
+  });
+
+  $effect(() => {
+    if (active && presence.shown) control.focus();
   });
 
   $effect(() => {
     control.setResizing(store.resizing);
   });
+
+  $effect(() => () => presence.dispose());
 </script>
 
-<div class="eliv-term-slot" data-active={active ? '' : undefined} inert={!active}>
+<div
+  class="eliv-term-slot"
+  data-active={active ? '' : undefined}
+  data-placed={presence.placed ? '' : undefined}
+  data-shown={presence.shown ? '' : undefined}
+  inert={!active}
+>
   <div class="eliv-term-host" bind:this={host}></div>
 </div>

@@ -59,6 +59,21 @@ export function prefsKey(prefs: TerminalPrefs): string {
   return `${prefs.fontFamily}|${String(prefs.fontSize)}|${String(prefs.lineHeight)}|${prefs.renderer}`;
 }
 
+/** Settles once the regular and bold faces of the terminal font have loaded or failed to. */
+export async function loadTerminalFonts(prefs: TerminalPrefs): Promise<void> {
+  const size = String(prefs.fontSize);
+  await Promise.allSettled([
+    document.fonts.load(`400 ${size}px "${prefs.fontFamily}"`),
+    document.fonts.load(`600 ${size}px "${prefs.fontFamily}"`),
+    document.fonts.ready,
+  ]);
+}
+
+export function isAtBottom(terminal: Terminal): boolean {
+  const buf = terminal.buffer.active;
+  return buf.viewportY >= buf.baseY;
+}
+
 /**
  * Pi emits SGR mouse-mode DECSET (?1000h..?1006h) before enabling ENABLE_VIRTUAL_TERMINAL_INPUT on Windows, so
  * ConPTY drops the outbound mode switch while keeping alt-screen (?1049h) and forwarding inbound SGR wheel codes.
