@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { Icon, Status, Tag, useHoverCard, useToaster } from 'veil-ui';
+  import { Icon, useHoverCard, useToaster } from 'veil-ui';
   import {
     CompactedMark,
     delegationStatePresentation,
+    HarnessMark,
     primaryPullRequest,
     projectRelativePath,
-    sessionStatusPresentation,
+    SessionStatusBadge,
     sessionWorkLine,
     settleActionFor,
     useWorkbench,
@@ -41,11 +42,6 @@
   const hover = useHoverCard();
   const toaster = useToaster();
 
-  const statusInfo = $derived(
-    session.kind === 'delegated'
-      ? delegationStatePresentation(session)
-      : sessionStatusPresentation(session.status, session.pty_alive),
-  );
   const parent = $derived(session.parent_session_id === null ? undefined : store.sessionById.get(session.parent_session_id));
   const settleAction = $derived(settleActionFor(session, parent));
   const isActiveDelegation = $derived(
@@ -74,8 +70,11 @@
   <header class="eliv-shov-head">
     <div class="eliv-shov-title">{session.title}</div>
     <div class="eliv-shov-badges">
-      <Status tone={statusInfo.tone} live={statusInfo.live}>{statusInfo.label}</Status>
-      <Tag face="mono">{session.profile_name}</Tag>
+      <SessionStatusBadge {session} />
+      <span class="eliv-shov-profile">
+        <HarnessMark harness={session.harness} size="sm" badge={store.profileBadges.get(session.profile_name)} />
+        <span>{session.profile_name}</span>
+      </span>
       <span class="eliv-shov-mode">{session.pty_alive ? 'Live PTY' : 'Transcript'}</span>
     </div>
   </header>

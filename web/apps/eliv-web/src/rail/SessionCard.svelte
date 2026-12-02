@@ -1,11 +1,13 @@
 <script lang="ts">
-  import { Icon, useHoverCard } from 'veil-ui';
+  import { Icon, Spinner, useHoverCard } from 'veil-ui';
   import {
     CompactedMark,
     delegationStatePresentation,
     HarnessMark,
     isActiveChild,
     isCompacted,
+    isDefaultReadySession,
+    isStoppedIdleSession,
     orderChildren,
     prChecksTone,
     primaryPullRequest,
@@ -98,6 +100,14 @@
   const subagentCount = $derived(session.active_subagents ?? 0);
   const unreadDone = $derived(!compact && store.unread.has(session.id));
   const compacted = $derived(isCompacted(session));
+  const isLiveReady = $derived(!compact && isDefaultReadySession(session));
+  const isStoppedIdle = $derived(!compact && isStoppedIdleSession(session));
+  const isWorking = $derived(!compact && statusInfo.live && statusInfo.tone !== 'warn');
+  const attentionTone = $derived(
+    !compact && (statusInfo.tone === 'warn' || statusInfo.tone === 'fail') ? statusInfo.tone : undefined,
+  );
+  const attentionLabel = $derived(attentionTone === 'warn' ? 'Waiting' : statusInfo.label);
+  const showLivePip = $derived(isLiveReady && cacheCountdown === undefined && !unreadDone);
   const hasSubMeta = $derived(
     !compact &&
       ((!isFlatRow && projectName !== undefined) ||
@@ -167,6 +177,41 @@
   />
 {/snippet}
 
+{#snippet cardStatus()}
+  {#if isWorking}
+    <Spinner size="sm" tone={statusInfo.tone === 'info' ? 'info' : 'neutral'} label={statusInfo.label} />
+  {:else if attentionTone !== undefined}
+    <span class="eliv-card-attn" data-tone={attentionTone} title={statusInfo.label}>
+      <Icon name={attentionTone === 'warn' ? 'alert' : 'circle-x'} />{attentionLabel}
+    </span>
+  {:else if cacheCountdown !== undefined}
+    <span class="eliv-card-cache" title="Prompt cache expiring soon">
+      <Icon name="clock" />{cacheCountdown}
+    </span>
+    {#if onDismissCache !== undefined}
+      <button
+        class="eliv-card-cache-x"
+        type="button"
+        aria-label="Dismiss cache warning"
+        title="Dismiss cache warning"
+        onclick={(event) => {
+          event.stopPropagation();
+          hover.close();
+          onDismissCache();
+        }}
+        onkeydown={keepKeyInside}><Icon name="x" /></button
+      >
+    {/if}
+  {:else if unreadDone}
+    <span class="eliv-card-done" title="Finished turn — click to review"><Icon name="check" />Done</span>
+  {:else if compacted}
+    <CompactedMark label={COMPACTED_TIP} />
+  {/if}
+  {#if showLivePip}
+    <span class="eliv-card-live" role="img" aria-label="Live terminal" title="Live terminal · Ready"></span>
+  {/if}
+{/snippet}
+
 <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
 <div
   class="eliv-card"
@@ -174,6 +219,8 @@
   tabindex="0"
   data-selected={selected ? '' : undefined}
   data-unread={unreadDone ? '' : undefined}
+  data-attention={attentionTone}
+  data-stopped={isStoppedIdle ? '' : undefined}
   data-compact={compact ? '' : undefined}
   data-flat={isFlatRow ? '' : undefined}
   onpointerenter={(event) => {
@@ -199,29 +246,7 @@
     <div class="eliv-card-proj-row">
       <span class="eliv-card-mono" data-tone={badgeTone} title={resolvedProject}>{monogram}</span>
       <span class="eliv-card-proj">{resolvedProject}</span>
-      {#if cacheCountdown !== undefined}
-        <span class="eliv-card-cache" title="Prompt cache expiring soon">
-          <Icon name="clock" />{cacheCountdown}
-        </span>
-        {#if onDismissCache !== undefined}
-          <button
-            class="eliv-card-cache-x"
-            type="button"
-            aria-label="Dismiss cache warning"
-            title="Dismiss cache warning"
-            onclick={(event) => {
-              event.stopPropagation();
-              hover.close();
-              onDismissCache();
-            }}
-            onkeydown={keepKeyInside}><Icon name="x" /></button
-          >
-        {/if}
-      {:else if unreadDone}
-        <span class="eliv-card-done" title="Finished turn — click to review"><Icon name="check" />Done</span>
-      {:else if compacted}
-        <CompactedMark label={COMPACTED_TIP} />
-      {/if}
+      {@render cardStatus()}
       <span class="eliv-card-time">{ageLabel}</span>
     </div>
   {/if}
@@ -229,8 +254,6 @@
   <div class="eliv-card-top">
     {#if compact}
       <span class="eliv-card-mono" data-tone={badgeTone} title={resolvedProject}>{monogram}</span>
-    {:else}
-      <span class="eliv-card-dot" data-tone={statusInfo.tone} data-live={statusInfo.live ? '' : undefined}></span>
     {/if}
 
     {#if renaming}
@@ -252,28 +275,8 @@
       />
     {:else}
       <span class="eliv-card-title">{session.title}</span>
-      {#if !isFlatRow && cacheCountdown !== undefined}
-        <span class="eliv-card-cache" title="Prompt cache expiring soon">
-          <Icon name="clock" />{cacheCountdown}
-        </span>
-        {#if onDismissCache !== undefined}
-          <button
-            class="eliv-card-cache-x"
-            type="button"
-            aria-label="Dismiss cache warning"
-            title="Dismiss cache warning"
-            onclick={(event) => {
-              event.stopPropagation();
-              hover.close();
-              onDismissCache();
-            }}
-            onkeydown={keepKeyInside}><Icon name="x" /></button
-          >
-        {/if}
-      {:else if !isFlatRow && unreadDone}
-        <span class="eliv-card-done" title="Finished turn — click to review"><Icon name="check" />Done</span>
-      {:else if !isFlatRow && compacted}
-        <CompactedMark label={COMPACTED_TIP} />
+      {#if !isFlatRow && !compact}
+        {@render cardStatus()}
       {/if}
       {#if !compact && (!isFlatRow || !hasSubMeta)}
         <span class="eliv-card-mark" title={session.profile_name}>
@@ -296,7 +299,7 @@
   </div>
 
   {#if hasSubMeta}
-    <div class="eliv-card-sub" data-flat={isFlatRow ? '' : undefined}>
+    <div class="eliv-card-sub">
       {#if !isFlatRow && projectName !== undefined}
         <span class="eliv-card-proj">{projectName}</span>
       {/if}
@@ -370,7 +373,13 @@
             oncontext?.(event, child, () => {});
           }}
         >
-          <span class="eliv-card-dot" data-tone={childInfo.tone} data-live={childInfo.live ? '' : undefined}></span>
+          {#if childInfo.live && childInfo.tone !== 'warn'}
+            <Spinner size="xs" tone={childInfo.tone === 'info' ? 'info' : 'neutral'} />
+          {:else if childInfo.tone === 'warn'}
+            <span class="eliv-card-child-icon" data-tone="warn"><Icon name="alert" /></span>
+          {:else if childInfo.tone === 'fail'}
+            <span class="eliv-card-child-icon" data-tone="fail"><Icon name="circle-x" /></span>
+          {/if}
           <span class="eliv-card-child-title">{child.title}</span>
           <span class="eliv-card-mark" title={child.profile_name}>
             <HarnessMark harness={child.harness} size="sm" badge={store.profileBadges.get(child.profile_name)} />

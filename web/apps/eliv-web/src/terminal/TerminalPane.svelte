@@ -1,13 +1,7 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
-  import { Segmented, Status, Tag, useToaster, type Segment } from 'veil-ui';
-  import {
-    delegationStatePresentation,
-    selectMountedTerminals,
-    sessionStatusPresentation,
-    touchRecent,
-    useWorkbench,
-  } from '$core';
+  import { Segmented, useToaster, type Segment } from 'veil-ui';
+  import { HarnessMark, selectMountedTerminals, SessionStatusBadge, touchRecent, useWorkbench } from '$core';
   import { TerminalHeaderControl } from './header-control.svelte';
   import TerminalInstance from './TerminalInstance.svelte';
   import './terminal-pane.css';
@@ -35,13 +29,6 @@
       ? undefined
       : store.sessionById.get(session.parent_session_id),
   );
-  // A delegated child shows its run state (Running, Replied, ...) in the status slot.
-  const statusInfo = $derived.by(() => {
-    if (session === undefined) return;
-    return session.kind === 'delegated'
-      ? delegationStatePresentation(session)
-      : sessionStatusPresentation(session.status, session.pty_alive);
-  });
   const queuedMessages = $derived(session?.delegation?.queued_messages ?? 0);
   const showingTranscript = $derived(session !== undefined && (!session.pty_alive || store.sessionMode === 'transcript'));
 
@@ -77,10 +64,10 @@
 <main class="eliv-term" aria-label="Session view" data-hidden={visible ? undefined : ''} inert={!visible}>
   <header class="eliv-term-head">
     <div class="eliv-term-meta">
-      {#if session !== undefined && statusInfo !== undefined}
+      {#if session !== undefined}
         {#if project !== undefined}
           <span class="eliv-term-crumb">{project.name}</span>
-          <span class="eliv-term-sep" aria-hidden="true">/</span>
+          <span class="eliv-term-sep eliv-term-crumb-sep" aria-hidden="true">/</span>
         {/if}
         {#if parent !== undefined}
           <button class="eliv-term-parent" type="button" title={parent.title} onclick={() => store.selectSession(parent.id)}>
@@ -88,6 +75,9 @@
           </button>
           <span class="eliv-term-sep" aria-hidden="true">/</span>
         {/if}
+        <span class="eliv-term-mark" title={session.profile_name}>
+          <HarnessMark harness={session.harness} size="sm" badge={store.profileBadges.get(session.profile_name)} />
+        </span>
         {#if header.editing}
           <input
             class="eliv-term-title-input"
@@ -107,8 +97,7 @@
             {session.title}
           </button>
         {/if}
-        <Tag face="mono">{session.profile_name}</Tag>
-        <Status tone={statusInfo.tone} live={statusInfo.live}>{statusInfo.label}</Status>
+        <SessionStatusBadge {session} hideReady />
         {#if (session.active_subagents ?? 0) > 0}
           {@const subCount = session.active_subagents ?? 0}
           <span class="eliv-term-subagents" title="Active harness subagents running in this session"

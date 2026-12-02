@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Badge, Icon, Menu, Status, useToaster } from 'veil-ui';
+  import { Badge, Icon, Menu, Spinner, Status, useToaster } from 'veil-ui';
   import { desktopUpdates, filterByRailState, filterSessionsByQuery, useWorkbench, type SessionView } from '$core';
   import CacheExpiringSection from './CacheExpiringSection.svelte';
   import { RailContextControl } from './context-control.svelte';
@@ -277,7 +277,7 @@
               <span class="eliv-rail-chev" data-collapsed={store.workingOpen ? undefined : ''}
                 ><Icon name="chevron-down" /></span
               >
-              <span class="eliv-rail-split-dot" data-tone="info"></span>
+              <Spinner size="sm" tone="info" />
               Working
             </span>
             <Badge value={store.workingSessions.length} />

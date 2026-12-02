@@ -6,6 +6,14 @@ export interface StatusPresentation {
   readonly label: string;
 }
 
+export type SessionStatusBadgeKind = 'spinner' | 'warn' | 'fail' | 'ok' | 'ready' | 'muted';
+
+export interface SessionStatusBadgeModel {
+  readonly kind: SessionStatusBadgeKind;
+  readonly tone: StatusPresentation['tone'];
+  readonly label: string;
+}
+
 export function sessionStatusPresentation(status: SessionStatus, ptyAlive: boolean): StatusPresentation {
   if (status === 'working') return { tone: 'info', live: true, label: 'Working' };
   if (status === 'waiting') return { tone: 'warn', live: true, label: 'Waiting' };
@@ -24,6 +32,30 @@ export function delegationStatePresentation(session: SessionView): StatusPresent
   if (state === 'failed') return { tone: 'fail', live: false, label: 'Failed' };
   if (state === 'cancelled') return { tone: 'neutral', live: false, label: 'Cancelled' };
   return sessionStatusPresentation(session.status, session.pty_alive);
+}
+
+/** True when a non-delegated session is in its default live Ready state (hidden in the session header bar). */
+export function isDefaultReadySession(session: SessionView): boolean {
+  return session.kind !== 'delegated' && session.status === 'idle' && session.pty_alive;
+}
+
+/** True when a non-delegated idle session has no live terminal (dimmed on rail cards). */
+export function isStoppedIdleSession(session: SessionView): boolean {
+  return session.kind !== 'delegated' && session.status === 'idle' && !session.pty_alive;
+}
+
+/** Classifies a session's status for non-cube UI surfaces (session header bar and hover preview). */
+export function sessionStatusBadge(session: SessionView): SessionStatusBadgeModel {
+  const info =
+    session.kind === 'delegated'
+      ? delegationStatePresentation(session)
+      : sessionStatusPresentation(session.status, session.pty_alive);
+  if (info.tone === 'warn') return { kind: 'warn', tone: 'warn', label: info.label };
+  if (info.tone === 'fail') return { kind: 'fail', tone: 'fail', label: info.label };
+  if (info.live) return { kind: 'spinner', tone: info.tone, label: info.label };
+  if (isDefaultReadySession(session)) return { kind: 'ready', tone: 'ok', label: info.label };
+  if (info.tone === 'ok') return { kind: 'ok', tone: 'ok', label: info.label };
+  return { kind: 'muted', tone: info.tone, label: info.label };
 }
 
 const CHILD_COUNT_ORDER = ['waiting', 'running', 'queued', 'replied', 'failed', 'cancelled'] as const;

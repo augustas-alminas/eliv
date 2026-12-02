@@ -274,8 +274,11 @@ export {
 export { SyncOutputBuffer } from './sync-output';
 export {
   delegationStatePresentation,
+  isDefaultReadySession,
+  isStoppedIdleSession,
   prChecksTone,
   primaryPullRequest,
+  sessionStatusBadge,
   sessionWorkLabel,
   sessionWorkLine,
   isActiveChild,
@@ -283,12 +286,15 @@ export {
   sessionStatusPresentation,
   settleActionFor,
   summarizeChildCounts,
+  type SessionStatusBadgeKind,
+  type SessionStatusBadgeModel,
   type StatusPresentation,
 } from './status';
 export { default as CompactedMark } from './CompactedMark.svelte';
 export { default as HarnessMark } from './HarnessMark.svelte';
 export { default as PathText } from './PathText.svelte';
 export { default as ReleaseNotesView } from './ReleaseNotesView.svelte';
+export { default as SessionStatusBadge } from './SessionStatusBadge.svelte';
 export { default as UpdateSessionNotice } from './UpdateSessionNotice.svelte';
 export {
   isOwnOpenPullRequest,

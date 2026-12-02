@@ -1,0 +1,66 @@
+/* Session status indicator shared by the session header bar and rail hover preview:
+   quiet inline mark + word for active, ready, and ended states; soft tinted chip only for states needing attention. */
+.eliv-sstate {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--vl-chip-h);
+  font: var(--vl-type-caption);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.eliv-sstate .vl-icon {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.eliv-sstate[data-kind='spinner'][data-tone='info'] {
+  color: var(--vl-info-ink);
+}
+
+.eliv-sstate[data-kind='spinner'][data-tone='neutral'] {
+  color: var(--vl-ink-2);
+}
+
+.eliv-sstate[data-kind='ok'],
+.eliv-sstate[data-kind='ready'] {
+  color: var(--vl-ok-ink);
+}
+
+.eliv-sstate[data-kind='muted'] {
+  font: var(--vl-type-meta);
+  color: var(--vl-ink-3);
+}
+
+.eliv-sstate[data-kind='warn'],
+.eliv-sstate[data-kind='fail'] {
+  gap: var(--vl-space-1);
+  padding: 0 6px;
+  border-radius: var(--vl-radius-sm);
+}
+
+.eliv-sstate[data-kind='warn'] {
+  background: var(--vl-warn-bg);
+  color: var(--vl-warn-ink);
+}
+
+.eliv-sstate[data-kind='fail'] {
+  background: var(--vl-fail-bg);
+  color: var(--vl-fail-ink);
+}
+
+.eliv-sstate-pip {
+  width: 5px;
+  height: 5px;
+  border-radius: var(--vl-radius-xs);
+  background: var(--vl-ok-dot);
+  flex-shrink: 0;
+}
+
+@media (forced-colors: active) {
+  .eliv-sstate-pip {
+    border: 2px solid;
+  }
+}

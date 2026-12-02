@@ -26,6 +26,14 @@
   gap: var(--vl-space-2);
 }
 
+.eliv-shov-profile {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  font: var(--vl-type-meta);
+  color: var(--vl-ink-2);
+}
+
 .eliv-shov-mode {
   margin-left: auto;
   font: var(--vl-type-meta);
