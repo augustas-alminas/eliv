@@ -13,6 +13,7 @@
   color: var(--vl-ink);
   font: var(--vl-type-body-sm);
   box-shadow: var(--vl-shadow-pop);
+  pointer-events: none;
 }
 
 .vl-hover-card:popover-open:not([data-side]) {

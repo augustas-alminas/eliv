@@ -25,8 +25,6 @@
   role="region"
   aria-label="Preview"
   bind:this={coordinator.surface}
-  onpointerenter={() => coordinator.hold()}
-  onpointerleave={() => coordinator.leave()}
 >
   {#if coordinator.active !== null}
     {@render coordinator.active.render()}
