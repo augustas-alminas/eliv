@@ -13,7 +13,7 @@ app's frontend ends up.
 | `spec/`                 | the description: principles, foundations, the component map, anti-patterns. Start here.        |
 | `spec/tools/scales.ts`  | the OKLCH generator that writes the colour roles in `tokens.css`                               |
 | `packages/veil-tokens`  | every value as a CSS custom property (`--vl-*`), the reset, fonts, and the candidate registers |
-| `packages/veil-ui`      | 78 Svelte 5 components, one folder each: markup, stylesheet, control, `index.ts`               |
+| `packages/veil-ui`      | 79 Svelte 5 components, one folder each: markup, stylesheet, control, `index.ts`               |
 | `packages/architecture` | workspace-wide rules no single package can see                                                 |
 | `apps/eliv-web`         | the ELIV Svelte 5 web workbench consuming `veil-tokens` and `veil-ui`                          |
 

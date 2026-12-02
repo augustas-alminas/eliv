@@ -98,17 +98,6 @@
       background-color var(--vl-duration-1) var(--vl-ease),
       border-color var(--vl-duration-1) var(--vl-ease);
   }
-
-  /* A spinner turns or is not drawn: a still one reads as a letter. The label already says the work is running. */
-  .vl-button[aria-busy='true']::before {
-    width: var(--vl-space-3);
-    height: var(--vl-space-3);
-    border: var(--vl-focus-width) solid currentColor;
-    border-right-color: transparent;
-    border-radius: var(--vl-radius-xs);
-    content: '';
-    animation: vl-spin var(--vl-duration-spin) linear infinite;
-  }
 }
 
 .vl-button-key {
@@ -119,11 +108,5 @@
 @media (pointer: coarse) {
   .vl-button-key {
     display: none;
-  }
-}
-
-@keyframes vl-spin {
-  to {
-    rotate: 1turn;
   }
 }

@@ -1,0 +1,116 @@
+/* A 2x2 stepping pixel grid: stays locked on the square geometry without rotating a box. Inherits surrounding ink by
+   default so busy buttons and tinted surfaces keep their contrast; semantic tones resolve to the 3:1 mark tokens. */
+.vl-spinner {
+  --vl-spinner-size: var(--vl-spinner);
+  --vl-spinner-gap: var(--vl-space-half);
+  display: inline-grid;
+  flex: none;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--vl-spinner-gap);
+  width: var(--vl-spinner-size);
+  height: var(--vl-spinner-size);
+  color: currentColor;
+  vertical-align: middle;
+}
+
+.vl-spinner[data-size='xs'] {
+  --vl-spinner-size: var(--vl-spinner-xs);
+  --vl-spinner-gap: var(--vl-line-width);
+}
+
+.vl-spinner[data-size='sm'] {
+  --vl-spinner-size: var(--vl-spinner-sm);
+}
+
+.vl-spinner[data-size='lg'] {
+  --vl-spinner-size: var(--vl-spinner-lg);
+}
+
+.vl-spinner[data-tone='neutral'] {
+  color: var(--vl-neutral-dot);
+}
+
+.vl-spinner[data-tone='accent'] {
+  color: var(--vl-accent-edge);
+}
+
+.vl-spinner[data-tone='info'] {
+  color: var(--vl-info-dot);
+}
+
+.vl-spinner[data-tone='ok'] {
+  color: var(--vl-ok-dot);
+}
+
+.vl-spinner[data-tone='warn'] {
+  color: var(--vl-warn-dot);
+}
+
+.vl-spinner[data-tone='fail'] {
+  color: var(--vl-fail-dot);
+}
+
+.vl-spinner-cell {
+  display: block;
+  border-radius: var(--vl-radius-xs);
+  background: currentColor;
+}
+
+/* Reduced-motion fallback: a static diagonal pair reads as an active matrix rather than a single dot. */
+.vl-spinner-cell:nth-child(1) {
+  opacity: 1;
+}
+
+.vl-spinner-cell:nth-child(2),
+.vl-spinner-cell:nth-child(3) {
+  opacity: var(--vl-spinner-rest-low);
+}
+
+.vl-spinner-cell:nth-child(4) {
+  opacity: var(--vl-spinner-rest-mid);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vl-spinner-cell {
+    animation: vl-spinner-step var(--vl-duration-spin) linear infinite;
+  }
+
+  .vl-spinner-cell:nth-child(1) {
+    animation-delay: 0s;
+  }
+
+  .vl-spinner-cell:nth-child(2) {
+    animation-delay: calc(var(--vl-duration-spin) * 0.25);
+  }
+
+  .vl-spinner-cell:nth-child(4) {
+    animation-delay: calc(var(--vl-duration-spin) * 0.5);
+  }
+
+  .vl-spinner-cell:nth-child(3) {
+    animation-delay: calc(var(--vl-duration-spin) * 0.75);
+  }
+}
+
+@keyframes vl-spinner-step {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  25% {
+    opacity: var(--vl-spinner-mid);
+  }
+
+  50%,
+  75% {
+    opacity: var(--vl-spinner-low);
+  }
+}
+
+/* Forced colours strip backgrounds on spans; borders keep every cell legible in CanvasText. */
+@media (forced-colors: active) {
+  .vl-spinner-cell {
+    border: var(--vl-focus-width) solid;
+  }
+}

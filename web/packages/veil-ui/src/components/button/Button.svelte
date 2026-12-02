@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { Icon, type IconName } from '../icon';
+  import { Spinner } from '../spinner';
   import type { ControlKey } from '../../core/key/key';
   import './button.css';
 
@@ -61,7 +62,7 @@
 </script>
 
 {#snippet content()}
-  {#if icon !== undefined}<Icon name={icon} />{/if}
+  {#if busy}<Spinner size={size === 'sm' ? 'sm' : 'md'} />{:else if icon !== undefined}<Icon name={icon} />{/if}
   {#if children !== undefined}{@render children()}{/if}
   {#if shortcut !== undefined && !iconOnly}<span class="vl-button-key" aria-hidden="true">{shortcut}</span>{/if}
 {/snippet}

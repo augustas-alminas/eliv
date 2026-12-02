@@ -43,6 +43,7 @@ commit that deletes it.
 | `theme-choice`    | input      | light, auto or dark, remembered when the browser allows it                                                                 |
 | `file-drop`       | input      | one file or many, or a folder's, dropped or chosen and checked against a type; the one dashed control                      |
 | `status`          | status     | a state as a mark and a word                                                                                               |
+| `spinner`         | status     | a compact 2×2 stepping grid for work in flight, in current ink or a semantic tone                                          |
 | `badge`           | status     | a count beside a place                                                                                                     |
 | `tag`             | status     | a version, an identifier or a kind                                                                                         |
 | `chip`            | status     | one figure and its name, said once                                                                                         |

@@ -112,6 +112,10 @@
   --vl-icon-lg: 20px;
   --vl-icon-xl: 28px;
   --vl-dot: 8px;
+  --vl-spinner-xs: 8px;
+  --vl-spinner-sm: 10px;
+  --vl-spinner: 12px;
+  --vl-spinner-lg: 16px;
   --vl-marker: 24px;
   --vl-timeline-dot: 10px;
   --vl-identity: 32px;
@@ -196,10 +200,14 @@
   --vl-ease: cubic-bezier(0.2, 0, 0, 1);
   --vl-duration-1: 100ms;
   --vl-duration-2: 160ms;
-  --vl-duration-spin: 800ms;
+  --vl-duration-spin: 1200ms;
   --vl-duration-loop: 1400ms;
   --vl-duration-pulse: 1600ms;
   --vl-pulse-low: 0.35;
+  --vl-spinner-mid: 0.55;
+  --vl-spinner-low: 0.24;
+  --vl-spinner-rest-mid: 0.85;
+  --vl-spinner-rest-low: 0.3;
 
   /* Colour, light: every role a step of spec/tools/scales.ts, which writes this block (tests/drift.test.ts). */
   --vl-ground: #fdfcff;

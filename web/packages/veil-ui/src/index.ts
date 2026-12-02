@@ -81,6 +81,8 @@ export { default as Select } from './components/select/Select.svelte';
 export type { SelectOption } from './components/select/Select.svelte';
 export { default as Skeleton } from './components/skeleton/Skeleton.svelte';
 export { default as Sparkline } from './components/sparkline/Sparkline.svelte';
+export { default as Spinner } from './components/spinner/Spinner.svelte';
+export type { SpinnerSize, SpinnerTone } from './components/spinner/Spinner.svelte';
 export { default as Split } from './components/split/Split.svelte';
 export { default as ListItem } from './components/split/ListItem.svelte';
 export { TWO_PANES } from './components/split/split-control.svelte';
