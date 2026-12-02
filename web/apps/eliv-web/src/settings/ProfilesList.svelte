@@ -12,12 +12,28 @@
 
   const unconfiguredPresets = $derived(ctrl.presets.filter((p) => !p.already_configured));
   const hasAgentProfiles = $derived(store.profiles.some((p) => p.harness !== 'shell'));
+  const hasUpdatableProfiles = $derived(
+    store.profiles.some((p) => p.available && p.harness !== 'shell' && p.supports_update !== false),
+  );
+  const refreshingVersions = $derived(store.profileUpdates.probingNames.size > 0);
 
   function profileSubtitle(profile: ProfilePublic): string {
     if (!profile.available) return `${profile.binary} not found on PATH`;
     const parts = [profile.binary, hookModeLabel(profile.hook_mode, profile.harness)];
     if (profile.config_dir !== undefined) parts.push(profile.config_dir);
     return parts.join(' · ');
+  }
+
+  function canUpdate(profile: ProfilePublic): boolean {
+    return profile.available && profile.harness !== 'shell' && profile.supports_update !== false;
+  }
+
+  async function refreshAllVersions(): Promise<void> {
+    try {
+      await store.profileUpdates.refreshVersions(store, true);
+    } catch (err) {
+      toaster.show(err instanceof Error ? err.message : 'Could not refresh CLI versions');
+    }
   }
 </script>
 
@@ -30,7 +46,19 @@
         ~/.pi).
       </p>
     </div>
-    <Button variant="primary" size="sm" icon="plus" onclick={() => ctrl.startCreate(store)}>Add profile</Button>
+    <div class="eliv-set-inline">
+      {#if hasUpdatableProfiles}
+        <Button
+          variant="ghost"
+          size="sm"
+          icon="refresh"
+          label="Refresh installed CLI versions"
+          busy={refreshingVersions}
+          onclick={() => void refreshAllVersions()}
+        />
+      {/if}
+      <Button variant="primary" size="sm" icon="plus" onclick={() => ctrl.startCreate(store)}>Add profile</Button>
+    </div>
   </header>
 
   {#if store.profiles.length === 0}
@@ -43,9 +71,13 @@
   {:else}
     <ul class="eliv-proj-list">
       {#each store.profiles as profile (profile.name)}
-        <li class="eliv-proj-list-row">
+        {@const updatable = canUpdate(profile)}
+        {@const activeRun = store.profileUpdates.runningForProfile(profile)}
+        {@const busyUpdate = activeRun !== undefined || store.profileUpdates.startingProfile === profile.name}
+        {@const probing = store.profileUpdates.isProbing(profile.name) && profile.version === undefined}
+        <li class="eliv-proj-list-row eliv-prof-row">
           <button
-            class="eliv-proj-item"
+            class="eliv-prof-row-main"
             type="button"
             aria-label={`${profile.label} profile settings`}
             onclick={() => void ctrl.openEdit(store, profile.name)}
@@ -66,6 +98,15 @@
               <span class="eliv-prof-row-sub">{profileSubtitle(profile)}</span>
             </span>
             <span class="eliv-proj-item-end">
+              {#if hasUpdatableProfiles}
+                <span class="eliv-prof-ver">
+                  {#if probing}
+                    <span class="eliv-prof-ver-skel" aria-label="Checking version"></span>
+                  {:else if profile.version !== undefined}
+                    v{profile.version}
+                  {/if}
+                </span>
+              {/if}
               {#if !profile.available}
                 <Status tone="neutral">Missing</Status>
               {:else if profile.hook_mode === 'project_local'}
@@ -73,9 +114,32 @@
               {:else}
                 <Status tone="ok">Ready</Status>
               {/if}
-              <span class="eliv-proj-item-chev" aria-hidden="true"><Icon name="chevron-right" /></span>
             </span>
           </button>
+          <span class="eliv-prof-row-trail">
+            {#if hasUpdatableProfiles}
+              <span class="eliv-prof-row-act">
+                {#if updatable}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    busy={busyUpdate}
+                    onclick={() => void ctrl.runProfileUpdate(store, profile.name, toaster)}
+                  >
+                    {busyUpdate ? 'Updating' : 'Update'}
+                  </Button>
+                {/if}
+              </span>
+            {/if}
+            <button
+              type="button"
+              class="eliv-prof-row-chev"
+              aria-label={`Open ${profile.label} settings`}
+              onclick={() => void ctrl.openEdit(store, profile.name)}
+            >
+              <Icon name="chevron-right" />
+            </button>
+          </span>
         </li>
       {/each}
     </ul>

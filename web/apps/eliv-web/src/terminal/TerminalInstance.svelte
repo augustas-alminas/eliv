@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { useWorkbench, type HarnessKind } from '$core';
+  import { useWorkbench, type HarnessKind, type TerminalRenderer } from '$core';
   import { TerminalControl } from './terminal-control.svelte';
 
   let {
@@ -8,24 +8,30 @@
     active,
     harness,
     linkSessionId,
+    renderer,
   }: {
     sessionId: string;
     active: boolean;
     harness?: HarnessKind;
     linkSessionId?: string;
+    /** Optional renderer override (e.g. `'dom'` inside ephemeral dialogs to avoid extra WebGL contexts). */
+    renderer?: TerminalRenderer;
   } = $props();
 
   const store = useWorkbench();
   const control = new TerminalControl();
   let host = $state<HTMLElement>();
   const stableId = $derived(sessionId);
+  const effectivePrefs = $derived(
+    renderer === undefined ? store.termPrefs.value : { ...store.termPrefs.value, renderer },
+  );
 
   $effect(() => {
     const el = host;
     const id = stableId;
     if (el === undefined) return;
     const { prefs, resolvedHarness, previewOwner } = untrack(() => ({
-      prefs: store.termPrefs.value,
+      prefs: effectivePrefs,
       resolvedHarness: harness ?? store.sessions.find((s) => s.id === id)?.harness ?? 'shell',
       previewOwner: linkSessionId ?? id,
     }));
@@ -41,7 +47,7 @@
   });
 
   $effect(() => {
-    control.applyPrefs(store.termPrefs.value);
+    control.applyPrefs(effectivePrefs);
   });
 
   $effect(() => {

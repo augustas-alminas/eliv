@@ -18,6 +18,7 @@ import type {
   ImportBatchResult,
   MainView,
   ProfilePublic,
+  ProfileUpdateView,
   ProjectProviderStatus,
   ProjectRecord,
   ServerEvent,
@@ -164,6 +165,10 @@ export function applyWorkbenchEvent(state: EventStoreState, event: ServerEvent, 
 export interface LifecycleHost
   extends BootstrapStoreState, Omit<EventStoreState, 'selectedSessionId'>, PreferencesHost {
   readonly drafts: { reset(list: readonly DraftRecord[]): void; applyEvent(event: ServerEvent): boolean };
+  readonly profileUpdates: {
+    reset(list: readonly ProfileUpdateView[]): void;
+    applyEvent(host: BootstrapStoreState, event: ServerEvent): boolean;
+  };
   connected: boolean;
   loading: boolean;
   refresh(): Promise<void>;
@@ -180,6 +185,7 @@ export function startWorkbenchLifecycle(host: LifecycleHost, watch: PreviewWatch
     },
     onEvent: (event) => {
       if (host.drafts.applyEvent(event)) return;
+      if (host.profileUpdates.applyEvent(host, event)) return;
       if (applyPreferencesEvent(host, event)) return;
       applyWorkbenchEvent(host, event, {
         removeSession: (id) => {
@@ -216,6 +222,7 @@ export async function refreshWorkbenchSnapshot(host: LifecycleHost): Promise<voi
     const data = await host.api.bootstrap();
     applyBootstrapSnapshot(host, data);
     host.drafts.reset(data.drafts ?? []);
+    host.profileUpdates.reset(data.profile_updates ?? []);
     host.unread.reconcileBootstrap(data.sessions);
     hydrateBootstrapPreferences(host, data);
   } catch (err) {

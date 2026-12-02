@@ -48,6 +48,7 @@ import type {
 } from './api-inputs';
 import { defaultBaseUrl, requestJson, requestVoid, toWsBase } from './api-transport';
 import { PreferencesApi } from './preferences-api';
+import { ProfileUpdatesApi } from './profile-updates-api';
 
 export type * from './api-inputs';
 
@@ -55,10 +56,12 @@ export type * from './api-inputs';
 export class ApiClient {
   readonly #baseUrl: string;
   readonly prefs: PreferencesApi;
+  readonly profileUpdates: ProfileUpdatesApi;
 
   constructor(baseUrl: string = defaultBaseUrl()) {
     this.#baseUrl = baseUrl.replace(/\/+$/u, '');
     this.prefs = new PreferencesApi(this.#baseUrl);
+    this.profileUpdates = new ProfileUpdatesApi(this.#baseUrl);
   }
 
   wsEventsUrl(): string {
@@ -81,8 +84,10 @@ export class ApiClient {
     return this.#json<readonly ProfilePreset[]>('/api/profiles/presets');
   }
 
-  checkBinary(binary: string): Promise<CheckBinaryResponse> {
-    return this.#json<CheckBinaryResponse>(`/api/profiles/check-binary?${new URLSearchParams({ binary }).toString()}`);
+  checkBinary(binary: string, harness?: HarnessKind): Promise<CheckBinaryResponse> {
+    const params = new URLSearchParams({ binary });
+    if (harness !== undefined) params.set('harness', harness);
+    return this.#json<CheckBinaryResponse>(`/api/profiles/check-binary?${params.toString()}`);
   }
 
   getProfile(name: string): Promise<ProfileDetails> {

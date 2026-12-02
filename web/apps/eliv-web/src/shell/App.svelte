@@ -9,7 +9,13 @@
     trackPointerHeld,
     WorkbenchStore,
   } from '$core';
-  import { AddProjectDialog, DeleteParentDialog, ImportSessionDialog, SettleParentDialog } from '../dialogs';
+  import {
+    AddProjectDialog,
+    DeleteParentDialog,
+    ImportSessionDialog,
+    ProfileUpdateDialog,
+    SettleParentDialog,
+  } from '../dialogs';
   import { DraftPane } from '../draft';
   import { OverviewPane } from '../overview';
   import { PreviewPane } from '../preview';
@@ -207,6 +213,11 @@
 
     <AddProjectDialog />
     <ImportSessionDialog />
+    <ProfileUpdateDialog>
+      {#snippet terminal(ptyId)}
+        <TerminalInstance sessionId={ptyId} active={true} harness="shell" renderer="dom" />
+      {/snippet}
+    </ProfileUpdateDialog>
     <SettleParentDialog />
     <DeleteParentDialog />
     <WorkbenchPalette />

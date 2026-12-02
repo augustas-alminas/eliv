@@ -1,0 +1,144 @@
+import { describe, expect, it } from 'vitest';
+import {
+  applyProfileVersionUpdates,
+  deduplicatedUpdatableBinaries,
+  findRunningUpdateForProfile,
+  formatUpdateDuration,
+  liveSessionsUsingBinary,
+  profilesSharingBinary,
+  type ProfilePublic,
+  type ProfileUpdateView,
+  type SessionView,
+} from '$core';
+
+function makeProfile(overrides: Partial<ProfilePublic> & { readonly name: string }): ProfilePublic {
+  return {
+    harness: 'claude',
+    label: overrides.name,
+    binary: 'claude',
+    available: true,
+    resolved_path: 'C:\\Users\\me\\.local\\bin\\claude.exe',
+    supports_update: true,
+    hook_mode: 'ephemeral_cli',
+    supports_import: true,
+    supports_delegation: true,
+    allow_delegation: false,
+    model: null,
+    effort: null,
+    ...overrides,
+  };
+}
+
+function makeSession(id: string, profileName: string, ptyAlive: boolean): SessionView {
+  return {
+    id,
+    project_id: 'proj-1',
+    profile_name: profileName,
+    harness: 'claude',
+    kind: 'interactive',
+    parent_session_id: null,
+    title: `Session ${id}`,
+    title_source: 'auto',
+    status: 'working',
+    cwd: 'D:\\dev\\app',
+    git_branch: 'main',
+    git_dirty_files: 0,
+    git_insertions: 0,
+    git_deletions: 0,
+    native_session_id: null,
+    transcript_path: null,
+    exit_code: null,
+    error_message: null,
+    created_at: 1000,
+    updated_at: 1000,
+    last_activity_at: 1000,
+    settled_at: null,
+    pty_alive: ptyAlive,
+    delegation: null,
+  };
+}
+
+describe('profile-update-helpers: versions and deduplication', () => {
+  it('applies version updates across shared profiles without touching unrelated entries', () => {
+    const claude = makeProfile({ name: 'claude' });
+    const api = makeProfile({ name: 'claude-api', version: '2.1.334' });
+    const agy = makeProfile({
+      name: 'agy',
+      harness: 'agy',
+      binary: 'agy',
+      resolved_path: 'C:\\tools\\agy.exe',
+      version: '1.5.21',
+    });
+
+    const next = applyProfileVersionUpdates(
+      [claude, api, agy],
+      [
+        { name: 'claude', version: '2.1.340' },
+        { name: 'claude-api', version: '2.1.340' },
+      ],
+    );
+
+    expect(next[0]?.version).toBe('2.1.340');
+    expect(next[1]?.version).toBe('2.1.340');
+    expect(next[2]).toBe(agy);
+  });
+
+  it('deduplicates shared binaries case-insensitively and excludes shells and missing binaries', () => {
+    const claude = makeProfile({ name: 'claude', version: '2.1.334' });
+    const api = makeProfile({
+      name: 'claude-api',
+      resolved_path: 'c:/users/me/.local/bin/CLAUDE.EXE',
+      version: '2.1.334',
+    });
+    const missing = makeProfile({ name: 'claude-pin', available: false, resolved_path: 'C:\\missing\\claude.exe' });
+    const shell = makeProfile({
+      name: 'shell',
+      harness: 'shell',
+      binary: 'pwsh',
+      resolved_path: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe',
+      supports_update: false,
+    });
+
+    const groups = deduplicatedUpdatableBinaries([claude, api, missing, shell]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.profiles.map((p) => p.name)).toEqual(['claude', 'claude-api']);
+    expect(groups[0]?.version).toBe('2.1.334');
+    expect(profilesSharingBinary([claude, api, shell], claude).map((p) => p.name)).toEqual(['claude', 'claude-api']);
+  });
+});
+
+describe('profile-update-helpers: live runs and durations', () => {
+  it('matches running updates and live sessions across shared binaries', () => {
+    const claude = makeProfile({ name: 'claude' });
+    const api = makeProfile({ name: 'claude-api' });
+    const run: ProfileUpdateView = {
+      run_id: 'upd-1',
+      pty_id: 'upd-pty-1',
+      profile_name: 'claude-api',
+      profile_label: 'Claude API',
+      harness: 'claude',
+      binary_path: 'C:\\Users\\me\\.local\\bin\\claude.exe',
+      shared_profiles: ['claude', 'claude-api'],
+      command_display: 'claude update',
+      state: 'running',
+      version_before: '2.1.334',
+      started_at: 1000,
+    };
+
+    expect(findRunningUpdateForProfile([run], claude)?.run_id).toBe('upd-1');
+    expect(findRunningUpdateForProfile([{ ...run, state: 'succeeded' }], claude)).toBeUndefined();
+
+    const live = [
+      makeSession('s1', 'claude', true),
+      makeSession('s2', 'claude-api', false),
+      makeSession('s3', 'agy', true),
+    ];
+    const affected = liveSessionsUsingBinary(live, [claude, api], run.binary_path, run.shared_profiles);
+    expect(affected.map((s) => s.id)).toEqual(['s1']);
+  });
+
+  it('formats elapsed update durations cleanly', () => {
+    expect(formatUpdateDuration(1000, 5200, 9000)).toBe('4.2s');
+    expect(formatUpdateDuration(0, 125_000, 125_000)).toBe('2m 5s');
+  });
+});

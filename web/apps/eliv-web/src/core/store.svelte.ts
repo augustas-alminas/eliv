@@ -11,6 +11,7 @@ import { CompanionActionsStore, type ActionToastSink, type OpenSideTerminalOptio
 import { DraftsStore } from './drafts.svelte';
 import * as layout from './layout';
 import { PreviewWatchClient } from './preview-watch';
+import { ProfileUpdatesStore } from './profile-updates.svelte';
 import { SearchStore } from './search.svelte';
 import { SessionActivityStore } from './session-activity.svelte';
 import * as uiState from './session-state';
@@ -32,6 +33,7 @@ export class WorkbenchStore {
   readonly companions = new CompanionActionsStore();
   readonly activity: SessionActivityStore;
   readonly drafts: DraftsStore;
+  readonly profileUpdates: ProfileUpdatesStore;
   readonly #watch = new PreviewWatchClient();
 
   version = $state('');
@@ -85,6 +87,7 @@ export class WorkbenchStore {
     this.api = api;
     this.activity = new SessionActivityStore(api);
     this.drafts = new DraftsStore(api);
+    this.profileUpdates = new ProfileUpdatesStore(api);
     sp.bindStorePersistence(this);
   }
 
