@@ -2,6 +2,7 @@
   import { Button, Empty, Icon, Row, Rows, Status, Tag, useToaster } from 'veil-ui';
   import { HarnessMark, useWorkbench, type ProfilePublic } from '$core';
   import CacheWarningsSection from './CacheWarningsSection.svelte';
+  import InstalledClisCard from './InstalledClisCard.svelte';
   import type { ProfilesControl } from './profiles-control.svelte';
   import { hookModeLabel } from './settings-control.svelte';
 
@@ -12,28 +13,12 @@
 
   const unconfiguredPresets = $derived(ctrl.presets.filter((p) => !p.already_configured));
   const hasAgentProfiles = $derived(store.profiles.some((p) => p.harness !== 'shell'));
-  const hasUpdatableProfiles = $derived(
-    store.profiles.some((p) => p.available && p.harness !== 'shell' && p.supports_update !== false),
-  );
-  const refreshingVersions = $derived(store.profileUpdates.probingNames.size > 0);
 
   function profileSubtitle(profile: ProfilePublic): string {
     if (!profile.available) return `${profile.binary} not found on PATH`;
     const parts = [profile.binary, hookModeLabel(profile.hook_mode, profile.harness)];
     if (profile.config_dir !== undefined) parts.push(profile.config_dir);
     return parts.join(' · ');
-  }
-
-  function canUpdate(profile: ProfilePublic): boolean {
-    return profile.available && profile.harness !== 'shell' && profile.supports_update !== false;
-  }
-
-  async function refreshAllVersions(): Promise<void> {
-    try {
-      await store.profileUpdates.refreshVersions(store, true);
-    } catch (err) {
-      toaster.show(err instanceof Error ? err.message : 'Could not refresh CLI versions');
-    }
   }
 </script>
 
@@ -46,19 +31,7 @@
         ~/.pi).
       </p>
     </div>
-    <div class="eliv-set-inline">
-      {#if hasUpdatableProfiles}
-        <Button
-          variant="ghost"
-          size="sm"
-          icon="refresh"
-          label="Refresh installed CLI versions"
-          busy={refreshingVersions}
-          onclick={() => void refreshAllVersions()}
-        />
-      {/if}
-      <Button variant="primary" size="sm" icon="plus" onclick={() => ctrl.startCreate(store)}>Add profile</Button>
-    </div>
+    <Button variant="primary" size="sm" icon="plus" onclick={() => ctrl.startCreate(store)}>Add profile</Button>
   </header>
 
   {#if store.profiles.length === 0}
@@ -71,13 +44,10 @@
   {:else}
     <ul class="eliv-proj-list">
       {#each store.profiles as profile (profile.name)}
-        {@const updatable = canUpdate(profile)}
-        {@const activeRun = store.profileUpdates.runningForProfile(profile)}
-        {@const busyUpdate = activeRun !== undefined || store.profileUpdates.startingProfile === profile.name}
         {@const probing = store.profileUpdates.isProbing(profile.name) && profile.version === undefined}
-        <li class="eliv-proj-list-row eliv-prof-row">
+        <li class="eliv-proj-list-row">
           <button
-            class="eliv-prof-row-main"
+            class="eliv-proj-item"
             type="button"
             aria-label={`${profile.label} profile settings`}
             onclick={() => void ctrl.openEdit(store, profile.name)}
@@ -98,7 +68,7 @@
               <span class="eliv-prof-row-sub">{profileSubtitle(profile)}</span>
             </span>
             <span class="eliv-proj-item-end">
-              {#if hasUpdatableProfiles}
+              {#if hasAgentProfiles}
                 <span class="eliv-prof-ver">
                   {#if probing}
                     <span class="eliv-prof-ver-skel" aria-label="Checking version"></span>
@@ -107,44 +77,25 @@
                   {/if}
                 </span>
               {/if}
-              {#if !profile.available}
-                <Status tone="neutral">Missing</Status>
-              {:else if profile.hook_mode === 'project_local'}
-                <Status tone="info">Per-project</Status>
-              {:else}
-                <Status tone="ok">Ready</Status>
-              {/if}
-            </span>
-          </button>
-          <span class="eliv-prof-row-trail">
-            {#if hasUpdatableProfiles}
-              <span class="eliv-prof-row-act">
-                {#if updatable}
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    busy={busyUpdate}
-                    onclick={() => void ctrl.runProfileUpdate(store, profile.name, toaster)}
-                  >
-                    {busyUpdate ? 'Updating' : 'Update'}
-                  </Button>
+              <span class="eliv-prof-row-status">
+                {#if !profile.available}
+                  <Status tone="neutral">Missing</Status>
+                {:else if profile.hook_mode === 'project_local'}
+                  <Status tone="info">Per-project</Status>
+                {:else}
+                  <Status tone="ok">Ready</Status>
                 {/if}
               </span>
-            {/if}
-            <button
-              type="button"
-              class="eliv-prof-row-chev"
-              aria-label={`Open ${profile.label} settings`}
-              onclick={() => void ctrl.openEdit(store, profile.name)}
-            >
-              <Icon name="chevron-right" />
-            </button>
-          </span>
+              <span class="eliv-proj-item-chev" aria-hidden="true"><Icon name="chevron-right" /></span>
+            </span>
+          </button>
         </li>
       {/each}
     </ul>
   {/if}
 </section>
+
+<InstalledClisCard {ctrl} />
 
 {#if unconfiguredPresets.length > 0 || (store.profiles.length === 0 && ctrl.presetsLoading)}
   <section class="eliv-set-card">

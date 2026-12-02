@@ -24,7 +24,7 @@ export function profileUpdateCommands(store: WorkbenchStore, toaster: Toaster): 
     ];
     return {
       id: `profile:update:${group.key}`,
-      label: active === undefined ? `Update ${title}${verSuffix}…` : `View ${title} update…`,
+      label: active === undefined ? `Check for ${title} updates${verSuffix}…` : `View ${title} update…`,
       group: 'Profiles',
       icon: 'arrow-up',
       words,

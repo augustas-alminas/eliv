@@ -196,7 +196,7 @@
                   busy={updatingBinary}
                   onclick={() => void ctrl.runProfileUpdate(store, targetName, toaster)}
                 >
-                  {updatingBinary ? 'Updating…' : 'Update'}
+                  {updatingBinary ? 'Updating…' : 'Check for updates'}
                 </Button>
               {/if}
             </div>

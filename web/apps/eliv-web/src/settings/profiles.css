@@ -1,29 +1,5 @@
 /* Profiles settings list and editor. */
 
-.eliv-prof-row {
-  display: flex;
-  align-items: center;
-}
-
-.eliv-prof-row:hover {
-  background: var(--vl-hover);
-}
-
-.eliv-prof-row-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--vl-space-4);
-  padding: var(--vl-space-3) var(--vl-space-3) var(--vl-space-3) var(--vl-space-5);
-  border: 0;
-  background: transparent;
-  color: var(--vl-ink);
-  text-align: left;
-  cursor: pointer;
-}
-
 .eliv-prof-row-mark {
   display: inline-flex;
   align-items: center;
@@ -50,36 +26,10 @@
   background: var(--vl-line);
 }
 
-.eliv-prof-row-trail {
+.eliv-prof-row-status {
   display: inline-flex;
   align-items: center;
-  gap: var(--vl-space-1);
-  padding-right: var(--vl-space-4);
-  flex-shrink: 0;
-}
-
-.eliv-prof-row-act {
-  display: inline-flex;
-  justify-content: flex-end;
-  min-width: 64px;
-}
-
-.eliv-prof-row-chev {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--vl-control-h-sm);
-  height: var(--vl-control-h-sm);
-  padding: 0;
-  border: 0;
-  border-radius: var(--vl-radius-sm);
-  background: transparent;
-  color: var(--vl-ink-3);
-  cursor: pointer;
-}
-
-.eliv-prof-row:hover .eliv-prof-row-chev {
-  color: var(--vl-ink);
+  min-width: 88px;
 }
 
 .eliv-prof-row-sub {
@@ -195,13 +145,8 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .eliv-prof-adv-toggle,
-  .eliv-prof-row-chev {
+  .eliv-prof-adv-toggle {
     transition: color var(--vl-duration-1) var(--vl-ease);
-  }
-
-  .eliv-prof-row {
-    transition: background-color var(--vl-duration-1) var(--vl-ease);
   }
 
   .eliv-prof-ver-skel {
