@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Row, Rows, useToaster } from 'veil-ui';
+  import { Button, Tag, useToaster } from 'veil-ui';
   import {
     deduplicatedUpdatableBinaries,
     harnessDisplayName,
@@ -16,13 +16,6 @@
 
   const binaries = $derived(deduplicatedUpdatableBinaries(store.profiles));
   const refreshing = $derived(store.profileUpdates.probingNames.size > 0);
-
-  function binaryDesc(group: UpdatableBinaryGroup): string {
-    if (group.profiles.length > 1) {
-      return `Used by ${group.profiles.map((p) => p.name).join(', ')} · ${group.binaryPath}`;
-    }
-    return group.binaryPath;
-  }
 
   function isGroupProbing(group: UpdatableBinaryGroup): boolean {
     return group.version === undefined && group.profiles.some((p) => store.profileUpdates.isProbing(p.name));
@@ -60,37 +53,44 @@
         onclick={() => void refreshAllVersions()}
       />
     </header>
-    <div class="eliv-set-card-body">
-      <Rows>
-        {#each binaries as group (group.key)}
-          {@const busy = isGroupBusy(group)}
-          {@const probing = isGroupProbing(group)}
-          <Row title={harnessDisplayName(group.harness, group.primaryProfile.label)} desc={binaryDesc(group)}>
-            {#snippet lead()}
-              <HarnessMark harness={group.harness} size="md" />
-            {/snippet}
-            {#snippet control()}
-              <div class="eliv-set-inline">
-                <span class="eliv-prof-ver">
-                  {#if probing}
-                    <span class="eliv-prof-ver-skel" aria-label="Checking version"></span>
-                  {:else if group.version !== undefined}
-                    v{group.version}
-                  {/if}
-                </span>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  {busy}
-                  onclick={() => void ctrl.runProfileUpdate(store, group.primaryProfile.name, toaster)}
-                >
-                  {busy ? 'Updating…' : 'Check for updates'}
-                </Button>
-              </div>
-            {/snippet}
-          </Row>
-        {/each}
-      </Rows>
-    </div>
+    <ul class="eliv-proj-list">
+      {#each binaries as group (group.key)}
+        {@const busy = isGroupBusy(group)}
+        {@const probing = isGroupProbing(group)}
+        <li class="eliv-proj-list-row eliv-cli-row">
+          <span class="eliv-prof-row-mark" aria-hidden="true">
+            <HarnessMark harness={group.harness} size="md" />
+          </span>
+          <div class="eliv-proj-item-main">
+            <div class="eliv-proj-item-top">
+              <span class="eliv-proj-item-name">
+                {harnessDisplayName(group.harness, group.primaryProfile.label)}
+              </span>
+              {#each group.profiles as profile (profile.name)}
+                <Tag face="mono">{profile.name}</Tag>
+              {/each}
+            </div>
+            <span class="eliv-prof-row-sub" title={group.binaryPath}>{group.binaryPath}</span>
+          </div>
+          <div class="eliv-proj-item-end">
+            <span class="eliv-prof-ver">
+              {#if probing}
+                <span class="eliv-prof-ver-skel" aria-label="Checking version"></span>
+              {:else if group.version !== undefined}
+                v{group.version}
+              {/if}
+            </span>
+            <Button
+              variant="secondary"
+              size="sm"
+              {busy}
+              onclick={() => void ctrl.runProfileUpdate(store, group.primaryProfile.name, toaster)}
+            >
+              {busy ? 'Updating…' : 'Check for updates'}
+            </Button>
+          </div>
+        </li>
+      {/each}
+    </ul>
   </section>
 {/if}
