@@ -60,7 +60,7 @@
 
 @container (max-width: 560px) {
   .eliv-term-crumb,
-  .eliv-term-sep {
+  .eliv-term-crumb-sep {
     display: none;
   }
 }
@@ -69,16 +69,19 @@
   .eliv-term-head {
     padding: 0 var(--vl-space-2);
   }
-
-  .eliv-term-meta .vl-tag {
-    display: none;
-  }
 }
 
 @container (max-width: 400px) {
   .eliv-term-acts .vl-seg-btn {
     padding-inline: var(--vl-space-2);
   }
+}
+
+.eliv-term-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .eliv-term-title {

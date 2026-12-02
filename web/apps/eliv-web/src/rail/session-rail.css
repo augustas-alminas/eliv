@@ -364,10 +364,6 @@
   background: var(--vl-fail-dot);
 }
 
-.eliv-rail-split-dot[data-tone='info'] {
-  background: var(--vl-info-dot);
-}
-
 .eliv-rail-split-list {
   display: grid;
   gap: var(--vl-space-half);
