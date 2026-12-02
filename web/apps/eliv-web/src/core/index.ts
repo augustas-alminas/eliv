@@ -272,6 +272,7 @@ export {
   type WorkStep,
 } from './transcript-groups';
 export { SyncOutputBuffer } from './sync-output';
+export { SLOT_LINGER_MS, SLOT_REVEAL_TIMEOUT_MS, SlotPresence } from './slot-presence.svelte';
 export {
   delegationStatePresentation,
   isDefaultReadySession,

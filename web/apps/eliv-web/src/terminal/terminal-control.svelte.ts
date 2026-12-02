@@ -17,6 +17,8 @@ import { createTerminalLinkProvider, shouldActivateTerminalLink } from './link-p
 import {
   attachAltWheelBridge,
   attachResizeScrollPin,
+  isAtBottom,
+  loadTerminalFonts,
   observeTerminalTheme,
   parsePtyControl,
   prefsKey,
@@ -143,10 +145,21 @@ export class TerminalControl {
     const terminal = this.#terminal;
     if (terminal === null) return;
     if (!active) {
-      if (wasActive) this.#pinnedToBottom = this.#isAtBottom(terminal);
+      if (wasActive) this.#pinnedToBottom = isAtBottom(terminal);
       return;
     }
     this.#repaintAndFocus(terminal, true);
+  }
+
+  /** xterm.js cannot take focus while its slot is unpainted, so the slot focuses it again once it is shown. */
+  focus(): void {
+    this.#terminal?.focus();
+  }
+
+  /** Runs `listener` after each frame xterm.js draws, until the returned function is called. */
+  onRender(listener: () => void): () => void {
+    const sub = this.#terminal?.onRender(listener);
+    return () => sub?.dispose();
   }
 
   setResizing(resizing: boolean): void {
@@ -265,7 +278,7 @@ export class TerminalControl {
     if (container.clientWidth < 40 || container.clientHeight < 40) return;
     const follow =
       terminal.buffer.active.type === 'normal' &&
-      ((this.#followedBottom ?? this.#isAtBottom(terminal)) || Date.now() < this.#pinThroughResizeUntil);
+      ((this.#followedBottom ?? isAtBottom(terminal)) || Date.now() < this.#pinThroughResizeUntil);
     fit.fit();
     if (follow) terminal.scrollToBottom();
     if (this.#ws?.readyState !== WebSocket.OPEN) return;
@@ -279,23 +292,11 @@ export class TerminalControl {
   }
 
   #syncFonts(terminal: Terminal, prefs: TerminalPrefs): void {
-    const family = prefs.fontFamily;
-    const size = String(prefs.fontSize);
-    const load = Promise.allSettled([
-      document.fonts.load(`400 ${size}px "${family}"`),
-      document.fonts.load(`600 ${size}px "${family}"`),
-      document.fonts.ready,
-    ]);
-    void load.then(() => {
+    void loadTerminalFonts(prefs).then(() => {
       if (this.#disposed || this.#terminal !== terminal) return;
       terminal.clearTextureAtlas();
       if (this.#active) this.#fitAndSend();
     });
-  }
-
-  #isAtBottom(terminal: Terminal): boolean {
-    const buf = terminal.buffer.active;
-    return buf.viewportY >= buf.baseY;
   }
 
   #repaintAndFocus(terminal: Terminal, focus: boolean): void {
@@ -364,7 +365,7 @@ export class TerminalControl {
     const observer = new ResizeObserver(() => {
       const terminal = this.#terminal;
       if (!this.#active || terminal === null) return;
-      this.#followedBottom ??= this.#isAtBottom(terminal);
+      this.#followedBottom ??= isAtBottom(terminal);
       if (this.#resizing) {
         this.#pendingResize = true;
         return;
@@ -386,7 +387,7 @@ export class TerminalControl {
     const onChange = (): void => {
       if (this.#disposed || this.#terminal !== terminal) return;
       if (document.hidden) {
-        if (this.#active) this.#pinnedToBottom = this.#isAtBottom(terminal);
+        if (this.#active) this.#pinnedToBottom = isAtBottom(terminal);
       } else if (this.#active) {
         this.#repaintAndFocus(terminal, false);
       }

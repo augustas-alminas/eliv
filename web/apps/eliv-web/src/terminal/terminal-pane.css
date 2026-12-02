@@ -165,6 +165,9 @@
   overflow: hidden;
 }
 
+/* A slot off the stage sits left of its clip at its own size: xterm.js pauses the renderer of a terminal its
+ * IntersectionObserver sees off-screen (visibility alone does not count) and keeps parsing its output, and
+ * nothing scrolls content left of the clip into view. Placed and shown are driven by SlotPresence. */
 .eliv-term-slot {
   position: absolute;
   inset: 0;
@@ -172,11 +175,20 @@
   visibility: hidden;
   pointer-events: none;
   padding: var(--vl-space-3) var(--vl-space-4);
+  transform: translateX(calc(-100vw - 100%));
+}
+
+.eliv-term-slot[data-placed] {
+  transform: none;
+}
+
+/* inherit, not visible: a slot lingering while its whole pane hides must not show through. */
+.eliv-term-slot[data-shown] {
+  visibility: inherit;
 }
 
 .eliv-term-slot[data-active] {
   z-index: 1;
-  visibility: visible;
   pointer-events: auto;
 }
 
