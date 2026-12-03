@@ -5,7 +5,7 @@ import type { Align, Side } from '../../core/anchor/place';
 
 const CONTEXT_KEY = Symbol('vl-hover-card-context');
 const DEFAULT_OPEN_DELAY_MS = 240;
-const DEFAULT_CLOSE_DELAY_MS = 160;
+const DEFAULT_CLOSE_DELAY_MS = 120;
 const CHAIN_WINDOW_MS = 320;
 
 export interface HoverCardOptions {
@@ -15,7 +15,7 @@ export interface HoverCardOptions {
   readonly align?: Align;
   /** Delay before opening from cold rest. Defaults to 240ms (0ms when chaining). */
   readonly openDelay?: number;
-  /** Grace period allowing the pointer to bridge from trigger onto the card. Defaults to 160ms. */
+  /** Grace period before closing after leaving a trigger, so crossing gaps between list rows does not flicker. Defaults to 120ms. */
   readonly closeDelay?: number;
 }
 
@@ -60,12 +60,7 @@ export class HoverCardCoordinator {
     }, delay);
   }
 
-  /** Cancel a pending close while the pointer rests on the floating card itself. */
-  hold(): void {
-    this.#clearClose();
-  }
-
-  /** Schedule a short grace-period close when leaving a trigger or the card. */
+  /** Schedule a short grace-period close when leaving a trigger. */
   leave(closeDelay = DEFAULT_CLOSE_DELAY_MS): void {
     this.#clearOpen();
     if (this.active === null) return;

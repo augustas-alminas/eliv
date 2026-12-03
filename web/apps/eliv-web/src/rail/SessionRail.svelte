@@ -6,6 +6,7 @@
   import DraftsSection from './DraftsSection.svelte';
   import { railCardKeys } from './rail-keys';
   import { profileMenuEntries, projectMenuEntries } from './rail-menu';
+  import RailContextMenu from './RailContextMenu.svelte';
   import RailToolbar from './RailToolbar.svelte';
   import SessionCard from './SessionCard.svelte';
   import './session-rail.css';
@@ -102,16 +103,16 @@
   const showWorkingDrawer = $derived(store.workingSessions.length > 0);
   const hasDock = $derived(showWorkingDrawer || settledSessions.length > 0);
 
+  const activeMenuSessionId = $derived(ctx.active?.sessionId ?? null);
+
   function openContext(event: MouseEvent, session: SessionView, beginRename: () => void): void {
     ctx.open(event, store, session, toaster, beginRename);
   }
-</script>
 
-<svelte:window
-  onkeydown={(event) => {
-    if (ctx.active !== null && event.key === 'Escape') ctx.close();
-  }}
-/>
+  function openMenu(anchor: HTMLElement, session: SessionView, beginRename: () => void): void {
+    ctx.openAt(anchor, store, session, toaster, beginRename);
+  }
+</script>
 
 <aside class="eliv-rail" aria-label="Sessions" {@attach railCardKeys}>
   <RailToolbar bind:search={railSearch} onFilterChange={() => (flatLimit = 30)} />
@@ -140,9 +141,11 @@
                   {nowMs}
                   flat={isFlat}
                   selected={store.view === 'terminal' && store.selectedSessionId === session.id}
+                  menuOpen={activeMenuSessionId === session.id}
                   projectName={store.projectById.get(session.project_id)?.name}
                   childrenRuns={store.childrenByParent.get(session.id) ?? []}
                   oncontext={openContext}
+                  onopenmenu={openMenu}
                 />
               {/each}
             </div>
@@ -151,7 +154,7 @@
       </section>
     {/if}
 
-    <CacheExpiringSection items={expiringSessions} flat={isFlat} {nowMs} oncontext={openContext} />
+    <CacheExpiringSection items={expiringSessions} flat={isFlat} {nowMs} {activeMenuSessionId} oncontext={openContext} onopenmenu={openMenu} />
     <DraftsSection search={railSearch} {nowMs} />
 
     <section class="eliv-rail-projects" aria-label={isFlat ? 'Sessions list' : 'Projects'}>
@@ -168,9 +171,11 @@
                 {nowMs}
                 flat
                 selected={store.view === 'terminal' && store.selectedSessionId === session.id}
+                menuOpen={activeMenuSessionId === session.id}
                 projectName={store.projectById.get(session.project_id)?.name}
                 childrenRuns={store.childrenByParent.get(session.id) ?? []}
                 oncontext={openContext}
+                onopenmenu={openMenu}
               />
             {/each}
             {#if hiddenFlatCount > 0}
@@ -229,8 +234,10 @@
                         {session}
                         {nowMs}
                         selected={store.view === 'terminal' && store.selectedSessionId === session.id}
+                        menuOpen={activeMenuSessionId === session.id}
                         childrenRuns={store.childrenByParent.get(session.id) ?? []}
                         oncontext={openContext}
+                        onopenmenu={openMenu}
                       />
                     {/each}
                     {#if hiddenGroup > 0}
@@ -291,9 +298,11 @@
                     {nowMs}
                     flat={isFlat}
                     selected={store.view === 'terminal' && store.selectedSessionId === session.id}
+                    menuOpen={activeMenuSessionId === session.id}
                     projectName={store.projectById.get(session.project_id)?.name}
                     childrenRuns={store.childrenByParent.get(session.id) ?? []}
                     oncontext={openContext}
+                    onopenmenu={openMenu}
                   />
                 {/each}
               </div>
@@ -327,9 +336,11 @@
                     {nowMs}
                     compact
                     selected={store.view === 'terminal' && store.selectedSessionId === session.id}
+                    menuOpen={activeMenuSessionId === session.id}
                     projectName={store.projectById.get(session.project_id)?.name}
                     childrenRuns={store.childrenByParent.get(session.id) ?? []}
                     oncontext={openContext}
+                    onopenmenu={openMenu}
                   />
                 {/each}
                 {#if hiddenSettledCount > 0}
@@ -363,36 +374,4 @@
   </footer>
 </aside>
 
-{#if ctx.active !== null}
-  <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-  <div
-    class="eliv-rail-ctx-backdrop"
-    onclick={() => ctx.close()}
-    oncontextmenu={(event) => {
-      event.preventDefault();
-      ctx.close();
-    }}
-  ></div>
-  <div class="eliv-rail-ctx" role="menu" style:left={`${String(ctx.active.x)}px`} style:top={`${String(ctx.active.y)}px`}>
-    {#each ctx.active.entries as entry, idx (idx)}
-      {#if entry === 'separator'}
-        <div class="eliv-rail-ctx-sep" role="separator"></div>
-      {:else}
-        <button
-          class="eliv-rail-ctx-item"
-          type="button"
-          role="menuitem"
-          data-danger={entry.danger === true ? '' : undefined}
-          disabled={entry.disabled === true}
-          onclick={() => {
-            ctx.close();
-            entry.act();
-          }}
-        >
-          {#if entry.icon !== undefined}<Icon name={entry.icon} />{/if}
-          <span>{entry.label}</span>
-        </button>
-      {/if}
-    {/each}
-  </div>
-{/if}
+<RailContextMenu {ctx} />

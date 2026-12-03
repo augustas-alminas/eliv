@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Icon, useHoverCard, useToaster } from 'veil-ui';
+  import { Icon } from 'veil-ui';
   import {
     CompactedMark,
     delegationStatePresentation,
@@ -8,17 +8,9 @@
     projectRelativePath,
     SessionStatusBadge,
     sessionWorkLine,
-    settleActionFor,
     useWorkbench,
     type SessionView,
   } from '$core';
-  import {
-    runSessionCancel,
-    runSessionReopen,
-    runSessionResume,
-    runSessionSettle,
-    runSessionStop,
-  } from './rail-menu';
   import { compactAge, formatTimestamp } from './rail-time';
   import './session-hover.css';
 
@@ -28,25 +20,16 @@
     projectRoot = null,
     childrenRuns = [],
     nowMs = Date.now(),
-    onRename,
   }: {
     session: SessionView;
     projectName: string;
     projectRoot?: string | null;
     childrenRuns?: readonly SessionView[];
     nowMs?: number;
-    onRename?: (() => void) | undefined;
   } = $props();
 
   const store = useWorkbench();
-  const hover = useHoverCard();
-  const toaster = useToaster();
 
-  const parent = $derived(session.parent_session_id === null ? undefined : store.sessionById.get(session.parent_session_id));
-  const settleAction = $derived(settleActionFor(session, parent));
-  const isActiveDelegation = $derived(
-    session.kind === 'delegated' && (session.delegation?.state === 'running' || session.delegation?.state === 'queued'),
-  );
   const work = $derived(sessionWorkLine(session));
   const pr = $derived(primaryPullRequest(session));
   const hasDiff = $derived(work !== null && (work.insertions > 0 || work.deletions > 0));
@@ -59,11 +42,6 @@
   const activeSubagents = $derived(session.active_subagents ?? 0);
   const previewChildren = $derived(childrenRuns.slice(0, 5));
   const extraChildren = $derived(Math.max(0, childrenRuns.length - previewChildren.length));
-
-  function act(fn: () => void): void {
-    hover.close();
-    fn();
-  }
 </script>
 
 <div class="eliv-shov">
@@ -181,84 +159,4 @@
   {#if session.error_message !== null && session.error_message !== ''}
     <div class="eliv-shov-error">{session.error_message}</div>
   {/if}
-
-  <div class="eliv-shov-foot" role="toolbar" aria-label="Session actions">
-    {#if isActiveDelegation}
-      <button
-        type="button"
-        class="eliv-shov-act"
-        data-tone="danger"
-        title="Cancel delegation"
-        onclick={() => act(() => runSessionCancel(store, session.id, toaster))}
-      >
-        <Icon name="stop" />
-        <span>Cancel</span>
-      </button>
-    {:else if session.pty_alive}
-      <button
-        type="button"
-        class="eliv-shov-act"
-        title="Stop terminal"
-        onclick={() => act(() => runSessionStop(store, session.id, toaster))}
-      >
-        <Icon name="stop" />
-        <span>Stop</span>
-      </button>
-    {:else}
-      <button
-        type="button"
-        class="eliv-shov-act"
-        title="Resume in terminal"
-        onclick={() => act(() => runSessionResume(store, session.id, toaster))}
-      >
-        <Icon name="play" />
-        <span>Resume</span>
-      </button>
-    {/if}
-
-    {#if settleAction === 'settle'}
-      <button
-        type="button"
-        class="eliv-shov-act"
-        title="Settle session"
-        onclick={() => act(() => runSessionSettle(store, session.id, toaster))}
-      >
-        <Icon name="check" />
-        <span>Settle</span>
-      </button>
-    {:else if settleAction === 'reopen'}
-      <button
-        type="button"
-        class="eliv-shov-act"
-        title="Reopen session"
-        onclick={() => act(() => runSessionReopen(store, session.id, toaster))}
-      >
-        <Icon name="refresh" />
-        <span>Reopen</span>
-      </button>
-    {/if}
-
-    {#if onRename !== undefined}
-      <button
-        type="button"
-        class="eliv-shov-act"
-        title="Rename session"
-        onclick={() => act(() => onRename())}
-      >
-        <Icon name="tag" />
-        <span>Rename</span>
-      </button>
-    {/if}
-
-    <button
-      type="button"
-      class="eliv-shov-act eliv-shov-act-del"
-      data-tone="danger"
-      aria-label="Delete session"
-      title="Delete session…"
-      onclick={() => act(() => store.requestDeleteSession(session.id))}
-    >
-      <Icon name="trash" />
-    </button>
-  </div>
 </div>
