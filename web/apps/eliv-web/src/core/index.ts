@@ -188,7 +188,7 @@ export {
   type TerminalKeyEventLike,
   type TerminalKeyOverride,
 } from './shortcuts';
-export { SessionActivityStore } from './session-activity.svelte';
+export { SessionActivityStore, type SessionActivityApi } from './session-activity.svelte';
 export { nextUnreadOnUpsert, reconcileUnreadIds, UnreadDoneStore } from './unread-done.svelte';
 export {
   classifyFileBadge,
@@ -221,14 +221,18 @@ export {
   openDiffTabPatch,
   openFileTabPatch,
   openTerminalTabPatch,
+  patchSessionUi,
   pinPreviewTabPatch,
   pruneDeadTerminalTabsPatch,
   resolveActiveTab,
   resolveOpenFiles,
   resolveOpenTabs,
+  sessionUiFromServer,
+  sessionUiPatchToServer,
   terminalTabId,
   type OpenDiffTabInput,
   type OpenTerminalTabInput,
+  type SessionUiMap,
   type SessionUiPatch,
   type SessionUiState,
 } from './session-state';

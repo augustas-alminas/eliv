@@ -147,17 +147,43 @@ pub fn pr_base_for_repo(state: &AppState, repo: &str) -> Option<String> {
     state.prs.open_pr_base(&slug?, &branch?)
 }
 
-/// A session's changes: the reports (uncapped, so callers can total them before `git::cap_files`), the layout, and the
-/// pull-request base each probed repo was compared against.
+/// A session's changes: the reports (uncapped, so callers can total them before `git::cap_files`), the layout, the
+/// pull-request base each probed repo was compared against, and (for single-repo workspaces) the branch of `session.cwd`.
 pub struct SessionChanges {
     pub layout: WorkspaceLayout,
     pub repos: Vec<GitChangesReport>,
     pub pr_bases: Vec<Option<String>>,
+    pub cwd_branch: Option<String>,
+}
+
+/// The repos a session's Changes and rail-card probes inspect, paired with how many came from `session_repos` and the
+/// index of the starting folder's repo (single-repo layout only).
+pub fn session_probe_roots(
+    state: &AppState,
+    session: &SessionRecord,
+    layout: WorkspaceLayout,
+) -> (Vec<String>, usize, Option<usize>) {
+    let recorded = state.db.list_session_repos(&session.id).unwrap_or_default();
+    let mut roots = workspace::session_repo_roots(&recorded);
+    let recorded_count = roots.len();
+    let mut cwd_index = None;
+    if layout == WorkspaceLayout::Single
+        && let Some(cwd_repo) = git::find_git_root_fast(Path::new(&session.cwd))
+    {
+        let cwd_key = path_norm_key(&cwd_repo);
+        if let Some(pos) = roots.iter().position(|r| path_norm_key(r) == cwd_key) {
+            cwd_index = Some(pos);
+        } else {
+            cwd_index = Some(roots.len());
+            roots.push(cwd_repo);
+        }
+    }
+    (roots, recorded_count, cwd_index)
 }
 
 /// What a session's Changes show, as of probes started at or after `since`. In a wrapper: each repo it wrote in, own
-/// repos in `mode`, shared checkouts narrowed to its files, empty ones dropped. In a single repo: its repos plus the
-/// starting folder's (left out when clean beside others).
+/// repos in `mode` (clean own repos kept in `Working` mode), shared checkouts narrowed to its files, empty ones
+/// dropped. In a single repo: its repos plus the starting folder's (left out when clean beside others).
 pub async fn session_changes(
     state: &AppState,
     session: &SessionRecord,
@@ -178,17 +204,7 @@ pub async fn session_changes(
         ),
         WorkspaceLayout::Single => project.map(|p| p.root_path),
     };
-    let recorded = state.db.list_session_repos(&session.id).unwrap_or_default();
-    let mut roots = workspace::session_repo_roots(&recorded);
-    let recorded_count = roots.len();
-    if layout == WorkspaceLayout::Single
-        && let Some(cwd_repo) = git::find_git_root_fast(Path::new(&session.cwd))
-        && !roots
-            .iter()
-            .any(|r| path_norm_key(r) == path_norm_key(&cwd_repo))
-    {
-        roots.push(cwd_repo);
-    }
+    let (roots, recorded_count, cwd_index) = session_probe_roots(state, session, layout);
     let pr_bases: Vec<Option<String>> = roots.iter().map(|r| pr_base_for_repo(state, r)).collect();
     let specs = roots
         .iter()
@@ -211,10 +227,14 @@ pub async fn session_changes(
         .map(|p| path_norm_key(&p))
         .collect();
     let mut repos = Vec::new();
+    let mut cwd_branch = None;
     for (index, report) in probed.into_iter().enumerate() {
         let Some(report) = report else { continue };
+        if cwd_index == Some(index) {
+            cwd_branch = report.branch.clone();
+        }
         match layout {
-            WorkspaceLayout::Wrapper => repos.extend(workspace::session_view(&report, &touched)),
+            WorkspaceLayout::Wrapper => repos.extend(workspace::session_view(&report, &touched, mode)),
             WorkspaceLayout::Single => {
                 let starting_folder_only = index >= recorded_count;
                 if starting_folder_only && recorded_count > 0 && report.files.is_empty() {
@@ -230,6 +250,7 @@ pub async fn session_changes(
         layout,
         repos,
         pr_bases,
+        cwd_branch,
     }
 }
 

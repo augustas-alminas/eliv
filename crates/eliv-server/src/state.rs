@@ -14,7 +14,7 @@ use eliv_pty::PtyManager;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tokio::sync::{Notify, broadcast};
 
 const TRANSCRIPT_CACHE_CAPACITY: usize = 24;
@@ -363,7 +363,10 @@ pub struct AppState {
     pub git_refresh_queue: Mutex<HashMap<String, Option<Instant>>>,
     /// Per-repo git probes shared by sessions, the rail card and the Session sidebar (`git_probes.rs`).
     pub git_probes: crate::git_probes::RepoProbes,
-    /// The pull-request base each wrapper session's repos were compared against at its last work refresh.
+    /// One-shot handoff from a `changes_mode` UI patch to the immediately following `GET /changes` so mode switches
+    /// reuse a single probe instead of probing twice.
+    pub changes_mode_refreshes: Mutex<HashMap<String, (eliv_core::git::DiffMode, Instant)>>,
+    /// The pull-request base each Branch-mode session's repos were compared against at its last refresh.
     pub work_pr_bases: Mutex<HashMap<String, Vec<Option<String>>>>,
     pub transcript_activity_scanned: Mutex<HashSet<String>>,
     /// Active harness-managed subagents per live session (`SubagentStart` / `SubagentStop`).
@@ -433,6 +436,7 @@ impl AppState {
             approved_preview_paths: Mutex::new(HashSet::new()),
             git_refresh_queue: Mutex::new(HashMap::new()),
             git_probes: crate::git_probes::RepoProbes::default(),
+            changes_mode_refreshes: Mutex::new(HashMap::new()),
             work_pr_bases: Mutex::new(HashMap::new()),
             transcript_activity_scanned: Mutex::new(HashSet::new()),
             session_subagents: Mutex::new(HashMap::new()),
@@ -615,25 +619,99 @@ impl AppState {
         });
     }
 
-    async fn refresh_git_once(self: &Arc<Self>, session_id: &str, cwd: &str, since: Instant) {
-        let project_id = self.db.get_session(session_id).ok().flatten().map(|s| s.project_id);
-        if project_id.is_some_and(|id| self.layout_of(&id) == WorkspaceLayout::Wrapper) {
-            self.refresh_session_work(session_id, since).await;
-            return;
-        }
-        let git_cwd = PathBuf::from(cwd);
-        let git = tokio::task::spawn_blocking(move || eliv_core::git::probe_git(&git_cwd))
-            .await
-            .unwrap_or_default();
-        if let Ok(Some(updated)) = self.db.update_session_git(session_id, &git) {
-            let view = self.session_view(updated);
-            self.broadcast(ServerEvent::SessionUpsert { session: view });
+    /// Default Changes comparison mode for a workspace layout (`Branch` in a wrapper, `Working` in a single repo).
+    pub fn default_changes_mode(layout: WorkspaceLayout) -> eliv_core::git::DiffMode {
+        match layout {
+            WorkspaceLayout::Wrapper => eliv_core::git::DiffMode::Branch,
+            WorkspaceLayout::Single => eliv_core::git::DiffMode::Working,
         }
     }
 
-    /// Re-probes a wrapper session's work line when the pull-request bases its repos are compared against changed
-    /// since its last refresh (a pull request was opened or retargeted). A session not refreshed since startup keeps
-    /// waiting for its next refresh.
+    /// The session's persisted Changes mode (`session_ui_state.changes_mode`), falling back to its project's layout
+    /// default when unset.
+    pub fn effective_changes_mode(&self, session_id: &str, project_id: &str) -> eliv_core::git::DiffMode {
+        let stored = self
+            .db
+            .get_session_ui_state(session_id)
+            .ok()
+            .flatten()
+            .and_then(|ui| ui.changes_mode)
+            .and_then(|raw| eliv_core::git::DiffMode::parse_strict(&raw));
+        stored.unwrap_or_else(|| Self::default_changes_mode(self.layout_of(project_id)))
+    }
+
+    /// Records a one-shot probe start time for a `changes_mode` switch so the immediate `GET /changes` shares its probe.
+    pub fn record_changes_mode_refresh(
+        &self,
+        session_id: &str,
+        mode: eliv_core::git::DiffMode,
+        since: Instant,
+    ) {
+        self.changes_mode_refreshes
+            .lock()
+            .expect("changes mode refreshes mutex poisoned")
+            .insert(session_id.to_string(), (mode, since));
+    }
+
+    /// Consumes a fresh (< 2s) mode-switch handoff timestamp matching `mode`, returning `None` otherwise.
+    pub fn take_changes_mode_refresh(
+        &self,
+        session_id: &str,
+        mode: eliv_core::git::DiffMode,
+    ) -> Option<Instant> {
+        const HANDOFF_TTL: Duration = Duration::from_secs(2);
+        let mut map = self
+            .changes_mode_refreshes
+            .lock()
+            .expect("changes mode refreshes mutex poisoned");
+        match map.get(session_id).copied() {
+            Some((recorded_mode, since)) if recorded_mode == mode && since.elapsed() < HANDOFF_TTL => {
+                map.remove(session_id);
+                Some(since)
+            }
+            Some((_, since)) if since.elapsed() >= HANDOFF_TTL => {
+                map.remove(session_id);
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// Drops in-memory git summary/probe metadata for a deleted session.
+    pub fn clear_session_git_caches(&self, session_id: &str) {
+        self.changes_mode_refreshes
+            .lock()
+            .expect("changes mode refreshes mutex poisoned")
+            .remove(session_id);
+        self.work_pr_bases
+            .lock()
+            .expect("work pr bases mutex poisoned")
+            .remove(session_id);
+        self.session_work
+            .lock()
+            .expect("session work mutex poisoned")
+            .remove(session_id);
+    }
+
+    async fn refresh_git_once(self: &Arc<Self>, session_id: &str, _cwd: &str, since: Instant) {
+        let Ok(Some(session)) = self.db.get_session(session_id) else {
+            return;
+        };
+        let mode = self.effective_changes_mode(&session.id, &session.project_id);
+        let changes = crate::git_probes::session_changes(self, &session, mode, since).await;
+        // Re-check effective mode after the async probe so a superseded mode never overwrites a newer switch.
+        if self.effective_changes_mode(&session.id, &session.project_id) != mode {
+            return;
+        }
+        let Ok(Some(fresh_session)) = self.db.get_session(session_id) else {
+            return;
+        };
+        self.apply_session_changes(fresh_session, mode, changes);
+    }
+
+    /// Re-probes a Branch-mode session's git summary when the pull-request bases its repos are compared against
+    /// changed since its last refresh (a pull request was opened or retargeted). Sessions in Working mode or not
+    /// refreshed since startup are skipped.
     pub fn reprobe_if_pr_bases_changed(self: &Arc<Self>, session_id: &str) {
         let Some(used) = self
             .work_pr_bases
@@ -647,8 +725,14 @@ impl AppState {
         let Ok(Some(session)) = self.db.get_session(session_id) else {
             return;
         };
-        let repos = self.db.list_session_repos(session_id).unwrap_or_default();
-        let now: Vec<Option<String>> = workspace::session_repo_roots(&repos)
+        if self.effective_changes_mode(&session.id, &session.project_id)
+            != eliv_core::git::DiffMode::Branch
+        {
+            return;
+        }
+        let layout = self.layout_of(&session.project_id);
+        let (roots, _, _) = crate::git_probes::session_probe_roots(self, &session, layout);
+        let now: Vec<Option<String>> = roots
             .iter()
             .map(|repo| crate::git_probes::pr_base_for_repo(self, repo))
             .collect();
@@ -679,39 +763,82 @@ impl AppState {
             .insert(session_id.to_string())
     }
 
-    /// Recomputes a wrapper-workspace session's own work summary (Branch mode, from probes started at or after
-    /// `since`) and broadcasts the session when it changed.
-    async fn refresh_session_work(self: &Arc<Self>, session_id: &str, since: Instant) {
-        let Ok(Some(session)) = self.db.get_session(session_id) else {
-            return;
-        };
-        let changes =
-            crate::git_probes::session_changes(self, &session, eliv_core::git::DiffMode::Branch, since).await;
-        self.work_pr_bases
-            .lock()
-            .expect("work pr bases mutex poisoned")
-            .insert(session_id.to_string(), changes.pr_bases);
-        let work = workspace::summarize_work(&changes.repos, now_ms());
-        let changed = {
-            let mut cache = self.session_work.lock().expect("session work mutex poisoned");
-            let key = |w: &SessionWork| (w.label.clone(), w.extra, w.files, w.insertions, w.deletions);
-            let before = cache.get(session_id).map(key);
-            let after = work.as_ref().map(key);
-            match &work {
-                Some(w) => {
-                    cache.insert(session_id.to_string(), w.clone());
-                }
-                None => {
-                    cache.remove(session_id);
+    /// Applies probed `SessionChanges` to the session's rail-card summary (`session_work` in a wrapper, `sessions.git_*`
+    /// in a single repo), updates PR-base tracking, and broadcasts `SessionUpsert` when anything changed.
+    pub fn apply_session_changes(
+        self: &Arc<Self>,
+        session: SessionRecord,
+        mode: eliv_core::git::DiffMode,
+        changes: crate::git_probes::SessionChanges,
+    ) {
+        {
+            let mut bases = self
+                .work_pr_bases
+                .lock()
+                .expect("work pr bases mutex poisoned");
+            if mode == eliv_core::git::DiffMode::Branch {
+                bases.insert(session.id.clone(), changes.pr_bases);
+            } else {
+                bases.remove(&session.id);
+            }
+        }
+        match changes.layout {
+            WorkspaceLayout::Wrapper => {
+                let work = workspace::summarize_work(&changes.repos, now_ms());
+                let changed = {
+                    let mut cache = self.session_work.lock().expect("session work mutex poisoned");
+                    let key = |w: &SessionWork| {
+                        (w.label.clone(), w.extra, w.files, w.insertions, w.deletions)
+                    };
+                    let before = cache.get(&session.id).map(key);
+                    let after = work.as_ref().map(key);
+                    match &work {
+                        Some(w) => {
+                            cache.insert(session.id.clone(), w.clone());
+                        }
+                        None => {
+                            cache.remove(&session.id);
+                        }
+                    }
+                    before != after
+                };
+                let _ = self.db.set_session_work(&session.id, work.as_ref());
+                if changed {
+                    self.broadcast(ServerEvent::SessionUpsert {
+                        session: self.session_view(session),
+                    });
                 }
             }
-            before != after
-        };
-        let _ = self.db.set_session_work(session_id, work.as_ref());
-        if changed {
-            self.broadcast(ServerEvent::SessionUpsert {
-                session: self.session_view(session),
-            });
+            WorkspaceLayout::Single => {
+                let branch = changes
+                    .cwd_branch
+                    .or_else(|| changes.repos.first().and_then(|r| r.branch.clone()));
+                let git = if branch.is_none() && changes.repos.is_empty() {
+                    eliv_core::git::GitSnapshot::default()
+                } else {
+                    let files: i64 = changes
+                        .repos
+                        .iter()
+                        .map(|r| i64::try_from(r.files.len()).unwrap_or(0))
+                        .sum();
+                    let insertions: i64 = changes.repos.iter().map(|r| r.total_insertions).sum();
+                    let deletions: i64 = changes.repos.iter().map(|r| r.total_deletions).sum();
+                    eliv_core::git::GitSnapshot {
+                        branch,
+                        dirty_files: Some(files),
+                        insertions: Some(insertions),
+                        deletions: Some(deletions),
+                    }
+                };
+                let changed = session.git_branch != git.branch
+                    || session.git_dirty_files != git.dirty_files
+                    || session.git_insertions != git.insertions
+                    || session.git_deletions != git.deletions;
+                if changed && let Ok(Some(updated)) = self.db.update_session_git(&session.id, &git) {
+                    let view = self.session_view(updated);
+                    self.broadcast(ServerEvent::SessionUpsert { session: view });
+                }
+            }
         }
     }
 
