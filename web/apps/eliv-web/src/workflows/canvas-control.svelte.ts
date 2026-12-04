@@ -78,6 +78,7 @@ export class CanvasControl {
   readonly history = new GraphHistory(50);
 
   #lastPanScreen: CanvasPoint | null = null;
+  lastPanMovedPx = 0;
   #dragMove: CanvasDragState | null = null;
   #resizeMove: CanvasResizeState | null = null;
   #marqueeStart: CanvasPoint | null = null;
@@ -123,12 +124,7 @@ export class CanvasControl {
     this.selectedEdges = new Set([id]);
   }
 
-  fitToStage(
-    graph: WorkflowGraph,
-    w: number,
-    h: number,
-    sizes: ReadonlyMap<string, MeasuredNodeSize> = new Map(),
-  ): void {
+  fitToStage(graph: Graph, w: number, h: number, sizes: ReadonlyMap<string, MeasuredNodeSize> = new Map()): void {
     if (w >= 40 && h >= 40) this.viewport = fitMeasuredGraphToViewport(graph, sizes, w, h);
   }
 
@@ -168,6 +164,7 @@ export class CanvasControl {
 
   startPan(event: PointerEvent): void {
     this.isPanning = true;
+    this.lastPanMovedPx = 0;
     this.#lastPanScreen = { x: event.clientX, y: event.clientY };
   }
 
@@ -242,6 +239,7 @@ export class CanvasControl {
     if (this.#lastPanScreen !== null) {
       const dx = e.clientX - this.#lastPanScreen.x;
       const dy = e.clientY - this.#lastPanScreen.y;
+      this.lastPanMovedPx += Math.hypot(dx, dy);
       this.#lastPanScreen = { x: e.clientX, y: e.clientY };
       this.viewport = { ...this.viewport, panX: this.viewport.panX + dx, panY: this.viewport.panY + dy };
       return;

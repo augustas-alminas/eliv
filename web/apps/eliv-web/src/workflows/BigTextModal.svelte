@@ -54,6 +54,7 @@
 {#if open}
   <div
     class="eliv-wf-browser-scrim"
+    data-dim=""
     role="presentation"
     onclick={(e) => {
       if (e.target === e.currentTarget) onClose();

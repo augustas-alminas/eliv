@@ -11,6 +11,7 @@
     resolveNodeInputs,
     resolveNodeOutputs,
     screenToWorld,
+    snapPoint,
     socketWorldPosition,
     type CanvasPoint,
     type GraphEdge,
@@ -31,9 +32,11 @@
     catalog,
     ctrl,
     readOnly = false,
+    pendingWire = null,
     stepByNodeId = new Map<string, WorkflowRunStepRecord>(),
     onChange,
     onOpenInfo,
+    onToggleInspector,
     onOpenBigEditor,
     onEnterSubgraph,
     onJumpBreadcrumb,
@@ -46,19 +49,24 @@
     catalog: WorkflowCatalogSnapshot | null;
     ctrl: CanvasControl;
     readOnly?: boolean;
+    pendingWire?: WireDragState | null;
     stepByNodeId?: ReadonlyMap<string, WorkflowRunStepRecord>;
     onChange?: (next: WorkflowGraph) => void;
     onOpenInfo?: () => void;
+    onToggleInspector?: () => void;
     onOpenBigEditor?: (nodeId: string, key: string, label: string, mono: boolean) => void;
     onEnterSubgraph?: (nodeId: string) => void;
     onJumpBreadcrumb?: (depth: number) => void;
-    onRequestAddNode?: (worldPos: CanvasPoint) => void;
+    onRequestAddNode?: (worldPos: CanvasPoint, screenPos: CanvasPoint) => void;
     onDropNodeKind?: (kind: string, worldPos: CanvasPoint) => void;
-    onDropEmptyWire?: (drag: WireDragState) => void;
+    onDropEmptyWire?: (drag: WireDragState, screenPos: CanvasPoint) => void;
   } = $props();
 
   let hostEl = $state<HTMLDivElement | null>(null);
   let dragOverCanvas = $state(false);
+  let dropGhostPos = $state<CanvasPoint | null>(null);
+  let prevStationaryClick: { readonly x: number; readonly y: number; readonly at: number } | null = null;
+  let allowNextDoubleClick = false;
   let socketOffsets = $state.raw<ReadonlyMap<string, CanvasPoint>>(new Map());
   let nodeSizes = $state.raw<ReadonlyMap<string, MeasuredNodeSize>>(new Map());
   let lastAutoFitKey = $state<string>('');
@@ -236,7 +244,8 @@
   const selectedEdgeModel = $derived(renderedEdges.find((e) => e.selected) ?? null);
   const gridMinor = $derived(Math.max(8, 20 * ctrl.viewport.zoom));
   const gridMajor = $derived(gridMinor * 5);
-  const wireEndPoint = $derived(ctrl.wireDrag?.snapTarget?.worldPos ?? ctrl.wireDrag?.cursorWorld ?? null);
+  const activePreviewWire = $derived(ctrl.wireDrag ?? pendingWire);
+  const wireEndPoint = $derived(activePreviewWire?.snapTarget?.worldPos ?? activePreviewWire?.cursorWorld ?? null);
 
   function onStagePointerDown(event: PointerEvent): void {
     if (hostEl === null) return;
@@ -255,37 +264,23 @@
   }
 
   function onStageDoubleClick(event: MouseEvent): void {
-    if (readOnly || hostEl === null) return;
+    if (readOnly || hostEl === null || ctrl.toolMode === 'pan' || ctrl.spacePanHeld) return;
+    if (!allowNextDoubleClick) return;
+    allowNextDoubleClick = false;
     const target = event.target as HTMLElement | null;
     if (target?.closest('.eliv-wf-node, .eliv-wf-group, .eliv-wf-float-bar, .eliv-wf-hud-br, .eliv-wf-crumb') !== null) {
       return;
     }
     const rect = hostEl.getBoundingClientRect();
-    onRequestAddNode?.(screenToWorld({ x: event.clientX - rect.left, y: event.clientY - rect.top }, ctrl.viewport));
+    const world = screenToWorld({ x: event.clientX - rect.left, y: event.clientY - rect.top }, ctrl.viewport);
+    onRequestAddNode?.(world, { x: event.clientX, y: event.clientY });
   }
 
   function isEditableTarget(target: EventTarget | null): boolean {
     return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
   }
 
-  function onStageKeyDown(event: KeyboardEvent): void {
-    if (isEditableTarget(event.target)) return;
-    if (event.code === 'Space' && !event.repeat) {
-      event.preventDefault();
-      ctrl.spacePanHeld = true;
-      return;
-    }
-    const mod = event.ctrlKey || event.metaKey;
-    const k = event.key.toLowerCase();
-    if (k === 'f' && !mod) {
-      ctrl.fitToStage(graph, ctrl.stageWidth, ctrl.stageHeight, nodeSizes);
-      return;
-    }
-    if (k === 'm' && !mod) {
-      ctrl.showMinimap = !ctrl.showMinimap;
-      return;
-    }
-    if (readOnly) return;
+  function handleEditShortcut(event: KeyboardEvent, mod: boolean, k: string): void {
     if (k === 'v' && !mod) ctrl.toolMode = 'select';
     else if (k === 'h' && !mod) ctrl.toolMode = 'pan';
     else if (event.key === 'Delete' || event.key === 'Backspace') {
@@ -310,10 +305,35 @@
     } else if (mod && k === 'g') {
       event.preventDefault();
       ctrl.groupSelection(graph, emitChange);
-    } else if (event.shiftKey && k === 'a') {
+    } else if (event.shiftKey && k === 'a' && hostEl !== null) {
       event.preventDefault();
-      onRequestAddNode?.(ctrl.viewportSpawnPoint(graph));
+      const rect = hostEl.getBoundingClientRect();
+      onRequestAddNode?.(ctrl.viewportSpawnPoint(graph), { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
     }
+  }
+
+  function onStageKeyDown(event: KeyboardEvent): void {
+    if (isEditableTarget(event.target)) return;
+    if (event.code === 'Space' && !event.repeat) {
+      event.preventDefault();
+      ctrl.spacePanHeld = true;
+      return;
+    }
+    const mod = event.ctrlKey || event.metaKey;
+    const k = event.key.toLowerCase();
+    if (k === 'f' && !mod) {
+      ctrl.fitToStage(graph, ctrl.stageWidth, ctrl.stageHeight, nodeSizes);
+      return;
+    }
+    if (k === 'm' && !mod) {
+      ctrl.showMinimap = !ctrl.showMinimap;
+      return;
+    }
+    if (k === 'i' && !mod) {
+      onToggleInspector?.();
+      return;
+    }
+    if (!readOnly) handleEditShortcut(event, mod, k);
   }
 
   function handleHoverSocket(el: HTMLElement | null, side: 'input' | 'output', label: string, typeId: string): void {
@@ -352,23 +372,52 @@
   onpointermove={(e) => hostEl && ctrl.onPointerMove(e, hostEl.getBoundingClientRect(), graph, socketOffsets, catalog, emitChange)}
   onpointerup={(e) => {
     releasePointer(e.pointerId);
-    ctrl.onPointerUp(graph, catalog, emitChange, readOnly ? undefined : onDropEmptyWire);
+    if (ctrl.isPanning && ctrl.lastPanMovedPx <= 5) {
+      const now = Date.now();
+      allowNextDoubleClick =
+        prevStationaryClick !== null &&
+        now - prevStationaryClick.at <= 450 &&
+        Math.hypot(e.clientX - prevStationaryClick.x, e.clientY - prevStationaryClick.y) <= 10;
+      prevStationaryClick = { x: e.clientX, y: e.clientY, at: now };
+    } else {
+      allowNextDoubleClick = false;
+      prevStationaryClick = null;
+    }
+    ctrl.onPointerUp(
+      graph,
+      catalog,
+      emitChange,
+      readOnly
+        ? undefined
+        : (drag) => {
+            onDropEmptyWire?.(drag, { x: e.clientX, y: e.clientY });
+          },
+    );
   }}
   onpointercancel={(e) => {
     releasePointer(e.pointerId);
     ctrl.cancelInteractions();
   }}
   ondragover={(e) => {
-    if (readOnly) return;
+    if (readOnly || hostEl === null) return;
     if (e.dataTransfer?.types.includes(DRAG_MIME) === true) {
       e.preventDefault();
       e.dataTransfer.dropEffect = 'copy';
       dragOverCanvas = true;
+      const rect = hostEl.getBoundingClientRect();
+      const world = screenToWorld({ x: e.clientX - rect.left, y: e.clientY - rect.top }, ctrl.viewport);
+      dropGhostPos = snapPoint({ x: world.x - DEFAULT_NODE_WIDTH / 2, y: world.y - 16 }, ctrl.snapToGrid);
     }
   }}
-  ondragleave={() => (dragOverCanvas = false)}
+  ondragleave={(e) => {
+    if (e.currentTarget === e.target) {
+      dragOverCanvas = false;
+      dropGhostPos = null;
+    }
+  }}
   ondrop={(e) => {
     dragOverCanvas = false;
+    dropGhostPos = null;
     if (readOnly || hostEl === null) return;
     const kind = e.dataTransfer?.getData(DRAG_MIME) ?? '';
     if (kind === '') return;
@@ -507,16 +556,16 @@
           />
         </g>
       {/each}
-      {#if ctrl.wireDrag !== null && wireEndPoint !== null}
+      {#if activePreviewWire !== null && wireEndPoint !== null}
         <path
           d={cubicBezierPath(
-            ctrl.wireDrag.side === 'from_output' ? ctrl.wireDrag.startWorld : wireEndPoint,
-            ctrl.wireDrag.side === 'from_output' ? wireEndPoint : ctrl.wireDrag.startWorld,
+            activePreviewWire.side === 'from_output' ? activePreviewWire.startWorld : wireEndPoint,
+            activePreviewWire.side === 'from_output' ? wireEndPoint : activePreviewWire.startWorld,
           )}
           fill="none"
-          stroke={ctrl.wireDrag.snapTarget !== null ? 'var(--vl-ok-dot)' : portColorVar(ctrl.wireDrag.typeId)}
-          stroke-width={ctrl.wireDrag.snapTarget !== null ? 3 : 2.4}
-          stroke-dasharray={ctrl.wireDrag.snapTarget !== null ? undefined : '6 4'}
+          stroke={activePreviewWire.snapTarget !== null ? 'var(--vl-ok-dot)' : portColorVar(activePreviewWire.typeId)}
+          stroke-width={activePreviewWire.snapTarget !== null ? 3 : 2.4}
+          stroke-dasharray={activePreviewWire.snapTarget !== null ? undefined : '6 4'}
         />
       {/if}
     </svg>
@@ -591,6 +640,16 @@
         onEnterSubgraph={() => onEnterSubgraph?.(node.id)}
       />
     {/each}
+
+    {#if dropGhostPos !== null}
+      <div
+        class="eliv-wf-drop-ghost"
+        style:left={`${String(dropGhostPos.x)}px`}
+        style:top={`${String(dropGhostPos.y)}px`}
+      >
+        Drop node here
+      </div>
+    {/if}
 
     {#if ctrl.marquee !== null}
       <div

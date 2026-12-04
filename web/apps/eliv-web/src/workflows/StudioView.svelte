@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { Button, Dialog, Empty, Notice, Tag, Textarea, useToaster } from 'veil-ui';
-  import { findNodeDescriptor, resolveNodeOutputs, useWorkbench, type CanvasPoint } from '$core';
+  import { findNodeDescriptor, resolveNodeOutputs, startDragWidth, useWorkbench, type CanvasPoint } from '$core';
   import BigTextModal from './BigTextModal.svelte';
   import NodeBrowserDrawer from './NodeBrowserDrawer.svelte';
   import { StudioControl } from './studio-control.svelte';
@@ -12,7 +12,12 @@
   const toaster = useToaster();
   const ctrl = new StudioControl();
 
+  const DEFAULT_INSPECTOR_WIDTH = 356;
+
   let spawnPos = $state<CanvasPoint>({ x: 260, y: 200 });
+  let browserAnchor = $state<CanvasPoint | null>(null);
+  let inspectorWidth = $state(DEFAULT_INSPECTOR_WIDTH);
+  let resizingInspector = $state(false);
   let lastInsertSeq = $state(0);
   let bigEditor = $state<{
     readonly nodeId: string;
@@ -80,6 +85,25 @@
     return vars.slice(0, 14);
   });
 
+  function onResizeInspector(event: PointerEvent): void {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    resizingInspector = true;
+    const maxW = Math.max(260, Math.min(680, Math.floor(globalThis.innerWidth * 0.55)));
+    startDragWidth(
+      event,
+      inspectorWidth,
+      -1,
+      { min: 260, max: maxW },
+      (w) => {
+        inspectorWidth = w;
+      },
+      () => {
+        resizingInspector = false;
+      },
+    );
+  }
+
   function renameTemplate(nextName: string): void {
     const clean = nextName.trim();
     if (ctrl.graph === null || clean === '' || clean === ctrl.graph.name) return;
@@ -139,6 +163,7 @@
         onclick={() => {
           if (activeGraph === null) return;
           ctrl.pendingWire = null;
+          browserAnchor = null;
           spawnPos = ctrl.canvas.viewportSpawnPoint(activeGraph);
           ctrl.browserOpen = true;
         }}
@@ -202,7 +227,7 @@
     </div>
   {/if}
 
-  <div class="eliv-wf-studio-body">
+  <div class="eliv-wf-studio-body" data-resizing={resizingInspector ? '' : undefined}>
     {#if activeGraph === null}
       <div class="eliv-wf-scroll">
         <Empty icon="layers" title="No template selected">
@@ -215,8 +240,10 @@
         rootName={ctrl.graph?.name ?? activeGraph.name}
         catalog={store.workflows.catalog}
         ctrl={ctrl.canvas}
+        pendingWire={ctrl.browserOpen ? ctrl.pendingWire : null}
         onChange={(next) => ctrl.updateActiveGraph(next)}
         onOpenInfo={() => (ctrl.inspectorOpen = true)}
+        onToggleInspector={() => (ctrl.inspectorOpen = !ctrl.inspectorOpen)}
         onOpenBigEditor={(nodeId, key, label, mono) => {
           bigEditor = { nodeId, key, label, isJson: mono && key !== 'template' };
         }}
@@ -228,9 +255,10 @@
           ctrl.canvas.subgraphStack = ctrl.canvas.subgraphStack.slice(0, depth);
           ctrl.canvas.clearSelection();
         }}
-        onRequestAddNode={(pos) => {
+        onRequestAddNode={(pos, screen) => {
           ctrl.pendingWire = null;
           spawnPos = pos;
+          browserAnchor = screen;
           ctrl.browserOpen = true;
         }}
         onDropNodeKind={(kind, worldPos) => {
@@ -239,23 +267,49 @@
           const created = ctrl.canvas.addNode(activeGraph, desc, worldPos, (next) => ctrl.updateActiveGraph(next));
           ctrl.canvas.selectSingleNode(created.id, false);
         }}
-        onDropEmptyWire={(drag) => {
+        onDropEmptyWire={(drag, screen) => {
           ctrl.pendingWire = drag;
           spawnPos = drag.cursorWorld;
+          browserAnchor = screen;
           ctrl.browserOpen = true;
         }}
       />
 
-      {#if ctrl.inspectorOpen && selectedNode !== null}
-        <StudioInspector
-          node={selectedNode}
-          catalog={store.workflows.catalog}
-          onUpdateNode={(patch) => ctrl.updateSelectedNode(patch)}
-          onOpenBigEditor={(key, label, isJson) => {
-            bigEditor = { nodeId: selectedNode.id, key, label, isJson };
-          }}
-          onClose={() => (ctrl.inspectorOpen = false)}
-        />
+      {#if ctrl.inspectorOpen}
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <div
+          class="eliv-wf-insp-handle"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize inspector"
+          data-resizing={resizingInspector ? '' : undefined}
+          onpointerdown={onResizeInspector}
+          ondblclick={() => (inspectorWidth = DEFAULT_INSPECTOR_WIDTH)}
+        ></div>
+        {#if selectedNode !== null}
+          <StudioInspector
+            node={selectedNode}
+            catalog={store.workflows.catalog}
+            width={inspectorWidth}
+            onUpdateNode={(patch) => ctrl.updateSelectedNode(patch)}
+            onOpenBigEditor={(key, label, isJson) => {
+              bigEditor = { nodeId: selectedNode.id, key, label, isJson };
+            }}
+            onClose={() => (ctrl.inspectorOpen = false)}
+          />
+        {:else}
+          <aside class="eliv-wf-inspector" aria-label="Node inspector" style:width={`${String(inspectorWidth)}px`}>
+            <header class="eliv-wf-inspector-head">
+              <div class="eliv-wf-inspector-title">Inspector</div>
+              <Button variant="ghost" size="sm" icon="x" label="Close inspector" onclick={() => (ctrl.inspectorOpen = false)} />
+            </header>
+            <div class="eliv-wf-inspector-body">
+              <Empty icon="sliders" title="No node selected" compact>
+                Click any node on the canvas to inspect its parameters, documentation, and settings.
+              </Empty>
+            </div>
+          </aside>
+        {/if}
       {/if}
     {/if}
   </div>
@@ -265,6 +319,7 @@
     catalog={store.workflows.catalog}
     connectionFilter={ctrl.pendingWire}
     sourceNodeLabel={wireSourceLabel}
+    anchorScreen={browserAnchor}
     onPick={(desc) => {
       if (activeGraph === null) return;
       const pos = ctrl.pendingWire?.cursorWorld ?? spawnPos;
@@ -278,7 +333,6 @@
       );
       ctrl.pendingWire = null;
       ctrl.canvas.selectSingleNode(created.id, false);
-      ctrl.inspectorOpen = true;
     }}
   />
 

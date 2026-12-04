@@ -1220,6 +1220,22 @@
   z-index: 28;
 }
 
+.eliv-wf-drop-ghost {
+  position: absolute;
+  width: 268px;
+  height: 92px;
+  border: 1.5px dashed var(--vl-accent-edge);
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--vl-accent-soft) 72%, transparent);
+  pointer-events: none;
+  z-index: 24;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: var(--vl-type-label-sm);
+  color: var(--vl-accent-ink);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .eliv-wf-node,
   .eliv-wf-socket,

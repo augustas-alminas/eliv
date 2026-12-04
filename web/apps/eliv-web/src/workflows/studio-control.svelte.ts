@@ -17,7 +17,7 @@ export class StudioControl {
   dirty = $state(false);
   saving = $state(false);
   running = $state(false);
-  inspectorOpen = $state(true);
+  inspectorOpen = $state(false);
   browserOpen = $state(false);
   pendingWire = $state<WireDragState | null>(null);
   importOpen = $state(false);

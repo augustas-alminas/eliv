@@ -4,6 +4,7 @@
     canConnectTypes,
     filterCatalogForConnection,
     portColorVar,
+    type CanvasPoint,
     type InputSpec,
     type NodeDescriptor,
     type OutputSpec,
@@ -16,12 +17,14 @@
     catalog,
     connectionFilter = null,
     sourceNodeLabel = '',
+    anchorScreen = null,
     onPick,
   }: {
     open?: boolean;
     catalog: WorkflowCatalogSnapshot | null;
     connectionFilter?: WireDragState | null;
     sourceNodeLabel?: string;
+    anchorScreen?: CanvasPoint | null;
     onPick: (desc: NodeDescriptor) => void;
   } = $props();
 
@@ -97,6 +100,20 @@
     return list;
   }
 
+  const popoverPos = $derived.by(() => {
+    const w = Math.min(650, globalThis.innerWidth - 32);
+    const h = Math.min(440, globalThis.innerHeight - 32);
+    if (anchorScreen === null) {
+      return {
+        left: Math.max(16, Math.round((globalThis.innerWidth - w) / 2)),
+        top: Math.max(16, Math.round((globalThis.innerHeight - h) / 2)),
+      };
+    }
+    const left = Math.max(16, Math.min(globalThis.innerWidth - w - 16, Math.round(anchorScreen.x + 12)));
+    const top = Math.max(16, Math.min(globalThis.innerHeight - h - 16, Math.round(anchorScreen.y - 36)));
+    return { left, top };
+  });
+
   function onKeyDown(event: KeyboardEvent): void {
     if (event.key === 'Escape') {
       open = false;
@@ -128,6 +145,8 @@
   >
     <div
       class="eliv-wf-browser-modal"
+      style:left={`${String(popoverPos.left)}px`}
+      style:top={`${String(popoverPos.top)}px`}
       role="dialog"
       aria-modal="true"
       aria-label="Add workflow node"

@@ -27,12 +27,14 @@
   let {
     node,
     catalog,
+    width = 356,
     onUpdateNode,
     onOpenBigEditor,
     onClose,
   }: {
     node: GraphNode;
     catalog: WorkflowCatalogSnapshot | null;
+    width?: number;
     onUpdateNode: (patch: Partial<GraphNode>) => void;
     onOpenBigEditor?: (key: string, label: string, mono: boolean) => void;
     onClose: () => void;
@@ -88,7 +90,7 @@
   }
 </script>
 
-<aside class="eliv-wf-inspector" aria-label="Node inspector">
+<aside class="eliv-wf-inspector" aria-label="Node inspector" style:width={`${String(width)}px`}>
   <header class="eliv-wf-inspector-head">
     <div style:min-width="0">
       <div class="eliv-wf-inspector-title">{node.label}</div>

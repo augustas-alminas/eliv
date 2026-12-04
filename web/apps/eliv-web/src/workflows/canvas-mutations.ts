@@ -43,8 +43,14 @@ export function buildAddedNodeGraph(
   pendingWire: WireDragState | null,
   catalog: WorkflowCatalogSnapshot | null,
 ): { readonly graph: WorkflowGraph; readonly node: GraphNode } {
-  const offsetX = pendingWire?.side === 'from_input' ? worldPos.x - DEFAULT_NODE_WIDTH : worldPos.x;
-  const pos = snapPoint({ x: offsetX, y: worldPos.y - 24 }, snapToGrid);
+  const offsetX =
+    pendingWire === null
+      ? worldPos.x - DEFAULT_NODE_WIDTH / 2
+      : pendingWire.side === 'from_input'
+        ? worldPos.x - DEFAULT_NODE_WIDTH
+        : worldPos.x;
+  const offsetY = pendingWire === null ? worldPos.y - 16 : worldPos.y - 24;
+  const pos = snapPoint({ x: offsetX, y: offsetY }, snapToGrid);
   const node = createNodeFromDescriptor(desc, pos.x, pos.y, new Set(graph.nodes.map((n) => n.id)));
   let nextGraph: WorkflowGraph = { ...graph, nodes: [...graph.nodes, node] };
   if (pendingWire !== null) {

@@ -610,8 +610,40 @@
   overflow: hidden;
 }
 
+.eliv-wf-studio-body[data-resizing] {
+  user-select: none;
+  cursor: col-resize;
+}
+
+.eliv-wf-insp-handle {
+  width: 6px;
+  margin: 0 -3px;
+  flex: none;
+  cursor: col-resize;
+  z-index: var(--vl-z-raised);
+  background: transparent;
+  position: relative;
+}
+
+.eliv-wf-insp-handle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  background: transparent;
+}
+
+.eliv-wf-insp-handle:hover::after,
+.eliv-wf-insp-handle[data-resizing]::after {
+  background: var(--vl-accent-edge);
+}
+
 .eliv-wf-inspector {
-  width: 356px;
+  width: var(--wf-insp-w, 356px);
+  min-width: 260px;
+  max-width: min(680px, 60vw);
   flex: none;
   border-left: var(--vl-line-width) solid var(--vl-line);
   background: var(--vl-nav);
@@ -732,11 +764,15 @@
   white-space: nowrap;
 }
 
-/* ── 3-Pane Categorized Add-Node Browser Overlay ───────────────────────── */
+/* ── 3-Pane Categorized Add-Node Browser Floating Popover ──────────────── */
 .eliv-wf-browser-scrim {
   position: fixed;
   inset: 0;
   z-index: 60;
+  background: transparent;
+}
+
+.eliv-wf-browser-scrim[data-dim] {
   background: var(--vl-scrim);
   display: flex;
   align-items: center;
@@ -745,8 +781,9 @@
 }
 
 .eliv-wf-browser-modal {
-  width: min(680px, calc(100vw - 32px));
-  height: min(468px, calc(100vh - 48px));
+  position: fixed;
+  width: min(650px, calc(100vw - 32px));
+  height: min(440px, calc(100vh - 32px));
   background: var(--vl-surface);
   border: var(--vl-line-width) solid var(--vl-line-strong);
   border-radius: var(--vl-radius-lg);
@@ -1090,7 +1127,8 @@
   .eliv-wf-chip,
   .eliv-wf-browser-cat,
   .eliv-wf-browser-item,
-  .eliv-wf-var-chip {
+  .eliv-wf-var-chip,
+  .eliv-wf-insp-handle::after {
     transition:
       background-color var(--vl-duration-1) var(--vl-ease),
       border-color var(--vl-duration-1) var(--vl-ease),

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, Empty, JsonTree, Notice, Segmented, Status, Tag, Time, useToaster, type Segment } from 'veil-ui';
-  import { parseGraphJson, useWorkbench, type WorkflowRunStepRecord } from '$core';
+  import { parseGraphJson, startDragWidth, useWorkbench, type WorkflowRunStepRecord } from '$core';
   import { CanvasControl } from './canvas-control.svelte';
   import WorkflowCanvas from './WorkflowCanvas.svelte';
 
@@ -14,9 +14,32 @@
   const toaster = useToaster();
   const canvasCtrl = new CanvasControl();
 
+  const DEFAULT_INSPECTOR_WIDTH = 360;
+
   let inspectorOpen = $state(true);
+  let inspectorWidth = $state(DEFAULT_INSPECTOR_WIDTH);
+  let resizingInspector = $state(false);
   let stepTab = $state<'overview' | 'trace' | 'io'>('overview');
   let retrying = $state(false);
+
+  function onResizeInspector(event: PointerEvent): void {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    resizingInspector = true;
+    const maxW = Math.max(260, Math.min(680, Math.floor(globalThis.innerWidth * 0.55)));
+    startDragWidth(
+      event,
+      inspectorWidth,
+      -1,
+      { min: 260, max: maxW },
+      (w) => {
+        inspectorWidth = w;
+      },
+      () => {
+        resizingInspector = false;
+      },
+    );
+  }
 
   const detail = $derived(store.workflows.activeRunDetail);
   const graph = $derived(detail === null ? null : parseGraphJson(detail.run.graph_snapshot));
@@ -95,8 +118,8 @@
             Retry from step
           </Button>
         {/if}
-        <Button variant="ghost" size="sm" icon="sliders" onclick={() => (inspectorOpen = !inspectorOpen)}>
-          {inspectorOpen ? 'Hide inspector' : 'Inspector'}
+        <Button variant={inspectorOpen ? 'secondary' : 'ghost'} size="sm" icon="sliders" onclick={() => (inspectorOpen = !inspectorOpen)}>
+          Inspector
         </Button>
       </div>
     </header>
@@ -107,7 +130,7 @@
       </div>
     {/if}
 
-    <div class="eliv-wf-studio-body">
+    <div class="eliv-wf-studio-body" data-resizing={resizingInspector ? '' : undefined}>
       <WorkflowCanvas
         {graph}
         rootName={detail.run.trigger_summary}
@@ -118,7 +141,17 @@
       />
 
       {#if inspectorOpen}
-        <aside class="eliv-wf-inspector" aria-label="Step inspector">
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <div
+          class="eliv-wf-insp-handle"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize step inspector"
+          data-resizing={resizingInspector ? '' : undefined}
+          onpointerdown={onResizeInspector}
+          ondblclick={() => (inspectorWidth = DEFAULT_INSPECTOR_WIDTH)}
+        ></div>
+        <aside class="eliv-wf-inspector" aria-label="Step inspector" style:width={`${String(inspectorWidth)}px`}>
           <header class="eliv-wf-inspector-head">
             <div style:min-width="0">
               <div class="eliv-wf-inspector-title">{selectedStep?.node_id ?? 'Run summary'}</div>
