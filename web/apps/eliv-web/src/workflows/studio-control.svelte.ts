@@ -2,6 +2,7 @@
 import type { Toaster } from 'veil-ui';
 import {
   cloneGraph,
+  diffWorkflowGraphs,
   parseGraphJson,
   type GraphNode,
   type ValidationIssue,
@@ -13,16 +14,21 @@ import { CanvasControl, type WireDragState } from './canvas-control.svelte';
 export class StudioControl {
   readonly canvas = new CanvasControl();
   graph = $state<WorkflowGraph | null>(null);
+  savedGraph = $state<WorkflowGraph | null>(null);
   loadedTemplateId = $state<string | null>(null);
-  dirty = $state(false);
   saving = $state(false);
-  running = $state(false);
   inspectorOpen = $state(false);
   browserOpen = $state(false);
   pendingWire = $state<WireDragState | null>(null);
   importOpen = $state(false);
   importText = $state('');
   issues = $state.raw<readonly ValidationIssue[]>([]);
+
+  readonly diff = $derived(diffWorkflowGraphs(this.savedGraph, this.graph));
+
+  get dirty(): boolean {
+    return this.diff.total > 0;
+  }
 
   loadTemplate(store: WorkbenchStore, templateId: string | null): void {
     const tpl =
@@ -31,17 +37,29 @@ export class StudioControl {
         : (store.workflows.templates.find((t) => t.id === templateId) ?? store.workflows.templates[0]);
     if (tpl === undefined) {
       this.graph = null;
+      this.savedGraph = null;
       this.loadedTemplateId = null;
       return;
     }
     if (this.loadedTemplateId === tpl.id && this.graph !== null) return;
+    const parsed = parseGraphJson(tpl.graph_json);
     this.loadedTemplateId = tpl.id;
-    this.graph = parseGraphJson(tpl.graph_json);
-    this.dirty = false;
+    this.graph = parsed;
+    this.savedGraph = parsed === null ? null : cloneGraph(parsed);
     this.issues = [];
     this.canvas.clearSelection();
     this.canvas.subgraphStack = [];
     this.canvas.history.clear();
+  }
+
+  revert(toaster: Toaster): void {
+    if (this.savedGraph === null) return;
+    this.graph = cloneGraph(this.savedGraph);
+    this.issues = [];
+    this.canvas.clearSelection();
+    this.canvas.subgraphStack = [];
+    this.canvas.history.clear();
+    toaster.show('Discarded unsaved changes');
   }
 
   /** Returns the active editable graph (root graph or currently entered inline subgraph). */
@@ -71,7 +89,6 @@ export class StudioControl {
     } else {
       this.graph = this.#patchSubgraphAt(this.graph, this.canvas.subgraphStack, next);
     }
-    this.dirty = true;
   }
 
   #patchSubgraphAt(root: WorkflowGraph, stack: readonly string[], replacement: WorkflowGraph): WorkflowGraph {
@@ -148,7 +165,7 @@ export class StudioControl {
         description: this.graph.description,
         graph: this.graph,
       });
-      this.dirty = false;
+      this.savedGraph = cloneGraph(this.graph);
       this.issues = [];
       await store.workflows.ensureLoaded(true);
       this.loadedTemplateId = updated.id;
@@ -191,26 +208,6 @@ export class StudioControl {
       toaster.show(`Created ${created.name}`);
     } catch (err) {
       toaster.show(err instanceof Error ? err.message : 'Create failed');
-    }
-  }
-
-  async dryRun(store: WorkbenchStore, toaster: Toaster): Promise<void> {
-    if (this.loadedTemplateId === null) return;
-    if (this.dirty) await this.save(store, toaster);
-    this.running = true;
-    try {
-      const run = await store.workflows.api.startRun({
-        template_id: this.loadedTemplateId,
-        project_id: store.projects[0]?.id ?? null,
-        dry_run: true,
-        trigger_summary: `Dry run: ${this.graph?.name ?? 'Template'}`,
-        trigger_payload: { notes: 'Dry-run simulation' },
-      });
-      await store.workflows.loadRunDetail(run.id);
-    } catch (err) {
-      toaster.show(err instanceof Error ? err.message : 'Dry run failed');
-    } finally {
-      this.running = false;
     }
   }
 

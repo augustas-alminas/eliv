@@ -3,7 +3,7 @@ import type { SelectOption, Toaster } from 'veil-ui';
 import type { ApiBackendKind, ApiBackendRecord, CreateApiBackendInput, WorkbenchStore } from '$core';
 
 export const BACKEND_KIND_OPTIONS: readonly SelectOption[] = [
-  { value: 'openai_compatible', label: 'OpenAI-compatible (Spark / vLLM / llama.cpp)' },
+  { value: 'openai_compatible', label: 'OpenAI-compatible (OpenAI / Ollama / vLLM / llama.cpp)' },
   { value: 'anthropic_messages', label: 'Anthropic Messages API' },
   { value: 'gemini_interactions', label: 'Gemini Interactions API' },
 ];

@@ -20,9 +20,11 @@
     type WorkflowRunStepRecord,
   } from '$core';
   import type { CanvasControl, MeasuredNodeSize, WireDragState } from './canvas-control.svelte';
+  import { buildCanvasMenuItems, type CanvasContextTarget, type ContextMenuItem } from './canvas-context-menu';
   import CanvasHud from './CanvasHud.svelte';
   import CanvasNodeCard from './CanvasNodeCard.svelte';
   import CanvasSelectionBar from './CanvasSelectionBar.svelte';
+  import StudioContextMenu from './StudioContextMenu.svelte';
 
   const DRAG_MIME = 'application/x-eliv-node-kind';
 
@@ -70,6 +72,27 @@
   let socketOffsets = $state.raw<ReadonlyMap<string, CanvasPoint>>(new Map());
   let nodeSizes = $state.raw<ReadonlyMap<string, MeasuredNodeSize>>(new Map());
   let lastAutoFitKey = $state<string>('');
+  let contextMenu = $state<{ readonly x: number; readonly y: number; readonly items: readonly ContextMenuItem[] } | null>(
+    null,
+  );
+
+  function openContextMenu(event: MouseEvent, target: CanvasContextTarget): void {
+    event.preventDefault();
+    event.stopPropagation();
+    const items = buildCanvasMenuItems({
+      target,
+      graph,
+      catalog,
+      ctrl,
+      readOnly,
+      onChange: emitChange,
+      onFit: () => ctrl.fitToStage(graph, ctrl.stageWidth, ctrl.stageHeight, nodeSizes),
+      onOpenInfo,
+      onEnterSubgraph,
+      onRequestAddNode,
+    });
+    if (items.length > 0) contextMenu = { x: event.clientX, y: event.clientY, items };
+  }
 
   function emitChange(next: WorkflowGraph): void {
     if (!readOnly) onChange?.(next);
@@ -249,7 +272,8 @@
 
   function onStagePointerDown(event: PointerEvent): void {
     if (hostEl === null) return;
-    if (event.button === 1 || (event.button === 0 && (event.altKey || ctrl.spacePanHeld || ctrl.toolMode === 'pan'))) {
+    contextMenu = null;
+    if (event.button === 1 || (event.button === 0 && (event.altKey || ctrl.spacePanHeld))) {
       capturePointer(event.pointerId);
       ctrl.startPan(event);
     } else if (event.button === 0) {
@@ -264,7 +288,7 @@
   }
 
   function onStageDoubleClick(event: MouseEvent): void {
-    if (readOnly || hostEl === null || ctrl.toolMode === 'pan' || ctrl.spacePanHeld) return;
+    if (readOnly || hostEl === null || ctrl.spacePanHeld) return;
     if (!allowNextDoubleClick) return;
     allowNextDoubleClick = false;
     const target = event.target as HTMLElement | null;
@@ -281,9 +305,7 @@
   }
 
   function handleEditShortcut(event: KeyboardEvent, mod: boolean, k: string): void {
-    if (k === 'v' && !mod) ctrl.toolMode = 'select';
-    else if (k === 'h' && !mod) ctrl.toolMode = 'pan';
-    else if (event.key === 'Delete' || event.key === 'Backspace') {
+    if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
       ctrl.deleteSelection(graph, emitChange);
     } else if (mod && k === 'z' && !event.shiftKey) {
@@ -363,11 +385,21 @@
   aria-label={readOnly ? 'Workflow run graph' : 'Workflow studio canvas'}
   style:background-size={`${String(gridMajor)}px ${String(gridMajor)}px, ${String(gridMajor)}px ${String(gridMajor)}px, ${String(gridMinor)}px ${String(gridMinor)}px, ${String(gridMinor)}px ${String(gridMinor)}px`}
   style:background-position={`${String(ctrl.viewport.panX)}px ${String(ctrl.viewport.panY)}px`}
-  data-tool={ctrl.spacePanHeld ? 'pan' : ctrl.toolMode}
+  data-tool={ctrl.spacePanHeld ? 'pan' : 'select'}
   data-panning={ctrl.isPanning ? '' : undefined}
   data-wiring={ctrl.wireDrag !== null ? '' : undefined}
   data-wires-hidden={!ctrl.showWires ? '' : undefined}
   data-drop-active={dragOverCanvas ? '' : undefined}
+  oncontextmenu={(e) => {
+    if (hostEl === null) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('input, select, textarea, .eliv-wf-float-bar, .eliv-wf-hud-br, .eliv-wf-crumb') !== null) {
+      return;
+    }
+    const rect = hostEl.getBoundingClientRect();
+    const worldPos = screenToWorld({ x: e.clientX - rect.left, y: e.clientY - rect.top }, ctrl.viewport);
+    openContextMenu(e, { kind: 'stage', worldPos, screenPos: { x: e.clientX, y: e.clientY } });
+  }}
   onpointerdown={onStagePointerDown}
   onpointermove={(e) => hostEl && ctrl.onPointerMove(e, hostEl.getBoundingClientRect(), graph, socketOffsets, catalog, emitChange)}
   onpointerup={(e) => {
@@ -460,6 +492,7 @@
     style:transform={`translate(${String(ctrl.viewport.panX)}px, ${String(ctrl.viewport.panY)}px) scale(${String(ctrl.viewport.zoom)})`}
   >
     {#each graph.groups as group (group.id)}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
         class="eliv-wf-group"
         style:left={`${String(group.x)}px`}
@@ -469,17 +502,22 @@
         data-color={normalizeNodeColorKey(group.color) ?? undefined}
         data-selected={ctrl.selectedGroups.has(group.id) ? '' : undefined}
         data-state={group.state}
+        oncontextmenu={(e) => {
+          ctrl.selectGroup(group.id);
+          openContextMenu(e, { kind: 'group', groupId: group.id });
+        }}
       >
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
           class="eliv-wf-group-head"
           onpointerdown={(e) => {
             e.stopPropagation();
-            if (ctrl.spacePanHeld) {
+            if (e.button === 1 || ctrl.spacePanHeld) {
               capturePointer(e.pointerId);
               ctrl.startPan(e);
               return;
             }
+            if (e.button !== 0) return;
             if (hostEl !== null) {
               capturePointer(e.pointerId);
               ctrl.startGroupDrag(e, hostEl.getBoundingClientRect(), graph, group.id, readOnly);
@@ -553,6 +591,10 @@
               e.stopPropagation();
               ctrl.selectEdge(item.edge.id);
             }}
+            oncontextmenu={(e) => {
+              ctrl.selectEdge(item.edge.id);
+              openContextMenu(e, { kind: 'edge', edgeId: item.edge.id });
+            }}
           />
         </g>
       {/each}
@@ -583,16 +625,22 @@
         stepRecord={stepByNodeId.get(node.id) ?? null}
         onPointerDownNode={(e) => {
           e.stopPropagation();
-          if (ctrl.spacePanHeld) {
+          contextMenu = null;
+          if (e.button === 1 || ctrl.spacePanHeld) {
             capturePointer(e.pointerId);
             ctrl.startPan(e);
             return;
           }
+          if (e.button !== 0) return;
           if (readOnly) ctrl.selectSingleNode(node.id, false);
           else if (hostEl !== null) {
             capturePointer(e.pointerId);
             ctrl.startNodeDrag(e, hostEl.getBoundingClientRect(), graph, node.id, false);
           }
+        }}
+        onContextMenu={(e) => {
+          if (!ctrl.selectedNodes.has(node.id)) ctrl.selectSingleNode(node.id, false);
+          openContextMenu(e, { kind: 'node', nodeId: node.id });
         }}
         onStartResize={(e, w, h) => {
           if (hostEl !== null) {
@@ -685,5 +733,14 @@
       <span>{ctrl.hoveredSocket.side === 'input' ? 'Input' : 'Output'}: {ctrl.hoveredSocket.label}</span>
       <span class="eliv-wf-socket-tip-type">{ctrl.hoveredSocket.typeId.toUpperCase()}</span>
     </div>
+  {/if}
+
+  {#if contextMenu !== null}
+    <StudioContextMenu
+      x={contextMenu.x}
+      y={contextMenu.y}
+      items={contextMenu.items}
+      onClose={() => (contextMenu = null)}
+    />
   {/if}
 </div>

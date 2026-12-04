@@ -28,7 +28,6 @@
     void ctrl.load(store);
   });
 
-  const enabledAutomations = $derived(store.workflows.bindings.filter((b) => b.enabled).length);
   const subtabs = $derived<readonly TabItem[]>([
     { value: 'general', label: 'General' },
     { value: 'backends', label: 'API Backends', count: store.workflows.backends.length },
@@ -62,18 +61,6 @@
                     checked={store.termPrefs.showWorkflowsInRail}
                     onchange={(checked) => store.termPrefs.setShowWorkflowsInRail(checked)}
                   />
-                {/snippet}
-              </Row>
-              <Row
-                title="Templates & automations"
-                desc="Reusable DAG templates, on-demand actions, and background triggers."
-              >
-                {#snippet control()}
-                  <div class="eliv-set-inline">
-                    <Tag face="mono">{store.workflows.templates.length} templates</Tag>
-                    <Tag face="mono">{enabledAutomations} active</Tag>
-                    <Button variant="ghost" size="sm" onclick={() => store.openWorkflows('studio')}>Open Studio</Button>
-                  </div>
                 {/snippet}
               </Row>
             </Rows>
@@ -126,7 +113,7 @@
             {#if store.workflows.backends.length === 0}
               <div class="eliv-set-card-pad">
                 <Empty icon="server" title="No API backends configured" compact>
-                  Add a local Spark/vLLM endpoint, Anthropic Messages, or Gemini Interactions backend.
+                  Add an OpenAI-compatible endpoint (Ollama, vLLM, llama.cpp), Anthropic, or Gemini API backend.
                 </Empty>
               </div>
             {:else}

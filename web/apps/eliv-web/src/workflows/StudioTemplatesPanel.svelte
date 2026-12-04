@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { Badge, Button, Search, useToaster } from 'veil-ui';
+  import { Button, Search, useToaster } from 'veil-ui';
   import { parseGraphJson, useWorkbench, type WorkflowGraph, type WorkflowTemplateRecord } from '$core';
+  import type { ContextMenuItem } from './canvas-context-menu';
+  import StudioContextMenu from './StudioContextMenu.svelte';
 
   let {
     loadedTemplateId,
@@ -18,6 +20,63 @@
   const toaster = useToaster();
   let query = $state('');
   let busy = $state(false);
+  let contextMenu = $state<{ readonly x: number; readonly y: number; readonly items: readonly ContextMenuItem[] } | null>(
+    null,
+  );
+
+  function exportTemplateJson(tpl: WorkflowTemplateRecord): void {
+    const parsed = parseGraphJson(tpl.graph_json);
+    const text = parsed === null ? tpl.graph_json : JSON.stringify(parsed, null, 2);
+    void navigator.clipboard?.writeText(text).then(
+      () => toaster.show(`Copied ${tpl.name} JSON`),
+      () => toaster.show('Could not access clipboard'),
+    );
+  }
+
+  function openTemplateMenu(event: MouseEvent, tpl: WorkflowTemplateRecord): void {
+    event.preventDefault();
+    const items: ContextMenuItem[] = [
+      {
+        kind: 'action',
+        id: 'open-tpl',
+        label: 'Open template',
+        icon: 'layers',
+        run: () => {
+          store.workflows.selectedTemplateId = tpl.id;
+        },
+      },
+      {
+        kind: 'action',
+        id: 'dup-tpl',
+        label: 'Duplicate',
+        icon: 'copy',
+        disabled: busy,
+        run: () => void duplicateTemplate(tpl),
+      },
+      {
+        kind: 'action',
+        id: 'export-tpl',
+        label: 'Copy JSON',
+        icon: 'download',
+        run: () => exportTemplateJson(tpl),
+      },
+    ];
+    if (!tpl.builtin) {
+      items.push(
+        { kind: 'sep', id: 'sep-tpl-del' },
+        {
+          kind: 'action',
+          id: 'del-tpl',
+          label: 'Delete template',
+          icon: 'trash',
+          danger: true,
+          disabled: busy,
+          run: () => void deleteTemplate(tpl),
+        },
+      );
+    }
+    contextMenu = { x: event.clientX, y: event.clientY, items };
+  }
 
   const filtered = $derived.by(() => {
     const q = query.trim().toLowerCase();
@@ -86,6 +145,7 @@
     tabindex="0"
     data-active={store.workflows.selectedTemplateId === tpl.id ? '' : undefined}
     onclick={() => (store.workflows.selectedTemplateId = tpl.id)}
+    oncontextmenu={(e) => openTemplateMenu(e, tpl)}
     onkeydown={(e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
@@ -131,7 +191,7 @@
 <header class="eliv-wf-studio-drawer-head">
   <div class="eliv-wf-studio-drawer-title-wrap">
     <span class="eliv-wf-inspector-title">Templates</span>
-    <Badge value={store.workflows.templates.length} />
+    <span class="eliv-wf-count">{String(store.workflows.templates.length)}</span>
   </div>
   <div class="eliv-wf-studio-drawer-actions">
     <Button variant="secondary" size="sm" icon="plus" disabled={busy} onclick={() => void createNew()}>New</Button>
@@ -151,7 +211,7 @@
       <div class="eliv-wf-rail-group">
         <div class="eliv-wf-rail-group-head">
           <span>Custom</span>
-          <Badge value={customTemplates.length} />
+          <span class="eliv-wf-count">{String(customTemplates.length)}</span>
         </div>
         {#each customTemplates as tpl (tpl.id)}
           {@render tplRow(tpl)}
@@ -163,7 +223,7 @@
       <div class="eliv-wf-rail-group">
         <div class="eliv-wf-rail-group-head">
           <span>Starter templates</span>
-          <Badge value={starterTemplates.length} />
+          <span class="eliv-wf-count">{String(starterTemplates.length)}</span>
         </div>
         {#each starterTemplates as tpl (tpl.id)}
           {@render tplRow(tpl)}
@@ -172,3 +232,12 @@
     {/if}
   {/if}
 </div>
+
+{#if contextMenu !== null}
+  <StudioContextMenu
+    x={contextMenu.x}
+    y={contextMenu.y}
+    items={contextMenu.items}
+    onClose={() => (contextMenu = null)}
+  />
+{/if}

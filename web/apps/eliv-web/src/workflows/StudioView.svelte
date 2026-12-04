@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { Button, Dialog, Empty, Notice, Tag, Textarea, useToaster } from 'veil-ui';
+  import { Button, Dialog, Empty, Notice, Textarea, useToaster } from 'veil-ui';
   import { findNodeDescriptor, resolveNodeOutputs, startDragWidth, useWorkbench, type CanvasPoint } from '$core';
   import BigTextModal from './BigTextModal.svelte';
   import NodeBrowserDrawer from './NodeBrowserDrawer.svelte';
   import { StudioControl } from './studio-control.svelte';
   import StudioInspector from './StudioInspector.svelte';
   import StudioSidebar from './StudioSidebar.svelte';
+  import StudioToolbar from './StudioToolbar.svelte';
   import WorkflowCanvas from './WorkflowCanvas.svelte';
 
   const store = useWorkbench();
@@ -103,7 +104,6 @@
     const clean = nextName.trim();
     if (ctrl.graph === null || clean === '' || clean === ctrl.graph.name) return;
     ctrl.graph = { ...ctrl.graph, name: clean };
-    ctrl.dirty = true;
   }
 
   function applyBigEditor(nextText: string): void {
@@ -128,76 +128,32 @@
 </script>
 
 <div class="eliv-wf-stage">
-  <header class="eliv-wf-studio-bar">
-    <div class="eliv-wf-row">
-      {#if ctrl.graph !== null}
-        <input
-          class="eliv-wf-title-input"
-          aria-label="Template name"
-          value={ctrl.graph.name}
-          onchange={(e) => renameTemplate(e.currentTarget.value)}
-        />
-      {/if}
-      {#if currentTemplate?.builtin === true}<Tag face="mono">starter</Tag>{/if}
-      {#if ctrl.dirty}<Tag face="mono">unsaved</Tag>{/if}
-      <div class="eliv-wf-bar-sep"></div>
-      <Button
-        variant="ghost"
-        size="sm"
-        icon="plus"
-        disabled={activeGraph === null}
-        onclick={() => {
-          if (activeGraph === null) return;
-          ctrl.pendingWire = null;
-          browserAnchor = null;
-          spawnPos = ctrl.canvas.viewportSpawnPoint(activeGraph);
-          ctrl.browserOpen = true;
-        }}
-      >
-        Quick add
-      </Button>
-    </div>
-
-    <div class="eliv-wf-row">
-      <Button
-        variant="ghost"
-        size="sm"
-        icon="arrow-left"
-        label="Undo (Ctrl+Z)"
-        disabled={!ctrl.canvas.history.canUndo}
-        onclick={() => activeGraph && ctrl.canvas.undo(activeGraph, (next) => ctrl.updateActiveGraph(next))}
-      />
-      <Button
-        variant="ghost"
-        size="sm"
-        icon="arrow-right"
-        label="Redo (Ctrl+Shift+Z)"
-        disabled={!ctrl.canvas.history.canRedo}
-        onclick={() => activeGraph && ctrl.canvas.redo(activeGraph, (next) => ctrl.updateActiveGraph(next))}
-      />
-      <div class="eliv-wf-bar-sep"></div>
-      <Button variant="ghost" size="sm" icon="copy" label="Export JSON" onclick={() => ctrl.exportJson(toaster)} />
-      <Button variant="ghost" size="sm" icon="upload" label="Import JSON" onclick={() => (ctrl.importOpen = true)} />
-      <Button variant="secondary" size="sm" icon="check" onclick={() => void ctrl.validate(store, toaster)}>
-        Validate
-      </Button>
-      <Button variant="secondary" size="sm" icon="play" disabled={ctrl.running} onclick={() => void ctrl.dryRun(store, toaster)}>
-        Dry run
-      </Button>
-      <Button variant="primary" size="sm" disabled={ctrl.saving || !ctrl.dirty} onclick={() => void ctrl.save(store, toaster)}>
-        {ctrl.saving ? 'Saving…' : 'Save'}
-      </Button>
-      <div class="eliv-wf-bar-sep"></div>
-      <Button
-        variant={ctrl.inspectorOpen ? 'secondary' : 'ghost'}
-        size="sm"
-        icon="sliders"
-        onclick={() => (ctrl.inspectorOpen = !ctrl.inspectorOpen)}
-      >
-        Inspector
-      </Button>
-    </div>
-  </header>
+  <StudioToolbar
+    templateName={ctrl.graph?.name ?? null}
+    isBuiltin={currentTemplate?.builtin === true}
+    hasActiveGraph={activeGraph !== null}
+    canUndo={ctrl.canvas.history.canUndo}
+    canRedo={ctrl.canvas.history.canRedo}
+    saving={ctrl.saving}
+    inspectorOpen={ctrl.inspectorOpen}
+    diff={ctrl.diff}
+    onRename={renameTemplate}
+    onQuickAdd={() => {
+      if (activeGraph === null) return;
+      ctrl.pendingWire = null;
+      browserAnchor = null;
+      spawnPos = ctrl.canvas.viewportSpawnPoint(activeGraph);
+      ctrl.browserOpen = true;
+    }}
+    onUndo={() => activeGraph && ctrl.canvas.undo(activeGraph, (next) => ctrl.updateActiveGraph(next))}
+    onRedo={() => activeGraph && ctrl.canvas.redo(activeGraph, (next) => ctrl.updateActiveGraph(next))}
+    onValidate={() => void ctrl.validate(store, toaster)}
+    onRevert={() => ctrl.revert(toaster)}
+    onSave={() => void ctrl.save(store, toaster)}
+    onExportJson={() => ctrl.exportJson(toaster)}
+    onImportJson={() => (ctrl.importOpen = true)}
+    onToggleInspector={() => (ctrl.inspectorOpen = !ctrl.inspectorOpen)}
+  />
 
   {#if ctrl.issues.length > 0}
     <div style:padding="8px 12px">

@@ -60,7 +60,6 @@ export class CanvasControl {
   selectedGroups = $state<ReadonlySet<string>>(new Set());
   selectedEdges = $state<ReadonlySet<string>>(new Set());
   snapToGrid = $state(true);
-  toolMode = $state<'select' | 'pan'>('select');
   spacePanHeld = $state(false);
   showMinimap = $state(true);
   showWires = $state(true);
@@ -118,20 +117,20 @@ export class CanvasControl {
     this.clearSelection();
     this.selectedGroups = new Set([id]);
   }
-
   selectEdge(id: string): void {
     this.clearSelection();
     this.selectedEdges = new Set([id]);
   }
-
+  selectAllNodes(graph: Graph): void {
+    this.clearSelection();
+    this.selectedNodes = new Set(graph.nodes.map((n) => n.id));
+  }
   fitToStage(graph: Graph, w: number, h: number, sizes: ReadonlyMap<string, MeasuredNodeSize> = new Map()): void {
     if (w >= 40 && h >= 40) this.viewport = fitMeasuredGraphToViewport(graph, sizes, w, h);
   }
-
   zoomStep(factor: number, width: number, height: number): void {
     this.viewport = zoomViewportAt(this.viewport, { x: width / 2, y: height / 2 }, factor);
   }
-
   resetZoom(width: number, height: number): void {
     if (this.viewport.zoom !== 1) this.zoomStep(1 / this.viewport.zoom, width, height);
   }
@@ -374,19 +373,22 @@ export class CanvasControl {
   copySelection(graph: WorkflowGraph): void {
     if (this.selectedNodes.size > 0) this.clipboard = copyGraphSelection(graph, this.selectedNodes);
   }
-
   pasteSelection(graph: WorkflowGraph, onChange: GraphSink): void {
     if (this.clipboard === null) return;
     const res = pasteGraphClipboard(graph, this.clipboard, 40);
     this.#commit(graph, res.graph, onChange);
     this.selectedNodes = new Set(res.pastedIds);
   }
-
+  duplicateSelection(graph: WorkflowGraph, onChange: GraphSink): void {
+    if (this.selectedNodes.size === 0) return;
+    const res = pasteGraphClipboard(graph, copyGraphSelection(graph, this.selectedNodes), 36);
+    this.#commit(graph, res.graph, onChange);
+    this.selectedNodes = new Set(res.pastedIds);
+  }
   undo(graph: WorkflowGraph, onChange: GraphSink): void {
     const prev = this.history.undo(graph);
     if (prev !== null) onChange(prev);
   }
-
   redo(graph: WorkflowGraph, onChange: GraphSink): void {
     const next = this.history.redo(graph);
     if (next !== null) onChange(next);

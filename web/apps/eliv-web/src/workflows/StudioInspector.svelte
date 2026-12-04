@@ -11,6 +11,7 @@
     type NodeState,
     type WorkflowCatalogSnapshot,
   } from '$core';
+  import InlineCodeText from './InlineCodeText.svelte';
 
   const TABS: readonly Segment[] = [
     { value: 'params', label: 'Parameters' },
@@ -191,11 +192,13 @@
         </div>
       {/each}
     {:else if tab === 'info'}
-      <p class="eliv-wf-sub" style:margin="0">{desc?.description ?? 'Workflow graph node.'}</p>
+      <p class="eliv-wf-prev-desc">
+        <InlineCodeText text={desc?.description ?? 'Workflow graph node.'} />
+      </p>
       {#if desc !== undefined && desc.doc_bullets.length > 0}
-        <ul style:margin="0" style:padding-left="18px">
+        <ul class="eliv-wf-prev-notes">
           {#each desc.doc_bullets as b (b)}
-            <li class="eliv-wf-sub">{b}</li>
+            <li><InlineCodeText text={b} /></li>
           {/each}
         </ul>
       {/if}
@@ -219,7 +222,7 @@
               <tr>
                 <td><span class="eliv-wf-doc-param">{inp.id}</span></td>
                 <td><span class="eliv-wf-doc-type">{inp.type_id}</span></td>
-                <td>{inp.doc}</td>
+                <td><InlineCodeText text={inp.doc} /></td>
               </tr>
             {/each}
           </tbody>
@@ -241,7 +244,7 @@
               <tr>
                 <td><span class="eliv-wf-doc-param">{out.id}</span></td>
                 <td><span class="eliv-wf-doc-type">{out.type_id}</span></td>
-                <td>{out.doc}</td>
+                <td><InlineCodeText text={out.doc} /></td>
               </tr>
             {/each}
           </tbody>

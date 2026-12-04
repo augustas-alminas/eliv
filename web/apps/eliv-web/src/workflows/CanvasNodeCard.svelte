@@ -39,6 +39,7 @@
     onStartWire,
     onHoverSocket,
     onEnterSubgraph,
+    onContextMenu,
   }: {
     node: GraphNode;
     nodes: readonly GraphNode[];
@@ -61,6 +62,7 @@
     onStartWire: (side: 'from_output' | 'from_input', portId: string, typeId: string, event: PointerEvent) => void;
     onHoverSocket: (el: HTMLElement | null, side: 'input' | 'output', label: string, typeId: string) => void;
     onEnterSubgraph?: (() => void) | undefined;
+    onContextMenu?: ((event: MouseEvent) => void) | undefined;
   } = $props();
 
   let cardEl = $state<HTMLDivElement | null>(null);
@@ -131,6 +133,11 @@
       return;
     }
     onPointerDownNode(e);
+  }}
+  oncontextmenu={(e) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('input, select, textarea') !== null) return;
+    onContextMenu?.(e);
   }}
 >
   <div

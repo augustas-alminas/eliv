@@ -102,13 +102,13 @@
 
 {#if !readOnly}
   <div class="eliv-wf-hud-bl" aria-hidden="true">
-    <span><span class="eliv-wf-kbd">Drag port → blank</span> add &amp; wire</span>
+    <span><span class="eliv-wf-kbd">Right-click</span> menu</span>
     <span>·</span>
-    <span><span class="eliv-wf-kbd">Dbl-click</span> add</span>
+    <span><span class="eliv-wf-kbd">Drag port → blank</span> add &amp; wire</span>
     <span>·</span>
     <span><span class="eliv-wf-kbd">Shift+drag</span> box select</span>
     <span>·</span>
-    <span><span class="eliv-wf-kbd">Ctrl+B</span> bypass</span>
+    <span><span class="eliv-wf-kbd">Space+drag</span> pan</span>
   </div>
 {/if}
 
@@ -179,23 +179,6 @@
     tabindex="-1"
     onpointerdown={(e) => e.stopPropagation()}
   >
-    {#if !readOnly}
-      <button
-        type="button"
-        class="eliv-wf-cc-btn"
-        data-active={ctrl.toolMode === 'select' ? '' : undefined}
-        title="Select mode (V)"
-        onclick={() => (ctrl.toolMode = 'select')}
-      >Sel</button>
-      <button
-        type="button"
-        class="eliv-wf-cc-btn"
-        data-active={ctrl.toolMode === 'pan' ? '' : undefined}
-        title="Pan mode (H)"
-        onclick={() => (ctrl.toolMode = 'pan')}
-      >Pan</button>
-      <div class="eliv-wf-cc-sep"></div>
-    {/if}
     <button
       type="button"
       class="eliv-wf-cc-btn"

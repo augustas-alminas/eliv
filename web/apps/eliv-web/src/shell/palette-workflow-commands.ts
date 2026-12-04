@@ -48,7 +48,18 @@ export function workflowPaletteCommands(store: WorkbenchStore): readonly Palette
       label: 'Workflows settings',
       group: 'Go to',
       icon: 'layers',
-      words: ['api', 'backends', 'spark', 'anthropic', 'gemini', 'keyring', 'secrets', 'tokens', 'workflows'],
+      words: [
+        'api',
+        'backends',
+        'openai',
+        'ollama',
+        'anthropic',
+        'gemini',
+        'keyring',
+        'secrets',
+        'tokens',
+        'workflows',
+      ],
       act: () => {
         store.openSettings('workflows');
       },

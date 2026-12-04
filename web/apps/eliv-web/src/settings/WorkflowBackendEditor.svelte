@@ -32,7 +32,7 @@
       <Row title="Name" desc="Referenced by API agent nodes in workflow definitions.">
         {#snippet control()}
           <div class="eliv-set-field">
-            <Input label="Backend name" bind:value={ctrl.name} mono placeholder="spark-local" />
+            <Input label="Backend name" bind:value={ctrl.name} mono placeholder="local-llm" />
           </div>
         {/snippet}
       </Row>
@@ -52,7 +52,7 @@
       <Row title="Base URL" desc="Required for local endpoints; leave blank for official cloud APIs.">
         {#snippet control()}
           <div class="eliv-set-field">
-            <Input label="Base URL" bind:value={ctrl.baseUrl} mono placeholder="http://spark.local:8000" />
+            <Input label="Base URL" bind:value={ctrl.baseUrl} mono placeholder="http://localhost:8000/v1" />
           </div>
         {/snippet}
       </Row>
@@ -75,7 +75,16 @@
       <Row title="Default model" desc="Model ID used when a workflow node does not specify one.">
         {#snippet control()}
           <div class="eliv-set-field">
-            <Input label="Default model" bind:value={ctrl.defaultModel} mono placeholder="qwen3-coder-32b" />
+            <Input
+              label="Default model"
+              bind:value={ctrl.defaultModel}
+              mono
+              placeholder={ctrl.kind === 'anthropic_messages'
+                ? 'claude-sonnet-4-6'
+                : ctrl.kind === 'gemini_interactions'
+                  ? 'gemini-2.5-pro'
+                  : 'model-id'}
+            />
           </div>
         {/snippet}
       </Row>
