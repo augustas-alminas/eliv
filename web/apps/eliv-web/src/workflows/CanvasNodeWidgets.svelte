@@ -1,10 +1,11 @@
 <script lang="ts">
   import { Icon } from 'veil-ui';
   import {
-    canConnectTypes,
     findTypeDescriptor,
+    matchesPortTypeStrictly,
     portColorVar,
     portSemanticTone,
+    socketShapeFor,
     type GraphEdge,
     type GraphNode,
     type ResolvedInputPort,
@@ -80,11 +81,11 @@
 
   function isCompat(typeId: string): boolean | null {
     if (wireDrag === null || wireDrag.side !== 'from_output' || wireDrag.nodeId === node.id) return null;
-    return canConnectTypes(wireDrag.typeId, typeId, catalog);
+    return matchesPortTypeStrictly(wireDrag.typeId, typeId, catalog);
   }
 
   function shapeOf(typeId: string): string {
-    return findTypeDescriptor(catalog, typeId)?.socket_shape ?? 'circle';
+    return socketShapeFor(typeId, catalog);
   }
 
   function routerBranches(): readonly { readonly port: string; readonly expr: string; readonly idx: number }[] {

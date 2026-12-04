@@ -5,6 +5,7 @@ import {
   connectGraphPorts,
   DEFAULT_NODE_WIDTH,
   INITIAL_VIEWPORT,
+  matchesPortTypeStrictly,
   resolveNodeInputs,
   resolveNodeOutputs,
   socketWorldPosition,
@@ -108,7 +109,9 @@ export function findMagneticSocketTarget(
       if (p === undefined) continue;
       const ok =
         wantSide === 'input'
-          ? canConnectTypes(drag.typeId, p.type_id, catalog)
+          ? 'mode' in p && p.mode === 'widget_or_wire'
+            ? matchesPortTypeStrictly(drag.typeId, p.type_id, catalog)
+            : canConnectTypes(drag.typeId, p.type_id, catalog)
           : canConnectTypes(p.type_id, drag.typeId, catalog);
       if (!ok) continue;
       const off = node.collapsed ? undefined : socketOffsets.get(`${node.id}:${keySide}:${p.id}`);

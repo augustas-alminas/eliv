@@ -2,13 +2,13 @@
   import { Icon } from 'veil-ui';
   import {
     canConnectTypes,
-    findTypeDescriptor,
     isBranchFlowPort,
     normalizeNodeColorKey,
     portColorVar,
     portSemanticTone,
     resolveNodeInputs,
     resolveNodeOutputs,
+    socketShapeFor,
     type GraphEdge,
     type GraphNode,
     type WorkflowCatalogSnapshot,
@@ -87,7 +87,7 @@
   }
 
   function shapeOf(typeId: string): string {
-    return findTypeDescriptor(catalog, typeId)?.socket_shape ?? 'circle';
+    return socketShapeFor(typeId, catalog);
   }
 
   function socketCompat(side: 'input' | 'output', typeId: string): boolean | null {

@@ -12,6 +12,7 @@ import {
   groupCatalogNodes,
   groupSelectionIntoContainer,
   INITIAL_VIEWPORT,
+  matchesPortTypeStrictly,
   nodeSafetyPresentation,
   nodesInsideGroup,
   packSelectionToSubgraph,
@@ -222,9 +223,16 @@ describe('headless canvas ports and validation rules', () => {
     const cycleAttempt = connectGraphPorts(g, 'gh1', 'out', 't1', 'entry', TEST_CATALOG);
     expect(cycleAttempt.error).not.toBeNull();
 
-    // Drag-from-output connection filtering
-    const compat = filterCatalogForConnection(TEST_CATALOG, 'from_output', 'text');
-    expect(compat.map((n) => n.kind)).toEqual(['agent', 'action.github_pr']);
+    // Drag-from-output connection filtering uses strict type matching (no JSON-widget noise, no source-only primitives/triggers)
+    const compatText = filterCatalogForConnection(TEST_CATALOG, 'from_output', 'text');
+    expect(compatText.map((n) => n.kind)).toEqual(['agent', 'action.github_pr']);
+
+    expect(matchesPortTypeStrictly('files', 'json', TEST_CATALOG)).toBe(false);
+    expect(canConnectTypes('files', 'json', TEST_CATALOG)).toBe(true);
+    expect(filterCatalogForConnection(TEST_CATALOG, 'from_output', 'files')).toEqual([]);
+    expect(filterCatalogForConnection(TEST_CATALOG, 'from_input', 'text').map((n) => n.kind)).toEqual([
+      'trigger.action',
+    ]);
   });
 });
 

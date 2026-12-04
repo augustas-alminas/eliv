@@ -222,18 +222,30 @@ export function portSemanticTone(portId: string, portTypeId: string): PortSemant
   return 'accent';
 }
 
-/** Mirrors Rust `TypeRegistry::can_connect`: exact match, `json` universal sink, and `text` <-> enum coercion. */
-export function canConnectTypes(fromType: string, toType: string, catalog: WorkflowCatalogSnapshot | null): boolean {
+/** True when `fromType` matches `toType` directly (exact match or text <-> enum), without widening into `json`. */
+export function matchesPortTypeStrictly(
+  fromType: string,
+  toType: string,
+  catalog: WorkflowCatalogSnapshot | null,
+): boolean {
   if (fromType === toType) return true;
   if (fromType === 'flow' || toType === 'flow') return false;
   if (fromType === 'tool' || toType === 'tool') return false;
   if (fromType === 'skill' || toType === 'skill') return false;
-  if (toType === 'json') return true;
   const toDesc = findTypeDescriptor(catalog, toType);
   const fromDesc = findTypeDescriptor(catalog, fromType);
   if (fromType === 'text' && isEnumDescriptor(toDesc)) return true;
   if (isEnumDescriptor(fromDesc) && toType === 'text') return true;
   return false;
+}
+
+/** Mirrors Rust `TypeRegistry::can_connect`: exact match, `json` universal sink, and `text` <-> enum coercion. */
+export function canConnectTypes(fromType: string, toType: string, catalog: WorkflowCatalogSnapshot | null): boolean {
+  if (matchesPortTypeStrictly(fromType, toType, catalog)) return true;
+  if (fromType === 'flow' || toType === 'flow') return false;
+  if (fromType === 'tool' || toType === 'tool') return false;
+  if (fromType === 'skill' || toType === 'skill') return false;
+  return toType === 'json';
 }
 
 export function edgeKindForType(typeId: string): EdgeKind {
@@ -270,7 +282,11 @@ export function portColorVar(typeId: string, tone: PortSemanticTone = null): str
   }
 }
 
-/** Filters catalog nodes to those offering a compatible socket when dragging a wire into empty canvas. */
+function isSourceOnlyNode(kind: string): boolean {
+  return kind.startsWith('trigger.') || kind.startsWith('primitive.');
+}
+
+/** Filters catalog nodes to those directly accepting/producing the dragged wire type. */
 export function filterCatalogForConnection(
   catalog: WorkflowCatalogSnapshot | null,
   dragSide: 'from_output' | 'from_input',
@@ -280,13 +296,19 @@ export function filterCatalogForConnection(
   return catalog.nodes.filter((desc) => {
     if (desc.kind === 'subgraph.input' || desc.kind === 'subgraph.output') return false;
     if (dragSide === 'from_output') {
-      return desc.inputs.some((i) => i.mode !== 'policy_static' && canConnectTypes(dragTypeId, i.type_id, catalog));
+      if (isSourceOnlyNode(desc.kind)) return false;
+      return desc.inputs.some(
+        (i) => i.mode !== 'policy_static' && matchesPortTypeStrictly(dragTypeId, i.type_id, catalog),
+      );
     }
-    return desc.outputs.some((o) => canConnectTypes(o.type_id, dragTypeId, catalog));
+    if (dragTypeId === 'json') {
+      return desc.outputs.some((o) => canConnectTypes(o.type_id, dragTypeId, catalog));
+    }
+    return desc.outputs.some((o) => matchesPortTypeStrictly(o.type_id, dragTypeId, catalog));
   });
 }
 
-/** Finds the first compatible port ID on a newly added node to auto-connect a dropped wire. */
+/** Finds the best compatible port ID on a newly added node to auto-connect a dropped wire. */
 export function findCompatiblePortId(
   node: GraphNode,
   dragSide: 'from_output' | 'from_input',
@@ -294,13 +316,19 @@ export function findCompatiblePortId(
   catalog: WorkflowCatalogSnapshot | null,
 ): string | null {
   if (dragSide === 'from_output') {
-    const ins = resolveNodeInputs(node, catalog);
-    const wireMatch = ins.find((i) => i.mode === 'wire_only' && canConnectTypes(dragTypeId, i.type_id, catalog));
-    if (wireMatch !== undefined) return wireMatch.id;
-    const anyMatch = ins.find((i) => i.mode !== 'policy_static' && canConnectTypes(dragTypeId, i.type_id, catalog));
-    return anyMatch?.id ?? null;
+    const ins = resolveNodeInputs(node, catalog).filter((i) => i.mode !== 'policy_static');
+    const strictWire = ins.find(
+      (i) => i.mode === 'wire_only' && matchesPortTypeStrictly(dragTypeId, i.type_id, catalog),
+    );
+    if (strictWire !== undefined) return strictWire.id;
+    const strictAny = ins.find((i) => matchesPortTypeStrictly(dragTypeId, i.type_id, catalog));
+    if (strictAny !== undefined) return strictAny.id;
+    const coercedWire = ins.find((i) => i.mode === 'wire_only' && canConnectTypes(dragTypeId, i.type_id, catalog));
+    if (coercedWire !== undefined) return coercedWire.id;
+    return ins.find((i) => canConnectTypes(dragTypeId, i.type_id, catalog))?.id ?? null;
   }
   const outs = resolveNodeOutputs(node, catalog);
-  const match = outs.find((o) => canConnectTypes(o.type_id, dragTypeId, catalog));
-  return match?.id ?? null;
+  const strict = outs.find((o) => matchesPortTypeStrictly(o.type_id, dragTypeId, catalog));
+  if (strict !== undefined) return strict.id;
+  return outs.find((o) => canConnectTypes(o.type_id, dragTypeId, catalog))?.id ?? null;
 }

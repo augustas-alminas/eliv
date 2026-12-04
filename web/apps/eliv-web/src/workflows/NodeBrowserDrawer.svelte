@@ -5,6 +5,7 @@
     compareCategories,
     filterCatalogForConnection,
     groupCatalogNodes,
+    matchesPortTypeStrictly,
     sortCatalogNodes,
     type CanvasPoint,
     type InputSpec,
@@ -54,20 +55,27 @@
   const activeFilter = $derived(showAllOverride ? null : connectionFilter);
 
   function matchedAutoInput(desc: NodeDescriptor): InputSpec | null {
-    if (activeFilter === null || activeFilter.side !== 'from_output') return null;
-    const wire = desc.inputs.find(
-      (i) => i.mode === 'wire_only' && canConnectTypes(activeFilter.typeId, i.type_id, catalog),
+    if (connectionFilter === null || connectionFilter.side !== 'from_output') return null;
+    const ins = desc.inputs.filter((i) => i.mode !== 'policy_static');
+    const strictWire = ins.find(
+      (i) => i.mode === 'wire_only' && matchesPortTypeStrictly(connectionFilter.typeId, i.type_id, catalog),
     );
-    if (wire !== undefined) return wire;
-    return (
-      desc.inputs.find((i) => i.mode !== 'policy_static' && canConnectTypes(activeFilter.typeId, i.type_id, catalog)) ??
-      null
+    if (strictWire !== undefined) return strictWire;
+    const strictAny = ins.find((i) => matchesPortTypeStrictly(connectionFilter.typeId, i.type_id, catalog));
+    if (strictAny !== undefined) return strictAny;
+    if (!showAllOverride) return null;
+    const coercedWire = ins.find(
+      (i) => i.mode === 'wire_only' && canConnectTypes(connectionFilter.typeId, i.type_id, catalog),
     );
+    return coercedWire ?? ins.find((i) => canConnectTypes(connectionFilter.typeId, i.type_id, catalog)) ?? null;
   }
 
   function matchedAutoOutput(desc: NodeDescriptor): OutputSpec | null {
-    if (activeFilter === null || activeFilter.side !== 'from_input') return null;
-    return desc.outputs.find((o) => canConnectTypes(o.type_id, activeFilter.typeId, catalog)) ?? null;
+    if (connectionFilter === null || connectionFilter.side !== 'from_input') return null;
+    const strict = desc.outputs.find((o) => matchesPortTypeStrictly(o.type_id, connectionFilter.typeId, catalog));
+    if (strict !== undefined) return strict;
+    if (!showAllOverride && connectionFilter.typeId !== 'json') return null;
+    return desc.outputs.find((o) => canConnectTypes(o.type_id, connectionFilter.typeId, catalog)) ?? null;
   }
 
   const baseNodes = $derived.by((): readonly NodeDescriptor[] => {
@@ -161,6 +169,12 @@
   }
 
   function metaHintOf(desc: NodeDescriptor): string | null {
+    if (connectionFilter !== null) {
+      const autoIn = matchedAutoInput(desc);
+      if (autoIn !== null) return `→ ${autoIn.label}`;
+      const autoOut = matchedAutoOutput(desc);
+      if (autoOut !== null) return `${autoOut.label} →`;
+    }
     if (groupedView) return desc.subcategory ?? null;
     if (activeCategory === 'All') {
       return desc.subcategory !== undefined && desc.subcategory !== null
@@ -221,7 +235,7 @@
             ({connectionFilter.typeId.toUpperCase()})
           </span>
           <Button variant="ghost" size="sm" onclick={() => (showAllOverride = !showAllOverride)}>
-            {showAllOverride ? 'Compatible only' : 'Show all'}
+            {showAllOverride ? `Matching ${connectionFilter.typeId.toUpperCase()} only` : 'Show all nodes'}
           </Button>
         </div>
       {/if}
