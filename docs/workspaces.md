@@ -92,9 +92,12 @@ never wrapped a few characters at a time.
 The `Git` row goes (Changes sits above it). The profile pill on the collapsed header shows only while Details is
 collapsed, so the open section never states it twice.
 
-The card's line comes from the session's own repos, at most six, in Branch mode, probed asynchronously and never
-inline on a request. Changes opens in Branch mode in a wrapper (Working in a single repo), so the sidebar and the card
-agree. Its totals count every file; only the list stops at 300.
+The card's line comes from the session's repos, at most six, in that session's chosen Changes mode (persisted in
+`session_ui_state.changes_mode`, defaulting to Branch in a wrapper and Working in a single repo), probed asynchronously
+and never inline on a request. Because both the Changes sidebar and the rail card follow the same per-session choice,
+their counts stay in agreement; in a wrapper's Working mode, an existing task worktree with a clean working tree keeps
+its task label with no diff counts and shows "Clean working tree." in Changes. Totals count every file; only the list
+stops at 300.
 
 ### Pull requests
 

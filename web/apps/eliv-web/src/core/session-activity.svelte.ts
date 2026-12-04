@@ -3,20 +3,27 @@ import type { ApiClient } from './api';
 import { normalizePathKey } from './store-helpers';
 import type { DiffMode, SessionChangesResponse, SessionRepoEntry } from './types';
 
+export type SessionActivityApi = Pick<ApiClient, 'listSessionRepos' | 'getSessionChanges' | 'addSessionRepo'>;
+
 export class SessionActivityStore {
-  readonly #api: ApiClient;
+  readonly #api: SessionActivityApi;
   repos = $state.raw<readonly SessionRepoEntry[]>([]);
   changes = $state.raw<SessionChangesResponse | null>(null);
-  /** `null` until the first load picks the layout's default (`getSessionChanges`); reset per session. */
+  /** `null` until seeded from saved session UI state or resolved by the first `getSessionChanges` response. */
   mode = $state<DiffMode | null>(null);
   loadingChanges = $state(false);
   changesError = $state<string | null>(null);
   #sessionId: string | null = null;
   #reposEpoch = 0;
   #changesEpoch = 0;
+  #persistMode: ((sessionId: string, mode: DiffMode) => Promise<void>) | null = null;
 
-  constructor(api: ApiClient) {
+  constructor(api: SessionActivityApi) {
     this.#api = api;
+  }
+
+  bindPersist(persistMode: (sessionId: string, mode: DiffMode) => Promise<void>): void {
+    this.#persistMode = persistMode;
   }
 
   /** Fast path -> git status code map (`M`, `A`, `D`, `?`, `R`) used to annotate the docked File Tree. */
@@ -32,17 +39,42 @@ export class SessionActivityStore {
     return map;
   });
 
-  bindSession(sessionId: string | null): void {
+  bindSession(sessionId: string | null, savedMode?: DiffMode): void {
     if (this.#sessionId === sessionId) return;
     this.#sessionId = sessionId;
     this.#reposEpoch += 1;
     this.#changesEpoch += 1;
     this.repos = [];
     this.changes = null;
-    this.mode = null;
+    this.mode = savedMode ?? null;
     this.changesError = null;
     this.loadingChanges = false;
     if (sessionId !== null) void this.loadRepos(sessionId);
+  }
+
+  /** Syncs a persisted mode from bootstrap or another client's `session.ui_state_updated` event. */
+  syncMode(sessionId: string, savedMode: DiffMode | undefined): void {
+    if (this.#sessionId !== sessionId || savedMode === undefined || this.mode === savedMode) return;
+    this.mode = savedMode;
+    if (this.changes !== null || this.loadingChanges) {
+      void this.loadChanges(sessionId, savedMode);
+    }
+  }
+
+  async setMode(sessionId: string, mode: DiffMode): Promise<void> {
+    if (this.#sessionId !== sessionId) return;
+    if (this.mode === mode && this.changes !== null) return;
+    this.mode = mode;
+    const epoch = ++this.#changesEpoch;
+    if (this.#persistMode !== null) {
+      try {
+        await this.#persistMode(sessionId, mode);
+      } catch {
+        // Fall through so loadChanges still updates or surfaces connectivity errors cleanly.
+      }
+    }
+    if (epoch !== this.#changesEpoch || this.#sessionId !== sessionId || this.mode !== mode) return;
+    await this.loadChanges(sessionId, mode);
   }
 
   async loadRepos(sessionId: string): Promise<void> {
@@ -57,6 +89,7 @@ export class SessionActivityStore {
   }
 
   async loadChanges(sessionId: string, nextMode?: DiffMode): Promise<void> {
+    if (this.#sessionId !== sessionId) return;
     if (nextMode !== undefined) this.mode = nextMode;
     const mode = this.mode ?? undefined;
     const epoch = ++this.#changesEpoch;

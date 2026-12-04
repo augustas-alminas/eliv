@@ -332,8 +332,14 @@ pub fn probe_wrapper_repo(
 }
 
 /// One session's view of a wrapper repo's probe: the files it wrote marked, a shared checkout narrowed to just those
-/// (totals recounted). `None` when nothing is left; the starting folder is never a fallback.
-pub fn session_view(report: &GitChangesReport, touched: &HashSet<String>) -> Option<GitChangesReport> {
+/// (totals recounted). In `Working` mode an own task repo stays visible even when its working tree is clean so the
+/// sidebar shows "Clean working tree." and the rail card keeps the task label; empty shared repos and empty Branch
+/// views are dropped, and the starting folder is never a fallback.
+pub fn session_view(
+    report: &GitChangesReport,
+    touched: &HashSet<String>,
+    mode: DiffMode,
+) -> Option<GitChangesReport> {
     let view = if report.scope.as_deref() == Some(RepoScope::Shared.as_str()) {
         let files: Vec<git::GitChangedFile> = report
             .files
@@ -356,7 +362,9 @@ pub fn session_view(report: &GitChangesReport, touched: &HashSet<String>) -> Opt
         git::mark_touched(&mut view, touched);
         view
     };
-    (!view.files.is_empty()).then_some(view)
+    let keep = !view.files.is_empty()
+        || (mode == DiffMode::Working && view.scope.as_deref() == Some(RepoScope::Own.as_str()));
+    keep.then_some(view)
 }
 
 fn clone_without_files(report: &GitChangesReport) -> GitChangesReport {
@@ -375,9 +383,9 @@ fn clone_without_files(report: &GitChangesReport) -> GitChangesReport {
     }
 }
 
-/// The one line the rail card shows for a wrapper session's own work, from its uncapped Branch-mode views
-/// (`session_view`): its latest task (or branch, or repo), how many others it touched, and the totals since each task
-/// branch forked (plus the files it wrote in shared repos). `None` when the session changed nothing.
+/// The one line the rail card shows for a wrapper session's own work, from its uncapped views (`session_view`) in the
+/// session's chosen comparison mode: its latest task (or branch, or repo), how many others it touched, and the totals
+/// (plus any files it wrote in shared repos). `None` when nothing is visible.
 pub fn summarize_work(views: &[GitChangesReport], probed_at: i64) -> Option<SessionWork> {
     // Tasks name the work, most recent first; a shared checkout only names it when no task was touched.
     let mut tasks: Vec<String> = Vec::new();
@@ -445,12 +453,21 @@ mod tests {
         session_repo_roots(repos)
             .iter()
             .map(|repo| probe_wrapper_repo(repo, root, mode, &[], None))
-            .filter_map(|report| session_view(&report, touched))
+            .filter_map(|report| session_view(&report, touched, mode))
             .collect()
     }
 
+    fn work_line_in(
+        repos: &[String],
+        root: &Path,
+        mode: DiffMode,
+        touched: &HashSet<String>,
+    ) -> Option<SessionWork> {
+        summarize_work(&changes(repos, root, mode, touched), 7)
+    }
+
     fn work_line(repos: &[String], root: &Path, touched: &HashSet<String>) -> Option<SessionWork> {
-        summarize_work(&changes(repos, root, DiffMode::Branch, touched), 7)
+        work_line_in(repos, root, DiffMode::Branch, touched)
     }
 
     #[test]
@@ -616,6 +633,61 @@ mod tests {
         let work = work_line(&shared_only, &root, &touched).expect("work");
         assert_eq!((work.label.as_str(), work.extra), ("repos/handbook", 0));
         assert!(work_line(&[], &root, &touched).is_none());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn wrapper_working_mode_keeps_clean_task_worktree_label_and_drops_clean_shared_repo() {
+        let root = temp("clean-working");
+        let handbook = root.join("repos/handbook");
+        std::fs::create_dir_all(&handbook).unwrap();
+        git(&handbook, &["init", "-q", "-b", "main"]);
+        std::fs::write(handbook.join("a.md"), "one\n").unwrap();
+        git(&handbook, &["add", "."]);
+        git(&handbook, &["commit", "-q", "-m", "init"]);
+        let task = root.join("worktrees/clean-task/handbook");
+        git(
+            &handbook,
+            &["worktree", "add", "-q", "-b", "feat/clean-task", task.to_str().unwrap()],
+        );
+        // Commit branch work so the task worktree has Branch changes but a clean working tree.
+        std::fs::write(task.join("committed.md"), "line1\nline2\nline3\n").unwrap();
+        git(&task, &["add", "."]);
+        git(&task, &["commit", "-q", "-m", "branch work"]);
+
+        let empty_touched = HashSet::new();
+        let repos = vec![normalize_path(&task), normalize_path(&handbook)];
+
+        // Branch mode reports the committed lines; shared clean repo is dropped.
+        let branch_reports = changes(&repos, &root, DiffMode::Branch, &empty_touched);
+        assert_eq!(branch_reports.len(), 1);
+        assert_eq!(branch_reports[0].total_insertions, 3);
+        let branch_work = work_line_in(&repos, &root, DiffMode::Branch, &empty_touched).expect("branch work");
+        assert_eq!((branch_work.label.as_str(), branch_work.files, branch_work.insertions), ("clean-task", 1, 3));
+
+        // Working mode keeps the own task worktree with 0 changes (label preserved, counts zero) and drops shared.
+        let working_reports = changes(&repos, &root, DiffMode::Working, &empty_touched);
+        assert_eq!(working_reports.len(), 1);
+        assert_eq!(working_reports[0].task.as_deref(), Some("clean-task"));
+        assert!(working_reports[0].files.is_empty());
+        assert_eq!((working_reports[0].total_insertions, working_reports[0].total_deletions), (0, 0));
+        let working_work = work_line_in(&repos, &root, DiffMode::Working, &empty_touched).expect("working work");
+        assert_eq!(
+            (working_work.label.as_str(), working_work.files, working_work.insertions, working_work.deletions),
+            ("clean-task", 0, 0, 0)
+        );
+
+        // Shared-only clean repo still disappears in Working mode.
+        assert!(changes(&[normalize_path(&handbook)], &root, DiffMode::Working, &empty_touched).is_empty());
+        assert!(work_line_in(&[normalize_path(&handbook)], &root, DiffMode::Working, &empty_touched).is_none());
+
+        // Adding uncommitted edits shows only those uncommitted lines in Working mode vs full branch total in Branch.
+        std::fs::write(task.join("wip.md"), "wip\n").unwrap();
+        let working_dirty = work_line_in(&repos, &root, DiffMode::Working, &empty_touched).expect("dirty working");
+        assert_eq!((working_dirty.files, working_dirty.insertions), (1, 1));
+        let branch_dirty = work_line_in(&repos, &root, DiffMode::Branch, &empty_touched).expect("dirty branch");
+        assert_eq!((branch_dirty.files, branch_dirty.insertions), (2, 4));
+
         let _ = std::fs::remove_dir_all(root);
     }
 }

@@ -8,7 +8,9 @@ import type {
   SessionUiServerState,
   WorkbenchState,
 } from './preferences-types';
+import type { SessionActivityStore } from './session-activity.svelte';
 import {
+  patchSessionUi,
   sessionUiFromServer,
   sessionUiMapFromServer,
   sessionUiPatchToServer,
@@ -30,6 +32,8 @@ export interface PreferencesHost {
   readonly termPrefs: TerminalPrefsStore;
   readonly cacheWarnings: CacheWarningStore;
   readonly unread: UnreadDoneStore;
+  readonly activity: SessionActivityStore;
+  selectedSessionId: string | null;
   railMode: RailMode;
   railWidth: number;
   railCustomized: boolean;
@@ -87,6 +91,10 @@ export function bindStorePersistence(host: PreferencesHost): void {
       // Ignore transient network errors.
     }
   });
+  host.activity.bindPersist(async (sessionId, mode) => {
+    host.sessionUi = patchSessionUi(host.sessionUi, sessionId, { changesMode: mode });
+    await host.api.prefs.patchSessionUiState(sessionId, { changes_mode: mode });
+  });
 }
 
 export function applyWorkbenchStateSnapshot(host: PreferencesHost, wb: WorkbenchState): void {
@@ -126,6 +134,9 @@ export function hydrateBootstrapPreferences(host: PreferencesHost, data: Bootstr
   }
   if (data.session_ui !== undefined) {
     host.sessionUi = sessionUiMapFromServer(data.session_ui);
+    if (host.selectedSessionId !== null) {
+      host.activity.syncMode(host.selectedSessionId, host.sessionUi[host.selectedSessionId]?.changesMode);
+    }
   }
 }
 
@@ -141,7 +152,9 @@ export function applyPreferencesEvent(host: PreferencesHost, event: ServerEvent)
   }
   if (event.type === 'session.ui_state_updated') {
     const next: SessionUiServerState = event.state;
-    host.sessionUi = { ...host.sessionUi, [event.session_id]: sessionUiFromServer(next) };
+    const parsed = sessionUiFromServer(next);
+    host.sessionUi = { ...host.sessionUi, [event.session_id]: parsed };
+    host.activity.syncMode(event.session_id, parsed.changesMode);
     return true;
   }
   return false;

@@ -68,14 +68,12 @@ pub(crate) async fn patch_session_ui_state(
     Path(id): Path<String>,
     Json(patch): Json<SessionUiPatch>,
 ) -> Result<Json<SessionUiState>, ApiError> {
-    if state
+    let session = state
         .db
         .get_session(&id)
         .map_err(|e| ApiError::internal(e.to_string()))?
-        .is_none()
-    {
-        return Err(ApiError::not_found(format!("Session {id} not found")));
-    }
+        .ok_or_else(|| ApiError::not_found(format!("Session {id} not found")))?;
+    let before_mode = state.effective_changes_mode(&id, &session.project_id);
     let mut current = state
         .db
         .get_session_ui_state(&id)
@@ -87,9 +85,15 @@ pub(crate) async fn patch_session_ui_state(
         .upsert_session_ui_state(&id, &current)
         .map_err(|e| ApiError::internal(e.to_string()))?;
     state.broadcast(ServerEvent::SessionUiStateUpdated {
-        session_id: id,
+        session_id: id.clone(),
         state: current.clone(),
     });
+    let after_mode = state.effective_changes_mode(&id, &session.project_id);
+    if after_mode != before_mode {
+        let since = std::time::Instant::now();
+        state.record_changes_mode_refresh(&id, after_mode, since);
+        state.spawn_git_refresh_since(id, session.cwd, since);
+    }
     Ok(Json(current))
 }
 

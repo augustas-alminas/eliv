@@ -1809,6 +1809,7 @@ async fn delete_session(
         state.clear_session_subagents(sid);
         state.clear_session_spawned_version(sid);
         state.clear_session_attention_cache(sid);
+        state.clear_session_git_caches(sid);
         state.kill_session_companions(sid);
         state.pty.kill(sid);
     }
@@ -2171,26 +2172,29 @@ async fn get_session_changes(
 
     backfill_session_activity_from_transcript(&state, &session).await;
 
-    // Without a mode, a wrapper opens in Branch mode (its task worktrees' work since they forked) and a single repo in
-    // Working (`docs/workspaces.md` §4).
+    // Without an explicit query mode, honor the session's persisted choice, falling back to the layout default
+    // (Branch in a wrapper, Working in a single repo; `docs/workspaces.md` §4–5).
+    let effective = state.effective_changes_mode(&session.id, &session.project_id);
     let mode = match query.mode.as_deref() {
         Some(raw) => eliv_core::git::DiffMode::parse(Some(raw)),
-        None if state.layout_of(&session.project_id) == eliv_core::workspace::WorkspaceLayout::Wrapper => {
-            eliv_core::git::DiffMode::Branch
-        }
-        None => eliv_core::git::DiffMode::Working,
+        None => effective,
     };
-    let since = std::time::Instant::now();
+    let since = state
+        .take_changes_mode_refresh(&session.id, mode)
+        .unwrap_or_else(std::time::Instant::now);
     let changes = crate::git_probes::session_changes(&state, &session, mode, since).await;
     let wrapper = changes.layout == eliv_core::workspace::WorkspaceLayout::Wrapper;
-    if wrapper {
-        // Keep the rail card's work line in step with what the sidebar shows; in Branch mode it reuses these probes.
-        state.spawn_git_refresh_since(session.id.clone(), session.cwd.clone(), since);
-    }
     let total_files = changes.repos.iter().map(|r| r.files.len()).sum();
     let total_insertions = changes.repos.iter().map(|r| r.total_insertions).sum();
     let total_deletions = changes.repos.iter().map(|r| r.total_deletions).sum();
-    let mut repos = changes.repos;
+    let mut repos = changes.repos.clone();
+    // Keep the rail card's work line and counts in step with the sidebar using these exact probes, re-checking
+    // effective mode after the async probe so a superseded mode cannot overwrite a newer switch.
+    if mode == state.effective_changes_mode(&session.id, &session.project_id)
+        && let Ok(Some(fresh_session)) = state.db.get_session(&session.id)
+    {
+        state.apply_session_changes(fresh_session, mode, changes);
+    }
     for repo in &mut repos {
         eliv_core::git::cap_files(repo);
     }
@@ -4090,6 +4094,321 @@ mod tests {
             assert!(!state.apply_terminal_status(sid, &osc(Osc7501State::Error, Some("boom")), true));
             assert_eq!(state.db.get_session(sid).unwrap().unwrap().status, initial);
         }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn run_test_git(dir: &std::path::Path, args: &[&str]) {
+        let out = std::process::Command::new("git")
+            .args([
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.com",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .expect("git");
+        assert!(
+            out.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    async fn wait_for_session_upsert(
+        rx: &mut tokio::sync::broadcast::Receiver<ServerEvent>,
+        session_id: &str,
+    ) -> eliv_core::SessionView {
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                if let Ok(ServerEvent::SessionUpsert { session }) = rx.recv().await
+                    && session.session.id == session_id
+                {
+                    return session;
+                }
+            }
+        })
+        .await
+        .expect("timed out waiting for SessionUpsert")
+    }
+
+    #[tokio::test]
+    async fn changes_mode_persists_per_session_and_drives_wrapper_rail_counts() {
+        let (state, dir) = test_state();
+        let wrapper = dir.join("ws");
+        let main_repo = wrapper.join("repos/app");
+        let worktree = wrapper.join("worktrees/fix-counts/app");
+        std::fs::create_dir_all(&main_repo).unwrap();
+        run_test_git(&wrapper, &["init", "-q", "-b", "main"]);
+        run_test_git(&main_repo, &["init", "-q", "-b", "main"]);
+        std::fs::write(main_repo.join("base.txt"), "base\n").unwrap();
+        run_test_git(&main_repo, &["add", "."]);
+        run_test_git(&main_repo, &["commit", "-q", "-m", "init"]);
+        run_test_git(
+            &main_repo,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "feat/fix-counts",
+                worktree.to_str().unwrap(),
+            ],
+        );
+        // Commit 3 lines on the task branch, then add 1 uncommitted working line.
+        std::fs::write(worktree.join("committed.txt"), "a\nb\nc\n").unwrap();
+        run_test_git(&worktree, &["add", "."]);
+        run_test_git(&worktree, &["commit", "-q", "-m", "branch work"]);
+        std::fs::write(worktree.join("wip.txt"), "wip\n").unwrap();
+
+        let wrapper_norm = normalize_path(&wrapper);
+        let worktree_norm = normalize_path(&worktree);
+        let project = state
+            .db
+            .upsert_project("ws", "ws", &wrapper_norm, None)
+            .unwrap();
+        state.detect_project_layouts().await;
+        state
+            .db
+            .create_session(NewSession {
+                id: "s-wrap",
+                project_id: &project.id,
+                profile_name: "claude",
+                harness: eliv_core::HarnessKind::Claude,
+                kind: SessionKind::Interactive,
+                parent_session_id: None,
+                title: "Wrapper session",
+                title_source: TitleSource::User,
+                status: SessionStatus::Idle,
+                cwd: &wrapper_norm,
+                native_session_id: None,
+                transcript_path: None,
+                git: GitSnapshot::default(),
+                created_at: None,
+                last_activity_at: None,
+            })
+            .unwrap();
+        state
+            .db
+            .record_session_repo("s-wrap", &worktree_norm)
+            .unwrap();
+
+        // 1. Default without stored mode opens in Branch mode and updates rail work to Branch totals (+4).
+        let Json(initial) = get_session_changes(
+            State(Arc::clone(&state)),
+            Path("s-wrap".to_string()),
+            Query(ChangesQuery::default()),
+        )
+        .await
+        .expect("initial changes");
+        assert_eq!(initial.layout, "wrapper");
+        assert_eq!(initial.mode, "branch");
+        assert_eq!((initial.total_files, initial.total_insertions), (2, 4));
+        let rec = state.db.get_session("s-wrap").unwrap().unwrap();
+        let view = state.session_view(rec);
+        let work = view.work.expect("wrapper work");
+        assert_eq!((work.label.as_str(), work.files, work.insertions), ("fix-counts", 2, 4));
+
+        // 2. Patching changes_mode="working" persists it and refreshes rail work asynchronously to Working (+1).
+        let mut rx = state.events_tx.subscribe();
+        let Json(sui) = crate::preferences::patch_session_ui_state(
+            State(Arc::clone(&state)),
+            Path("s-wrap".to_string()),
+            Json(eliv_core::preferences::SessionUiPatch {
+                changes_mode: Some(Some("working".to_string())),
+                ..eliv_core::preferences::SessionUiPatch::default()
+            }),
+        )
+        .await
+        .expect("patch working");
+        assert_eq!(sui.changes_mode.as_deref(), Some("working"));
+        let updated = wait_for_session_upsert(&mut rx, "s-wrap").await;
+        let work = updated.work.expect("working work");
+        assert_eq!((work.label.as_str(), work.files, work.insertions), ("fix-counts", 1, 1));
+
+        // 3. Subsequent GET /changes without ?mode= remembers "working".
+        let Json(remembered) = get_session_changes(
+            State(Arc::clone(&state)),
+            Path("s-wrap".to_string()),
+            Query(ChangesQuery::default()),
+        )
+        .await
+        .expect("remembered changes");
+        assert_eq!(remembered.mode, "working");
+        assert_eq!((remembered.total_files, remembered.total_insertions), (1, 1));
+
+        // 4. Explicit read-only ?mode=branch returns Branch totals without clobbering rail work (still Working).
+        let Json(peek) = get_session_changes(
+            State(Arc::clone(&state)),
+            Path("s-wrap".to_string()),
+            Query(ChangesQuery {
+                mode: Some("branch".to_string()),
+            }),
+        )
+        .await
+        .expect("peek branch");
+        assert_eq!(peek.mode, "branch");
+        assert_eq!((peek.total_files, peek.total_insertions), (2, 4));
+        let still_working = state
+            .session_view(state.db.get_session("s-wrap").unwrap().unwrap())
+            .work
+            .expect("still working");
+        assert_eq!((still_working.files, still_working.insertions), (1, 1));
+
+        // 5. Removing uncommitted wip leaves a clean working tree: Changes keeps the task repo and rail keeps label with 0 counts.
+        std::fs::remove_file(worktree.join("wip.txt")).unwrap();
+        let Json(clean) = get_session_changes(
+            State(Arc::clone(&state)),
+            Path("s-wrap".to_string()),
+            Query(ChangesQuery::default()),
+        )
+        .await
+        .expect("clean working");
+        assert_eq!(clean.mode, "working");
+        assert_eq!(clean.repos.len(), 1);
+        assert_eq!(clean.repos[0].task.as_deref(), Some("fix-counts"));
+        assert!(clean.repos[0].files.is_empty());
+        assert_eq!((clean.total_files, clean.total_insertions), (0, 0));
+        let clean_work = state
+            .session_view(state.db.get_session("s-wrap").unwrap().unwrap())
+            .work
+            .expect("clean task label preserved");
+        assert_eq!(
+            (clean_work.label.as_str(), clean_work.files, clean_work.insertions, clean_work.deletions),
+            ("fix-counts", 0, 0, 0)
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn changes_mode_persists_per_session_and_drives_single_repo_rail_counts() {
+        let (state, dir) = test_state();
+        let repo = dir.join("single");
+        std::fs::create_dir_all(&repo).unwrap();
+        run_test_git(&repo, &["init", "-q", "-b", "main"]);
+        std::fs::write(repo.join("base.txt"), "base\n").unwrap();
+        run_test_git(&repo, &["add", "."]);
+        run_test_git(&repo, &["commit", "-q", "-m", "init"]);
+        run_test_git(&repo, &["checkout", "-q", "-b", "feat/single-mode"]);
+        // Commit 3 lines on the feature branch, plus 1 untracked working line.
+        std::fs::write(repo.join("committed.txt"), "1\n2\n3\n").unwrap();
+        run_test_git(&repo, &["add", "."]);
+        run_test_git(&repo, &["commit", "-q", "-m", "branch commit"]);
+        std::fs::write(repo.join("untracked.txt"), "draft\n").unwrap();
+
+        let repo_norm = normalize_path(&repo);
+        let project = state
+            .db
+            .upsert_project("single", "single", &repo_norm, None)
+            .unwrap();
+        state
+            .db
+            .create_session(NewSession {
+                id: "s-single",
+                project_id: &project.id,
+                profile_name: "claude",
+                harness: eliv_core::HarnessKind::Claude,
+                kind: SessionKind::Interactive,
+                parent_session_id: None,
+                title: "Single repo session",
+                title_source: TitleSource::User,
+                status: SessionStatus::Idle,
+                cwd: &repo_norm,
+                native_session_id: None,
+                transcript_path: None,
+                git: GitSnapshot::default(),
+                created_at: None,
+                last_activity_at: None,
+            })
+            .unwrap();
+
+        // 1. Default opens in Working mode and updates git_insertions to match Working (including untracked line).
+        let Json(initial) = get_session_changes(
+            State(Arc::clone(&state)),
+            Path("s-single".to_string()),
+            Query(ChangesQuery::default()),
+        )
+        .await
+        .expect("initial single changes");
+        assert_eq!(initial.layout, "single");
+        assert_eq!(initial.mode, "working");
+        assert_eq!((initial.total_files, initial.total_insertions), (1, 1));
+        let rec = state.db.get_session("s-single").unwrap().unwrap();
+        assert_eq!(rec.git_branch.as_deref(), Some("feat/single-mode"));
+        assert_eq!((rec.git_dirty_files, rec.git_insertions, rec.git_deletions), (Some(1), Some(1), Some(0)));
+
+        // 2. Switching changes_mode="branch" persists it and refreshes git_insertions asynchronously to Branch (+4).
+        let mut rx = state.events_tx.subscribe();
+        let Json(sui) = crate::preferences::patch_session_ui_state(
+            State(Arc::clone(&state)),
+            Path("s-single".to_string()),
+            Json(eliv_core::preferences::SessionUiPatch {
+                changes_mode: Some(Some("branch".to_string())),
+                ..eliv_core::preferences::SessionUiPatch::default()
+            }),
+        )
+        .await
+        .expect("patch branch");
+        assert_eq!(sui.changes_mode.as_deref(), Some("branch"));
+        let updated = wait_for_session_upsert(&mut rx, "s-single").await;
+        assert_eq!(updated.session.git_branch.as_deref(), Some("feat/single-mode"));
+        assert_eq!(
+            (
+                updated.session.git_dirty_files,
+                updated.session.git_insertions,
+                updated.session.git_deletions,
+            ),
+            (Some(2), Some(4), Some(0))
+        );
+
+        // 3. Subsequent GET /changes without ?mode= remembers "branch".
+        let Json(remembered) = get_session_changes(
+            State(Arc::clone(&state)),
+            Path("s-single".to_string()),
+            Query(ChangesQuery::default()),
+        )
+        .await
+        .expect("remembered single branch");
+        assert_eq!(remembered.mode, "branch");
+        assert_eq!((remembered.total_files, remembered.total_insertions), (2, 4));
+
+        // 4. Switching back to "working" restores Working counts (+1), and a file edit right after the
+        // background refresh finishes is immediately visible to GET /changes (no stale mode-switch handoff).
+        let Json(sui) = crate::preferences::patch_session_ui_state(
+            State(Arc::clone(&state)),
+            Path("s-single".to_string()),
+            Json(eliv_core::preferences::SessionUiPatch {
+                changes_mode: Some(Some("working".to_string())),
+                ..eliv_core::preferences::SessionUiPatch::default()
+            }),
+        )
+        .await
+        .expect("patch back to working");
+        assert_eq!(sui.changes_mode.as_deref(), Some("working"));
+        let back = wait_for_session_upsert(&mut rx, "s-single").await;
+        assert_eq!(
+            (
+                back.session.git_dirty_files,
+                back.session.git_insertions,
+                back.session.git_deletions,
+            ),
+            (Some(1), Some(1), Some(0))
+        );
+        std::fs::remove_file(repo.join("untracked.txt")).unwrap();
+        let Json(after_delete) = get_session_changes(
+            State(Arc::clone(&state)),
+            Path("s-single".to_string()),
+            Query(ChangesQuery::default()),
+        )
+        .await
+        .expect("fresh single changes after delete");
+        assert_eq!(after_delete.mode, "working");
+        assert_eq!((after_delete.total_files, after_delete.total_insertions), (0, 0));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

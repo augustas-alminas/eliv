@@ -43,6 +43,7 @@ const VALID_WIDE_LAYOUTS: &[&str] = &["center", "fill"];
 const VALID_RENDERERS: &[&str] = &["webgl", "dom"];
 const VALID_RAIL_MODES: &[&str] = &["flat", "grouped"];
 const VALID_SESSION_MODES: &[&str] = &["terminal", "transcript"];
+const VALID_CHANGES_MODES: &[&str] = &["working", "branch"];
 const VALID_SIDEBAR_SECTIONS: &[&str] = &["actions", "outputs", "prs", "changes", "details"];
 const VALID_CACHE_HARNESSES: &[&str] = &["claude", "agy", "pi"];
 
@@ -87,6 +88,11 @@ pub fn normalize_rail_mode(raw: &str) -> Option<&'static str> {
 pub fn normalize_session_mode(raw: &str) -> Option<&'static str> {
     let trimmed = raw.trim().to_ascii_lowercase();
     VALID_SESSION_MODES.iter().copied().find(|&v| v == trimmed)
+}
+
+pub fn normalize_changes_mode(raw: &str) -> Option<&'static str> {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    VALID_CHANGES_MODES.iter().copied().find(|&v| v == trimmed)
 }
 
 pub fn clamp_font_size(size: u16) -> u16 {
@@ -587,6 +593,8 @@ pub struct SessionUiState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changes_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_tab_id: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub open_tabs: Vec<serde_json::Value>,
@@ -605,6 +613,8 @@ pub struct SessionUiPatch {
     pub tree_root: Option<Option<String>>,
     #[serde(default, deserialize_with = "deserialize_double_option")]
     pub mode: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub changes_mode: Option<Option<String>>,
     #[serde(default, deserialize_with = "deserialize_double_option")]
     pub active_tab_id: Option<Option<String>>,
     pub open_tabs: Option<Vec<serde_json::Value>>,
@@ -660,6 +670,16 @@ pub fn apply_session_ui_patch(
             Some(raw) => Some(
                 normalize_session_mode(&raw)
                     .ok_or_else(|| format!("Invalid session mode: {raw}"))?
+                    .to_string(),
+            ),
+        };
+    }
+    if let Some(changes_mode_opt) = patch.changes_mode {
+        state.changes_mode = match changes_mode_opt {
+            None => None,
+            Some(raw) => Some(
+                normalize_changes_mode(&raw)
+                    .ok_or_else(|| format!("Invalid changes_mode: {raw}"))?
                     .to_string(),
             ),
         };
@@ -1130,6 +1150,7 @@ mod tests {
             SessionUiPatch {
                 preview_open: Some(true),
                 mode: Some(Some("transcript".to_string())),
+                changes_mode: Some(Some("Working".to_string())),
                 open_tabs: Some(vec![serde_json::json!({
                     "kind": "file",
                     "id": "file:/tmp/demo/README.md",
@@ -1140,6 +1161,18 @@ mod tests {
             5000,
         )
         .expect("sui patch");
+        assert_eq!(sui.changes_mode.as_deref(), Some("working"));
+        assert!(
+            apply_session_ui_patch(
+                &mut sui,
+                SessionUiPatch {
+                    changes_mode: Some(Some("invalid".to_string())),
+                    ..SessionUiPatch::default()
+                },
+                5001,
+            )
+            .is_err()
+        );
         db.upsert_session_ui_state("s1", &sui).expect("save sui");
         assert_eq!(
             db.list_session_ui_states(MAX_SESSION_UI_ENTRIES)
@@ -1147,6 +1180,16 @@ mod tests {
                 .get("s1"),
             Some(&sui)
         );
+        apply_session_ui_patch(
+            &mut sui,
+            SessionUiPatch {
+                changes_mode: Some(None),
+                ..SessionUiPatch::default()
+            },
+            5002,
+        )
+        .expect("clear changes_mode");
+        assert_eq!(sui.changes_mode, None);
 
         db.set_session_unread_done("s1", true).expect("unread");
         db.set_session_cache_warning_dismissed("s1", Some(1234))
