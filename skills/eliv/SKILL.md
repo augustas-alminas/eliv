@@ -18,6 +18,9 @@ When running inside ELIV (`ELIV_SESSION_ID` is set), these plain CLI helpers are
 - `eliv runs send (<id>... | --all) [--wait] [--timeout <dur>] "<message>"` — send a follow-up or change of direction to your delegated runs (`-` reads from stdin).
 - `eliv runs list [--all]` — list your delegated runs (or all delegated runs with `--all`).
 - `eliv runs cancel <id>...` — cancel active delegated runs.
+- `eliv workflow list [--project <id>] [--json]` — list configured workflow bindings and whether each is `agent_callable`.
+- `eliv workflow status <run_id> [--json]` — inspect a workflow run's status, step checkpoints, and any pending human approvals.
+- `eliv workflow run <binding_id_or_name> [--input <json_or_text>] [--dry-run] [--wait] [--timeout <dur>] [--json]` — invoke a workflow binding that the user explicitly marked `agent_callable` (returns `403` otherwise; approvals still happen in the ELIV UI).
 
 ## Common Patterns
 

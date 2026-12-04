@@ -8,6 +8,7 @@ repository.workspace = true
 [dependencies]
 anyhow.workspace = true
 axum.workspace = true
+base64.workspace = true
 bytes.workspace = true
 dirs.workspace = true
 eliv-core.workspace = true

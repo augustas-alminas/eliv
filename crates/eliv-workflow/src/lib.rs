@@ -9,16 +9,21 @@
 pub mod api_agent;
 pub mod api_client;
 pub mod catalog;
+pub mod cron;
 pub mod engine;
 pub mod expr;
 pub mod ir;
+pub mod templates;
 pub mod tools;
 pub mod types;
 pub mod validate;
 
 pub use api_agent::{
-    DirectApiAgentEnv, ExitPortSpec, SecretRenderer, run_direct_api_agent, validate_json_schema,
+    DirectApiAgentEnv, ExitPortSpec, SecretRenderer, parse_exit_ports, run_direct_api_agent,
+    validate_json_schema,
 };
+pub use cron::{CronError, CronSchedule, ScheduleDecision};
+pub use templates::{BuiltinTemplateSpec, builtin_templates};
 pub use api_client::{
     ApiChatRequest, ApiChatResponse, ApiClientConfig, ApiClientError, ApiHttpTransport, ApiUsage,
     AttachmentImage, ChatMessage, DirectApiClient, ToolCallRequest, ToolResultMessage, ToolSpec,

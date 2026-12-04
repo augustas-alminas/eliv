@@ -79,6 +79,10 @@ pub fn router(state: Arc<AppState>, ui_dir: Option<PathBuf>) -> Router {
             "/api/workflows/approvals/{id}/decide",
             post(crate::workflows::decide_workflow_approval),
         )
+        .route(
+            "/api/workflows/attachments",
+            post(crate::workflows::upload_workflow_attachment),
+        )
         .route_layer(middleware::from_fn_with_state(
             Arc::clone(&state),
             require_ui_token,
@@ -86,6 +90,7 @@ pub fn router(state: Arc<AppState>, ui_dir: Option<PathBuf>) -> Router {
 
     let api = Router::new()
         .merge(privileged)
+        .route("/api/workflows/status", get(crate::workflows::get_workflow_status))
         .route("/api/workflows/catalog", get(crate::workflows::get_workflow_catalog))
         .route(
             "/api/workflows/validate",
@@ -380,7 +385,7 @@ struct ApiErrorBody {
 #[derive(Debug)]
 pub(crate) struct ApiError {
     status: StatusCode,
-    message: String,
+    pub(crate) message: String,
 }
 
 impl ApiError {
@@ -871,19 +876,19 @@ async fn list_sessions(
 }
 
 #[derive(Debug, Deserialize)]
-struct CreateSessionReq {
-    project_id: String,
-    profile: String,
-    title: Option<String>,
-    cwd: Option<String>,
-    model: Option<String>,
-    effort: Option<String>,
+pub(crate) struct CreateSessionReq {
+    pub project_id: String,
+    pub profile: String,
+    pub title: Option<String>,
+    pub cwd: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
     /// The first message, handed to the harness as it starts (`docs/providers.md` §1.1).
-    prompt: Option<String>,
+    pub prompt: Option<String>,
     /// The draft this session was composed in: the session takes its ID and the draft is removed.
-    draft_id: Option<String>,
-    cols: Option<u16>,
-    rows: Option<u16>,
+    pub draft_id: Option<String>,
+    pub cols: Option<u16>,
+    pub rows: Option<u16>,
 }
 
 fn ensure_provider_ready_for_project(
@@ -920,6 +925,14 @@ async fn create_session(
     State(state): State<Arc<AppState>>,
     Json(req): Json<CreateSessionReq>,
 ) -> Result<(StatusCode, Json<SessionView>), ApiError> {
+    let view = spawn_interactive_session(&state, req).await?;
+    Ok((StatusCode::CREATED, Json(view)))
+}
+
+pub(crate) async fn spawn_interactive_session(
+    state: &Arc<AppState>,
+    req: CreateSessionReq,
+) -> Result<SessionView, ApiError> {
     let project = state
         .db
         .get_project(&req.project_id)
@@ -938,7 +951,7 @@ async fn create_session(
     }
 
     // Gate project-local hook providers (e.g. Antigravity) per project before launching.
-    ensure_provider_ready_for_project(&state, &project, &req.profile, &profile)?;
+    ensure_provider_ready_for_project(state, &project, &req.profile, &profile)?;
     let provider = eliv_providers::provider_for(profile.harness);
 
     let cwd_path = match req.cwd.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -962,7 +975,7 @@ async fn create_session(
 
     let label = profile.label.clone().unwrap_or_else(|| req.profile.clone());
     let mut plan = crate::drafts::LaunchPlan::settle(
-        &state,
+        state,
         provider,
         &label,
         req.prompt.as_deref(),
@@ -1039,7 +1052,7 @@ async fn create_session(
     let cols = req.cols.unwrap_or(120);
     let rows = req.rows.unwrap_or(36);
     // Hold a pulled prompt before spawning so a fast extension pull or instant PTY exit can never race it.
-    plan.prepare_spawn(&state);
+    plan.prepare_spawn(state);
     if let Err(err) = state.spawn_session_pty(
         session_id.clone(),
         profile.harness,
@@ -1049,13 +1062,13 @@ async fn create_session(
     ) {
         // Nothing ran: the row would only be an error entry with no terminal and no transcript. The draft, if there
         // was one, is untouched, so what was written is still there to send again.
-        plan.abort_spawn(&state);
+        plan.abort_spawn(state);
         let _ = state.db.delete_session(&session_id);
         return Err(ApiError::internal(format!("Failed to start session: {err}")));
     }
-    plan.started(&state);
+    plan.started(state);
     crate::preferences::record_session_launch_prefs(
-        &state,
+        state,
         &project.id,
         &req.profile,
         req.model.as_deref(),
@@ -1066,7 +1079,7 @@ async fn create_session(
         session: view.clone(),
     });
     state.spawn_git_refresh(session_id, cwd);
-    Ok((StatusCode::CREATED, Json(view)))
+    Ok(view)
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -2818,6 +2831,9 @@ async fn ingest_hook(
         .delegations
         .handle_hook(&state, &session, prev_status, &norm)
         .await;
+    if session.kind == SessionKind::Workflow {
+        state.workflows.on_session_hook(&state, &session, &norm).await;
+    }
 
     let refresh_cwd = norm.refresh_git.then(|| session.cwd.clone());
     let refresh_sid = session.id.clone();

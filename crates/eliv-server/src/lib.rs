@@ -17,6 +17,7 @@ pub mod state;
 pub mod titles;
 pub mod watcher;
 pub mod workflow_runner;
+pub mod workflow_triggers;
 pub mod workflows;
 
 use anyhow::Result;
@@ -49,6 +50,7 @@ pub fn create_state(
     std::fs::create_dir_all(&data_dir)?;
     let db = Db::open(&ElivConfig::db_path(&data_dir))?;
     db.reconcile_on_startup()?;
+    workflow_triggers::seed_builtin_templates(&db);
 
     let eliv_exe = std::env::current_exe().ok();
     if let Some(ref exe) = eliv_exe {
@@ -95,6 +97,7 @@ pub async fn serve(options: ServeOptions) -> Result<()> {
     search::spawn_indexer(&state);
     let ui_dir = options.ui_dir.or_else(discover_ui_dir);
     state.delegations.spawn_idle_child_sweeper(&state);
+    workflow_triggers::spawn_trigger_loop(&state);
     let app = build_router(Arc::clone(&state), ui_dir.clone());
 
     info!(

@@ -1117,18 +1117,23 @@ impl AppState {
             if info.killed || state.delegations.is_restarting_for_resume(&info.session_id) {
                 return;
             }
-            if let Ok(Some(existing)) = state.db.get_session(&info.session_id)
-                && existing.kind == eliv_core::SessionKind::Delegated
-            {
-                state
-                    .delegations
-                    .on_process_exit(&state, &info.session_id, info.exit_code);
-                if let Ok(Some(updated)) = state.db.get_session(&info.session_id) {
-                    state.broadcast(ServerEvent::SessionUpsert {
-                        session: state.session_view(updated),
-                    });
+            if let Ok(Some(existing)) = state.db.get_session(&info.session_id) {
+                if existing.kind == eliv_core::SessionKind::Delegated {
+                    state
+                        .delegations
+                        .on_process_exit(&state, &info.session_id, info.exit_code);
+                    if let Ok(Some(updated)) = state.db.get_session(&info.session_id) {
+                        state.broadcast(ServerEvent::SessionUpsert {
+                            session: state.session_view(updated),
+                        });
+                    }
+                    return;
                 }
-                return;
+                if existing.kind == eliv_core::SessionKind::Workflow {
+                    state
+                        .workflows
+                        .on_session_exit(&info.session_id, info.exit_code);
+                }
             }
             let status = if info.exit_code == 0 {
                 eliv_core::SessionStatus::Idle

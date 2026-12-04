@@ -1119,7 +1119,7 @@ fn build_initial_user_prompt(ctx: &StepContext, image_count: usize) -> String {
     out
 }
 
-fn parse_exit_ports(inputs: &Value) -> Vec<ExitPortSpec> {
+pub fn parse_exit_ports(inputs: &Value) -> Vec<ExitPortSpec> {
     let mut ports = Vec::new();
     if let Some(arr) = inputs.get("outputs").and_then(Value::as_array) {
         for item in arr {

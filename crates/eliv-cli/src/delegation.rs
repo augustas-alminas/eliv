@@ -622,7 +622,7 @@ fn print_run_block(run: &DelegationRunView, cap_bytes: usize) {
     }
 }
 
-fn extract_api_error(status: u16, body: &str) -> String {
+pub fn extract_api_error(status: u16, body: &str) -> String {
     serde_json::from_str::<Value>(body)
         .ok()
         .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_string))

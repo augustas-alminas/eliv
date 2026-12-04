@@ -1,4 +1,5 @@
 mod delegation;
+mod workflow;
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
@@ -102,6 +103,11 @@ enum Commands {
         #[command(subcommand)]
         action: RunsAction,
     },
+    /// Inspect workflows or invoke explicitly agent-callable workflow bindings
+    Workflow {
+        #[command(subcommand)]
+        action: WorkflowAction,
+    },
     /// Fast internal hook bridge invoked by harness lifecycle hooks
     Hook {
         harness: String,
@@ -145,6 +151,38 @@ enum RunsAction {
     Cancel {
         #[arg(required = true)]
         ids: Vec<String>,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum WorkflowAction {
+    /// List configured workflow bindings (read-only)
+    List {
+        #[arg(long)]
+        project: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show status, steps, and pending approvals for a workflow run
+    Status {
+        run_id: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Invoke an explicitly agent-callable workflow binding (by ID or name)
+    Run {
+        target: String,
+        /// Optional JSON object or plain-text notes (pass `-` to read from stdin)
+        #[arg(long)]
+        input: Option<String>,
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long)]
+        wait: bool,
+        #[arg(long)]
+        timeout: Option<String>,
         #[arg(long)]
         json: bool,
     },
@@ -581,6 +619,35 @@ async fn run_async(cli: Cli) -> Result<i32> {
                 }
                 RunsAction::List { all, json } => delegation::run_list_cmd(&config, all, json),
                 RunsAction::Cancel { ids, json } => delegation::run_cancel_cmd(&config, &ids, json),
+            };
+        }
+        Commands::Workflow { action } => {
+            let config = ElivConfig::load_or_create(&config_path)?;
+            return match action {
+                WorkflowAction::List { project, json } => {
+                    workflow::run_workflow_list(&config, project.as_deref(), json)
+                }
+                WorkflowAction::Status { run_id, json } => {
+                    workflow::run_workflow_status(&config, &run_id, json)
+                }
+                WorkflowAction::Run {
+                    target,
+                    input,
+                    dry_run,
+                    wait,
+                    timeout,
+                    json,
+                } => workflow::run_workflow_invoke(
+                    &config,
+                    workflow::RunWorkflowArgs {
+                        target,
+                        input,
+                        dry_run,
+                        wait,
+                        timeout,
+                        json,
+                    },
+                ),
             };
         }
         Commands::Hook { .. } => unreachable!(),

@@ -755,6 +755,181 @@ pub(crate) async fn decide_workflow_approval(
     Ok(Json(decided))
 }
 
+// ---------------------------------------------------------------------------
+// Attachments upload & lightweight status summary
+// ---------------------------------------------------------------------------
+
+const MAX_ATTACHMENT_BYTES: usize = 16 * 1024 * 1024;
+const MS_PER_DAY_STATUS: i64 = 86_400_000;
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct UploadAttachmentReq {
+    pub filename: String,
+    pub content_base64: String,
+    #[serde(default)]
+    pub mime_type: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct UploadedAttachmentResp {
+    pub path: String,
+    pub filename: String,
+    pub size_bytes: usize,
+    pub mime_type: Option<String>,
+}
+
+pub(crate) async fn upload_workflow_attachment(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<UploadAttachmentReq>,
+) -> Result<(StatusCode, Json<UploadedAttachmentResp>), ApiError> {
+    use base64::Engine as _;
+
+    let raw_b64 = req
+        .content_base64
+        .trim()
+        .split_once(";base64,")
+        .map(|(_, data)| data)
+        .unwrap_or_else(|| req.content_base64.trim());
+
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(raw_b64)
+        .map_err(|e| ApiError::bad_request(format!("Invalid base64 attachment data: {e}")))?;
+    if bytes.is_empty() {
+        return Err(ApiError::bad_request("Attachment cannot be empty"));
+    }
+    if bytes.len() > MAX_ATTACHMENT_BYTES {
+        return Err(ApiError::bad_request(format!(
+            "Attachment exceeds {} MiB limit",
+            MAX_ATTACHMENT_BYTES / (1024 * 1024)
+        )));
+    }
+
+    let safe_name = sanitize_attachment_filename(&req.filename);
+    let mime_type = req.mime_type.or_else(|| {
+        mime_guess::from_path(&safe_name)
+            .first()
+            .map(|m| m.to_string())
+    });
+    let size_bytes = bytes.len();
+    let dir = state
+        .data_dir
+        .join("workflow-attachments")
+        .join(ulid::Ulid::new().to_string());
+    let dest = dir.join(&safe_name);
+    let dest_for_io = dest.clone();
+
+    tokio::task::spawn_blocking(move || {
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(&dest_for_io, &bytes)
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("Attachment write task failed: {e}")))?
+    .map_err(|e| ApiError::internal(format!("Failed to persist attachment: {e}")))?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(UploadedAttachmentResp {
+            path: eliv_core::config::normalize_path(&dest),
+            filename: safe_name,
+            size_bytes,
+            mime_type,
+        }),
+    ))
+}
+
+fn sanitize_attachment_filename(raw: &str) -> String {
+    let base = std::path::Path::new(raw.trim())
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("attachment.bin");
+    let cleaned: String = base
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim_matches('.');
+    if trimmed.is_empty() {
+        "attachment.bin".to_string()
+    } else if trimmed.len() > 120 {
+        trimmed[..120].to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct WorkflowStatusResp {
+    pub configured: bool,
+    pub has_backends: bool,
+    pub has_bindings: bool,
+    pub has_runs: bool,
+    pub has_custom_templates: bool,
+    pub active_runs: usize,
+    pub pending_approvals: usize,
+    pub spent_today_cents: i64,
+    pub gh_status: String,
+    pub ui_token_required: bool,
+}
+
+pub(crate) async fn get_workflow_status(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<WorkflowStatusResp>, ApiError> {
+    let backends = state.db.list_api_backends().map_err(map_core_err)?;
+    let bindings = state.db.list_project_workflows(None).map_err(map_core_err)?;
+    let templates = state.db.list_workflow_templates().map_err(map_core_err)?;
+    let recent_runs = state
+        .db
+        .list_workflow_runs(&WorkflowRunListQuery {
+            limit: Some(50),
+            ..Default::default()
+        })
+        .map_err(map_core_err)?;
+    let pending = state
+        .db
+        .list_workflow_approvals(Some(WorkflowApprovalStatus::Pending))
+        .map_err(map_core_err)?;
+    let now = eliv_core::types::now_ms();
+    let day_start = now - now.rem_euclid(MS_PER_DAY_STATUS);
+    let spent_today_cents = state
+        .db
+        .workflow_spend_cents_since(day_start)
+        .map_err(map_core_err)?;
+
+    let has_backends = !backends.is_empty();
+    let has_bindings = !bindings.is_empty();
+    let has_runs = !recent_runs.is_empty();
+    let has_custom_templates = templates.iter().any(|t| !t.builtin);
+    let active_runs = recent_runs
+        .iter()
+        .filter(|r| matches!(r.status, WorkflowRunStatus::Queued | WorkflowRunStatus::Running))
+        .count();
+    let gh_status = match state.prs.cached_gh_status() {
+        Some(eliv_core::github::GhStatus::Ready) => "ready",
+        Some(eliv_core::github::GhStatus::NotFound) => "not_found",
+        Some(eliv_core::github::GhStatus::NotLoggedIn) => "not_logged_in",
+        None => "unknown",
+    }
+    .to_string();
+
+    Ok(Json(WorkflowStatusResp {
+        configured: has_backends || has_bindings || has_runs || has_custom_templates,
+        has_backends,
+        has_bindings,
+        has_runs,
+        has_custom_templates,
+        active_runs,
+        pending_approvals: pending.len(),
+        spent_today_cents,
+        gh_status,
+        ui_token_required: true,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1215,5 +1390,153 @@ mod tests {
         assert_eq!(llm_calls.load(Ordering::SeqCst), 2);
 
         let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[tokio::test]
+    async fn workflow_status_attachments_and_command_action_work_end_to_end() {
+        use base64::Engine as _;
+
+        let data_dir = std::env::temp_dir().join(format!("eliv-wf-1d-{}", ulid::Ulid::new()));
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let db = Db::open_in_memory().unwrap();
+        crate::workflow_triggers::seed_builtin_templates(&db);
+        let state = Arc::new(
+            AppState::new(
+                ElivConfig::default(),
+                data_dir.join("config.toml"),
+                data_dir.clone(),
+                None,
+                db,
+                PtyManager::new(1024),
+                "http://127.0.0.1:7420".to_string(),
+            )
+            .with_memory_secrets(),
+        );
+        let token = state.ui_token.clone();
+        let app = router(Arc::clone(&state), None);
+
+        // Fresh status with only built-in templates reports configured=false (zero-chrome default!).
+        let st_resp = app
+            .clone()
+            .oneshot(req_builder(Method::GET, "/api/workflows/status", None, None))
+            .await
+            .unwrap();
+        assert_eq!(st_resp.status(), StatusCode::OK);
+        let st_json: Value = serde_json::from_slice(
+            &axum::body::to_bytes(st_resp.into_body(), 16 * 1024).await.unwrap(),
+        )
+        .unwrap();
+        assert_eq!(st_json["configured"], false);
+        assert_eq!(st_json["pending_approvals"], 0);
+
+        // Attachment upload enforces UI token and persists safely.
+        let unauth_att = app
+            .clone()
+            .oneshot(req_builder(
+                Method::POST,
+                "/api/workflows/attachments",
+                None,
+                Some(json!({
+                    "filename": "../evil.png",
+                    "content_base64": base64::engine::general_purpose::STANDARD.encode(b"pngdata")
+                })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(unauth_att.status(), StatusCode::FORBIDDEN);
+
+        let auth_att = app
+            .clone()
+            .oneshot(req_builder(
+                Method::POST,
+                "/api/workflows/attachments",
+                Some(&token),
+                Some(json!({
+                    "filename": "../screen 1.png",
+                    "content_base64": base64::engine::general_purpose::STANDARD.encode(b"pngdata")
+                })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(auth_att.status(), StatusCode::CREATED);
+        let att_json: Value = serde_json::from_slice(
+            &axum::body::to_bytes(auth_att.into_body(), 16 * 1024).await.unwrap(),
+        )
+        .unwrap();
+        assert_eq!(att_json["filename"], "screen_1.png");
+        let saved_path = att_json["path"].as_str().unwrap();
+        assert!(std::path::Path::new(saved_path).is_file());
+
+        // action.command runs deterministically and routes pass/fail cleanly.
+        let graph = json!({
+            "schema_version": 1,
+            "id": "cmd-test",
+            "name": "Cmd Test",
+            "nodes": [
+                { "id": "t", "kind": "trigger.action", "label": "Start", "config": {} },
+                {
+                    "id": "cmd",
+                    "kind": "action.command",
+                    "label": "Echo",
+                    "config": {
+                        "command": "echo hello-workflow",
+                        "read_only": true,
+                        "require_approval": false
+                    }
+                },
+                {
+                    "id": "n_ok",
+                    "kind": "notify.eliv",
+                    "label": "Passed",
+                    "config": { "title": "Passed", "message": "{{cmd.stdout}}", "tone": "success" }
+                }
+            ],
+            "edges": [
+                { "id": "e1", "kind": "flow", "from": "t", "from_port": "out", "to": "cmd", "to_port": "in" },
+                { "id": "e2", "kind": "flow", "from": "cmd", "from_port": "pass", "to": "n_ok", "to_port": "in" }
+            ]
+        });
+        let tpl_resp = app
+            .clone()
+            .oneshot(req_builder(
+                Method::POST,
+                "/api/workflows/templates",
+                Some(&token),
+                Some(json!({ "id": "tpl-cmd", "name": "Cmd Test", "graph": graph })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(tpl_resp.status(), StatusCode::CREATED);
+
+        let run_resp = app
+            .clone()
+            .oneshot(req_builder(
+                Method::POST,
+                "/api/workflows/runs",
+                Some(&token),
+                Some(json!({ "template_id": "tpl-cmd", "wait": true })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(run_resp.status(), StatusCode::CREATED);
+        let run_rec: WorkflowRunRecord = serde_json::from_slice(
+            &axum::body::to_bytes(run_resp.into_body(), 32 * 1024).await.unwrap(),
+        )
+        .unwrap();
+        assert_eq!(run_rec.status, WorkflowRunStatus::Succeeded);
+        let steps = state.db.list_workflow_run_steps(&run_rec.id).unwrap();
+        let cmd_step = steps.iter().find(|s| s.node_id == "cmd").unwrap();
+        assert_eq!(cmd_step.selected_ports, vec!["pass"]);
+        assert!(
+            cmd_step
+                .output
+                .as_ref()
+                .and_then(|o| o.get("stdout"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .contains("hello-workflow")
+        );
+
+        let _ = std::fs::remove_dir_all(&data_dir);
     }
 }

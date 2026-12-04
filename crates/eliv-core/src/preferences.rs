@@ -267,6 +267,8 @@ pub struct StoredPreferences {
     pub last_draft_project_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_download_updates: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_workflows_in_rail: Option<bool>,
 }
 
 /// Effective preferences delivered to clients (SQLite preferences with built-in defaults).
@@ -282,6 +284,8 @@ pub struct PreferencesView {
     pub last_draft_project_id: Option<String>,
     #[serde(default = "default_auto_download_updates")]
     pub auto_download_updates: bool,
+    #[serde(default)]
+    pub show_workflows_in_rail: bool,
 }
 
 /// Partial update body for `PATCH /api/preferences`.
@@ -299,6 +303,7 @@ pub struct PreferencesPatch {
     #[serde(default, deserialize_with = "deserialize_double_option")]
     pub last_draft_project_id: Option<Option<String>>,
     pub auto_download_updates: Option<bool>,
+    pub show_workflows_in_rail: Option<bool>,
 }
 
 /// Resolves SQLite preferences against built-in defaults.
@@ -376,6 +381,7 @@ pub fn resolve_preferences(stored: &StoredPreferences) -> PreferencesView {
         auto_download_updates: stored
             .auto_download_updates
             .unwrap_or(DEFAULT_AUTO_DOWNLOAD_UPDATES),
+        show_workflows_in_rail: stored.show_workflows_in_rail.unwrap_or(false),
     }
 }
 
@@ -438,6 +444,9 @@ pub fn apply_preferences_patch(
     }
     if let Some(auto_download) = patch.auto_download_updates {
         stored.auto_download_updates = Some(auto_download);
+    }
+    if let Some(show_wf) = patch.show_workflows_in_rail {
+        stored.show_workflows_in_rail = Some(show_wf);
     }
 
     Ok(())

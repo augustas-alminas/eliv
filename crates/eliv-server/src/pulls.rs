@@ -97,6 +97,14 @@ impl Default for PullRequestCache {
 }
 
 impl PullRequestCache {
+    /// Returns the most recently probed `gh` CLI availability without running a subprocess.
+    pub fn cached_gh_status(&self) -> Option<GhStatus> {
+        self.gh
+            .lock()
+            .expect("pr cache mutex poisoned")
+            .map(|(_, status)| status)
+    }
+
     /// Merged pull requests for one session: fresh GraphQL open-PR matches combined with per-session fetches.
     pub fn for_session(&self, session_id: &str) -> Vec<PullRequest> {
         let matched = self
