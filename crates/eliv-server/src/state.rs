@@ -404,6 +404,8 @@ pub struct AppState {
     pub ui_token_from_env: bool,
     /// Named credential manager backed by OS credential storage (`keyring` in production, in-memory in tests).
     pub secrets: crate::secrets::SecretManager,
+    /// Workflow execution coordinator (per-backend concurrency semaphores, Direct API runner, approval resume).
+    pub workflows: crate::workflow_runner::WorkflowCoordinator,
     pub shutdown_notify: Arc<Notify>,
 }
 
@@ -438,6 +440,7 @@ impl AppState {
         let ui_token_from_env = env_ui_token.is_some();
         let ui_token = env_ui_token.unwrap_or_else(generate_ui_token);
         let secrets = crate::secrets::SecretManager::new_keyring();
+        let workflows = crate::workflow_runner::WorkflowCoordinator::new();
         let session_work = db.list_session_work().unwrap_or_default();
         let compactions = db.list_session_compactions().unwrap_or_default();
         let session_attention = db.list_session_attention().unwrap_or_default();
@@ -477,6 +480,7 @@ impl AppState {
             ui_token,
             ui_token_from_env,
             secrets,
+            workflows,
             shutdown_notify: Arc::new(Notify::new()),
         }
     }
@@ -485,6 +489,16 @@ impl AppState {
     #[cfg(test)]
     pub fn with_memory_secrets(mut self) -> Self {
         self.secrets = crate::secrets::SecretManager::new_memory();
+        self
+    }
+
+    /// Injects a deterministic mock HTTP transport into `WorkflowCoordinator` for tests.
+    #[cfg(test)]
+    pub fn with_workflow_api_transport(
+        mut self,
+        transport: Arc<dyn eliv_workflow::ApiHttpTransport>,
+    ) -> Self {
+        self.workflows = self.workflows.with_api_transport(transport);
         self
     }
 

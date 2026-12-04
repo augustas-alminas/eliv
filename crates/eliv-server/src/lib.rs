@@ -16,6 +16,7 @@ pub mod secrets;
 pub mod state;
 pub mod titles;
 pub mod watcher;
+pub mod workflow_runner;
 pub mod workflows;
 
 use anyhow::Result;

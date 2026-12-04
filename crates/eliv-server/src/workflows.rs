@@ -3,17 +3,19 @@
 
 use crate::routes::ApiError;
 use crate::state::AppState;
+use crate::workflow_runner::StartRunRequest;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use eliv_core::config::slugify_id;
 use eliv_core::types::HarnessKind;
 use eliv_core::workflows::{
-    ApiBackendKind, ApiBackendPatch, ApiBackendRecord, DecideWorkflowApproval, ModelPricing,
-    NewApiBackend, NewProjectWorkflow, NewWorkflowTemplate, NewWorkflowTool, ProjectWorkflowPatch,
+    ApiBackendKind, ApiBackendPatch, ApiBackendRecord, ModelPricing, NewApiBackend,
+    NewProjectWorkflow, NewWorkflowTemplate, NewWorkflowTool, ProjectWorkflowPatch,
     ProjectWorkflowRecord, WorkflowApprovalRecord, WorkflowApprovalStatus, WorkflowRunListQuery,
     WorkflowRunRecord, WorkflowRunStatus, WorkflowRunStepRecord, WorkflowTemplatePatch,
     WorkflowTemplateRecord, WorkflowToolKind, WorkflowToolPatch, WorkflowToolRecord,
+    WorkflowTriggerKind,
 };
 use eliv_workflow::{
     EnumOption, NodeRegistry, TYPE_ELIV_HARNESS, TYPE_ELIV_MODEL, TYPE_ELIV_PROFILE,
@@ -657,6 +659,82 @@ pub(crate) async fn list_workflow_approvals(
 pub(crate) struct DecideApprovalReq {
     pub status: WorkflowApprovalStatus,
     pub edited_payload: Option<Value>,
+    #[serde(default)]
+    pub wait: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct RetryRunReq {
+    #[serde(default)]
+    pub wait: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct InvokeBindingReq {
+    #[serde(default = "default_empty_obj")]
+    pub input: Value,
+    #[serde(default)]
+    pub dry_run: bool,
+    #[serde(default)]
+    pub wait: bool,
+}
+
+pub(crate) async fn start_workflow_run(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<StartRunRequest>,
+) -> Result<(StatusCode, Json<WorkflowRunRecord>), ApiError> {
+    let run = state.workflows.start_run(Arc::clone(&state), req).await?;
+    Ok((StatusCode::CREATED, Json(run)))
+}
+
+pub(crate) async fn retry_workflow_run(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    body: Option<Json<RetryRunReq>>,
+) -> Result<Json<WorkflowRunRecord>, ApiError> {
+    let wait = body.is_some_and(|Json(r)| r.wait);
+    let run = state.workflows.retry_run(Arc::clone(&state), &id, wait).await?;
+    Ok(Json(run))
+}
+
+/// Agent-safe manual invocation endpoint (`eliv workflow run`). Only permits invoking bindings
+/// explicitly opted in via `agent_callable = true`; never permits editing policies or self-approving.
+pub(crate) async fn invoke_agent_callable_binding(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    body: Option<Json<InvokeBindingReq>>,
+) -> Result<(StatusCode, Json<WorkflowRunRecord>), ApiError> {
+    let binding = state
+        .db
+        .get_project_workflow(&id)
+        .map_err(map_core_err)?
+        .ok_or_else(|| ApiError::not_found(format!("Workflow binding '{id}' not found")))?;
+    if !binding.agent_callable {
+        return Err(ApiError::forbidden(format!(
+            "Workflow binding '{}' is not marked agent_callable",
+            binding.name
+        )));
+    }
+    let req = body.map(|Json(v)| v).unwrap_or_default();
+    let run = state
+        .workflows
+        .start_run(
+            Arc::clone(&state),
+            StartRunRequest {
+                template_id: None,
+                binding_id: Some(binding.id),
+                project_id: binding.project_id,
+                trigger_kind: Some(WorkflowTriggerKind::Action),
+                trigger_summary: Some(format!("Agent invocation: {}", binding.name)),
+                trigger_payload: req.input,
+                attachments: vec![],
+                dry_run: req.dry_run,
+                simulations: BTreeMap::new(),
+                wait: req.wait,
+            },
+        )
+        .await?;
+    Ok((StatusCode::CREATED, Json(run)))
 }
 
 pub(crate) async fn decide_workflow_approval(
@@ -664,18 +742,17 @@ pub(crate) async fn decide_workflow_approval(
     Path(id): Path<String>,
     Json(req): Json<DecideApprovalReq>,
 ) -> Result<Json<WorkflowApprovalRecord>, ApiError> {
-    state
-        .db
-        .decide_workflow_approval(
+    let decided = state
+        .workflows
+        .decide_and_resume_approval(
+            Arc::clone(&state),
             &id,
-            DecideWorkflowApproval {
-                status: req.status,
-                edited_payload: req.edited_payload,
-            },
+            req.status,
+            req.edited_payload,
+            req.wait,
         )
-        .map_err(map_core_err)?
-        .map(Json)
-        .ok_or_else(|| ApiError::not_found(format!("Workflow approval '{id}' not found")))
+        .await?;
+    Ok(Json(decided))
 }
 
 #[cfg(test)]
@@ -899,5 +976,244 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(decide_ok.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn end_to_end_direct_api_run_pauses_at_gate_resumes_without_rerunning_and_gates_agent_invoke() {
+        use eliv_workflow::{ApiHttpTransport, BoxFuture};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct MockLlm(Arc<AtomicUsize>);
+        impl ApiHttpTransport for MockLlm {
+            fn post_json<'a>(
+                &'a self,
+                _url: &'a str,
+                _headers: &'a [(String, String)],
+                body: &'a Value,
+            ) -> BoxFuture<'a, Result<(u16, String), String>> {
+                let n = self.0.fetch_add(1, Ordering::SeqCst);
+                let body_str = body.to_string();
+                Box::pin(async move {
+                    let resp = match n {
+                        0 => json!({
+                            "stop_reason": "tool_use",
+                            "content": [{
+                                "type": "tool_use",
+                                "id": "tu_1",
+                                "name": "read_file",
+                                "input": { "path": "README.md" }
+                            }],
+                            "usage": { "input_tokens": 100, "output_tokens": 25 }
+                        }),
+                        _ => {
+                            assert!(body_str.contains("hello-eliv-workflow"));
+                            json!({
+                                "stop_reason": "tool_use",
+                                "content": [{
+                                    "type": "tool_use",
+                                    "id": "tu_2",
+                                    "name": "emit_outcome",
+                                    "input": {
+                                        "port": "ready",
+                                        "payload": { "summary": "Verified README content" }
+                                    }
+                                }],
+                                "usage": { "input_tokens": 150, "output_tokens": 30 }
+                            })
+                        }
+                    };
+                    Ok((200, resp.to_string()))
+                })
+            }
+        }
+
+        let ws = std::env::temp_dir().join(format!(
+            "eliv-server-wf-e2e-{}",
+            ulid::Ulid::new().to_string().to_lowercase()
+        ));
+        std::fs::create_dir_all(&ws).unwrap();
+        std::fs::write(ws.join("README.md"), "# Demo\nhello-eliv-workflow\n").unwrap();
+
+        let llm_calls = Arc::new(AtomicUsize::new(0));
+        let db = Db::open_in_memory().unwrap();
+        let proj = db
+            .upsert_project("demo", "Demo", &ws.to_string_lossy(), None)
+            .unwrap();
+        let state = Arc::new(
+            AppState::new(
+                ElivConfig::default(),
+                PathBuf::from("config.toml"),
+                std::env::temp_dir(),
+                None,
+                db,
+                PtyManager::new(1024),
+                "http://127.0.0.1:7420".to_string(),
+            )
+            .with_memory_secrets()
+            .with_workflow_api_transport(Arc::new(MockLlm(Arc::clone(&llm_calls)))),
+        );
+        let token = state.ui_token.clone();
+        let app = router(Arc::clone(&state), None);
+
+        // Configure secret + Anthropic backend + template + binding
+        state
+            .secrets
+            .set_secret(&state.db, "ant_key", "sk-ant-test-99999")
+            .unwrap();
+        let b_resp = app
+            .clone()
+            .oneshot(req_builder(
+                Method::POST,
+                "/api/api-backends",
+                Some(&token),
+                Some(json!({
+                    "name": "anthropic-test",
+                    "kind": "anthropic_messages",
+                    "secret_ref": "{{secret.ant_key}}",
+                    "default_model": "claude-sonnet-4-6"
+                })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(b_resp.status(), StatusCode::CREATED);
+
+        let graph = json!({
+            "schema_version": 1,
+            "id": "e2e-review",
+            "name": "E2E Review",
+            "nodes": [
+                { "id": "trig", "kind": "trigger.action", "label": "Start", "config": {} },
+                { "id": "tool_fs", "kind": "tool.builtin", "label": "fs.workspace", "config": { "tool": "fs.workspace" } },
+                {
+                    "id": "agent_1",
+                    "kind": "agent",
+                    "label": "Reader",
+                    "config": {
+                        "runner": "direct_api",
+                        "backend": "anthropic-test",
+                        "instructions": "Read README.md and report",
+                        "outputs": [{
+                            "port": "ready",
+                            "label": "Ready",
+                            "schema": { "type": "object", "required": ["summary"] }
+                        }]
+                    }
+                },
+                {
+                    "id": "gate_1",
+                    "kind": "gate.approval",
+                    "label": "Confirm Notify",
+                    "config": { "title": "Send notification?", "payload": { "msg": "{{agent_1.ready.summary}}" } }
+                },
+                {
+                    "id": "notify_1",
+                    "kind": "notify.eliv",
+                    "label": "Notify",
+                    "config": { "title": "Done", "message": "{{gate_1.payload.msg}}" }
+                }
+            ],
+            "edges": [
+                { "id": "e1", "kind": "flow", "from": "trig", "from_port": "out", "to": "agent_1", "to_port": "entry" },
+                { "id": "e2", "kind": "tool", "from": "tool_fs", "from_port": "tool", "to": "agent_1", "to_port": "tools" },
+                { "id": "e3", "kind": "flow", "from": "agent_1", "from_port": "ready", "to": "gate_1", "to_port": "in" },
+                { "id": "e4", "kind": "flow", "from": "gate_1", "from_port": "approved", "to": "notify_1", "to_port": "in" }
+            ]
+        });
+        let tpl_resp = app
+            .clone()
+            .oneshot(req_builder(
+                Method::POST,
+                "/api/workflows/templates",
+                Some(&token),
+                Some(json!({ "id": "tpl-e2e", "name": "E2E Review", "graph": graph })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(tpl_resp.status(), StatusCode::CREATED);
+
+        // Create a non-agent-callable binding -> agent invoke must be 403 Forbidden!
+        let bind_resp = app
+            .clone()
+            .oneshot(req_builder(
+                Method::POST,
+                "/api/workflows/bindings",
+                Some(&token),
+                Some(json!({
+                    "id": "bind-e2e",
+                    "project_id": proj.id,
+                    "template_id": "tpl-e2e",
+                    "name": "Demo E2E",
+                    "agent_callable": false
+                })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(bind_resp.status(), StatusCode::CREATED);
+
+        let blocked_invoke = app
+            .clone()
+            .oneshot(req_builder(
+                Method::POST,
+                "/api/workflows/bindings/bind-e2e/invoke",
+                None,
+                Some(json!({ "input": {}, "wait": true })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(blocked_invoke.status(), StatusCode::FORBIDDEN);
+
+        // Start run with UI token -> runs Direct API agent (2 LLM turns), then pauses at gate_1!
+        let run_resp = app
+            .clone()
+            .oneshot(req_builder(
+                Method::POST,
+                "/api/workflows/runs",
+                Some(&token),
+                Some(json!({
+                    "binding_id": "bind-e2e",
+                    "trigger_payload": { "notes": "check readme" },
+                    "wait": true
+                })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(run_resp.status(), StatusCode::CREATED);
+        let run_bytes = axum::body::to_bytes(run_resp.into_body(), 64 * 1024).await.unwrap();
+        let run_rec: WorkflowRunRecord = serde_json::from_slice(&run_bytes).unwrap();
+        assert_eq!(run_rec.status, WorkflowRunStatus::WaitingApproval);
+        assert_eq!(llm_calls.load(Ordering::SeqCst), 2);
+        assert_eq!(run_rec.total_input_tokens, 250);
+        assert_eq!(run_rec.total_output_tokens, 55);
+
+        // Approve gate_1 with UI token and wait=true -> resumes run to Succeeded WITHOUT calling LLM again!
+        let pending = state
+            .db
+            .list_workflow_approvals(Some(WorkflowApprovalStatus::Pending))
+            .unwrap();
+        assert_eq!(pending.len(), 1);
+        let appr_id = pending[0].id.clone();
+
+        let decide_resp = app
+            .clone()
+            .oneshot(req_builder(
+                Method::POST,
+                &format!("/api/workflows/approvals/{appr_id}/decide"),
+                Some(&token),
+                Some(json!({
+                    "status": "approved",
+                    "edited_payload": { "msg": "Human approved README summary" },
+                    "wait": true
+                })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(decide_resp.status(), StatusCode::OK);
+
+        let final_run = state.db.get_workflow_run(&run_rec.id).unwrap().unwrap();
+        assert_eq!(final_run.status, WorkflowRunStatus::Succeeded);
+        // Zero extra LLM calls on resume!
+        assert_eq!(llm_calls.load(Ordering::SeqCst), 2);
+
+        let _ = std::fs::remove_dir_all(&ws);
     }
 }

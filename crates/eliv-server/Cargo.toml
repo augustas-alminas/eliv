@@ -19,6 +19,7 @@ futures-util.workspace = true
 keyring.workspace = true
 mime_guess.workspace = true
 notify.workspace = true
+reqwest.workspace = true
 rfd.workspace = true
 rust-embed.workspace = true
 serde.workspace = true

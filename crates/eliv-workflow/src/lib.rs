@@ -6,6 +6,8 @@
 //! - Safe sandboxed expression evaluator & Mustache template renderer
 //! - Async checkpoint runner with Dry-run, Simulation, Waiting approvals, and Retry from failed step
 
+pub mod api_agent;
+pub mod api_client;
 pub mod catalog;
 pub mod engine;
 pub mod expr;
@@ -13,6 +15,15 @@ pub mod ir;
 pub mod tools;
 pub mod types;
 pub mod validate;
+
+pub use api_agent::{
+    DirectApiAgentEnv, ExitPortSpec, SecretRenderer, run_direct_api_agent, validate_json_schema,
+};
+pub use api_client::{
+    ApiChatRequest, ApiChatResponse, ApiClientConfig, ApiClientError, ApiHttpTransport, ApiUsage,
+    AttachmentImage, ChatMessage, DirectApiClient, ToolCallRequest, ToolResultMessage, ToolSpec,
+    build_http_client, estimate_cost_cents, load_image_attachments,
+};
 
 pub use catalog::{
     DynamicPortsKind, InputMode, InputSpec, NodeDescriptor, NodeRegistry, OutputSpec,

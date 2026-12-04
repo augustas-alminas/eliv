@@ -20,6 +20,7 @@ repository = "https://github.com/augustas-alminas/eliv"
 [workspace.dependencies]
 anyhow = "1"
 axum = { version = "0.8", features = ["ws"] }
+base64 = "0.23"
 bytes = "1"
 clap = { version = "4", features = ["derive", "env"] }
 dirs = "6"
@@ -28,9 +29,11 @@ keyring = "4.2"
 mime_guess = "2"
 notify = "8"
 portable-pty = "0.9"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "system-proxy"] }
 rfd = "0.15"
 rusqlite = { version = "0.32", features = ["bundled"] }
 rust-embed = { version = "8", features = ["debug-embed"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

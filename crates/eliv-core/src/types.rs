@@ -861,4 +861,19 @@ pub enum ServerEvent {
         session_id: String,
         state: crate::preferences::SessionUiState,
     },
+    #[serde(rename = "workflow.run_updated")]
+    WorkflowRunUpdated {
+        run: crate::workflows::WorkflowRunRecord,
+    },
+    #[serde(rename = "workflow.approval_updated")]
+    WorkflowApprovalUpdated {
+        approval: crate::workflows::WorkflowApprovalRecord,
+    },
+    #[serde(rename = "workflow.notification")]
+    WorkflowNotification {
+        run_id: String,
+        title: String,
+        message: String,
+        tone: String,
+    },
 }

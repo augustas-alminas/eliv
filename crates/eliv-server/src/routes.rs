@@ -70,6 +70,11 @@ pub fn router(state: Arc<AppState>, ui_dir: Option<PathBuf>) -> Router {
             patch(crate::workflows::update_project_workflow)
                 .delete(crate::workflows::delete_project_workflow),
         )
+        .route("/api/workflows/runs", post(crate::workflows::start_workflow_run))
+        .route(
+            "/api/workflows/runs/{id}/retry",
+            post(crate::workflows::retry_workflow_run),
+        )
         .route(
             "/api/workflows/approvals/{id}/decide",
             post(crate::workflows::decide_workflow_approval),
@@ -100,6 +105,10 @@ pub fn router(state: Arc<AppState>, ui_dir: Option<PathBuf>) -> Router {
         .route(
             "/api/workflows/bindings",
             get(crate::workflows::list_project_workflows),
+        )
+        .route(
+            "/api/workflows/bindings/{id}/invoke",
+            post(crate::workflows::invoke_agent_callable_binding),
         )
         .route("/api/workflows/runs", get(crate::workflows::list_workflow_runs))
         .route(
@@ -381,7 +390,7 @@ impl ApiError {
             message: msg.into(),
         }
     }
-    fn forbidden(msg: impl Into<String>) -> Self {
+    pub(crate) fn forbidden(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::FORBIDDEN,
             message: msg.into(),
