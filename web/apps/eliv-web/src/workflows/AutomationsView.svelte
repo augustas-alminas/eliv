@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Dialog, Empty, Input, Row, Rows, Select, Switch, Tag, useToaster } from 'veil-ui';
+  import { Button, Dialog, Empty, Field, Input, Row, Rows, Select, Switch, Tag, useToaster } from 'veil-ui';
   import { useWorkbench } from '$core';
   import { AutomationsControl } from './automations-control.svelte';
 
@@ -34,7 +34,7 @@
         </Empty>
       {:else}
         <section class="eliv-wf-card">
-          <div class="eliv-wf-card-body">
+          <div class="eliv-wf-card-rows">
             <Rows>
               {#each store.workflows.bindings as binding (binding.id)}
                 {@const project = binding.project_id === null ? null : store.projectById.get(binding.project_id)}
@@ -74,51 +74,72 @@
         {@const mutatingNodes = ctrl.mutatingNodesFor(store, editingBinding)}
         <section class="eliv-wf-card">
           <header class="eliv-wf-card-head">
-            <strong>Trigger &amp; Policy — {editingBinding.name}</strong>
+            <h2 class="eliv-wf-card-title">Trigger &amp; Policy — {editingBinding.name}</h2>
             <div class="eliv-wf-row">
-              <Button variant="ghost" size="sm" icon="trash" onclick={() => void ctrl.remove(store, editingBinding.id, toaster)}>
+              <Button variant="danger" size="sm" onclick={() => void ctrl.remove(store, editingBinding.id, toaster)}>
                 Delete
               </Button>
               <Button variant="ghost" size="sm" icon="x" label="Close policy editor" onclick={() => (ctrl.editingId = null)} />
             </div>
           </header>
-          <div class="eliv-wf-card-body">
-            <Input label="Binding name" bind:value={ctrl.editName} />
+          <div class="eliv-wf-card-rows">
+            <Rows>
+              <Row title="Binding name">
+                {#snippet control()}
+                  <Input label="Binding name" bind:value={ctrl.editName} />
+                {/snippet}
+              </Row>
+              <Row title="Wake burst cap" desc="Max trigger fires allowed after sleep/wake (0 = unlimited).">
+                {#snippet control()}
+                  <Input label="Wake burst cap" bind:value={ctrl.editWakeBurstCap} mono fit />
+                {/snippet}
+              </Row>
+              <Row title="Max agent turns" desc="Per-run ceiling across agent steps (0 = unlimited).">
+                {#snippet control()}
+                  <Input label="Max agent turns" bind:value={ctrl.editMaxTurns} mono fit />
+                {/snippet}
+              </Row>
+              <Row title="Catch up latest missed schedule" desc="Run once on wake if a scheduled tick was missed.">
+                {#snippet control()}
+                  <Switch label="Catch up latest missed schedule on wake" bind:checked={ctrl.editCatchUp} />
+                {/snippet}
+              </Row>
+              <Row title="Pin in Project Actions & Palette" desc="Expose this workflow as a 1-click project action.">
+                {#snippet control()}
+                  <Switch label="Pin in Project Actions & Command Palette" bind:checked={ctrl.editPinned} />
+                {/snippet}
+              </Row>
+              <Row title="Agent callable" desc="Allow interactive sessions to invoke via eliv workflow run.">
+                {#snippet control()}
+                  <Switch label="Allow agents to invoke via eliv workflow run" bind:checked={ctrl.editAgentCallable} />
+                {/snippet}
+              </Row>
+              {#each mutatingNodes as mn (mn.id)}
+                {@const reqApproval = editingBinding.autonomy[mn.id] !== false}
+                <Row
+                  title={`Approval: ${mn.label}`}
+                  desc={reqApproval ? 'Pauses in Waiting strip for 1-click approval' : 'Runs autonomously without approval'}
+                >
+                  {#snippet control()}
+                    <Switch
+                      label={`Require approval for ${mn.label}`}
+                      checked={reqApproval}
+                      onchange={(checked) => void ctrl.setNodeAutonomy(store, editingBinding, mn.id, checked, toaster)}
+                    />
+                  {/snippet}
+                </Row>
+              {/each}
+            </Rows>
+          </div>
+          <footer class="eliv-wf-card-foot">
+            <span></span>
             <div class="eliv-wf-row">
-              <Input label="Wake burst cap (0 = unlimited)" bind:value={ctrl.editWakeBurstCap} mono />
-              <Input label="Max agent turns (0 = unlimited)" bind:value={ctrl.editMaxTurns} mono />
-            </div>
-            <Switch label="Catch up latest missed schedule on wake" bind:checked={ctrl.editCatchUp} />
-            <Switch label="Pin in Project Actions & Command Palette" bind:checked={ctrl.editPinned} />
-            <Switch label="Allow agents to invoke via eliv workflow run" bind:checked={ctrl.editAgentCallable} />
-
-            {#if mutatingNodes.length > 0}
-              <div>
-                <strong>Per-step approval policy (safe by default)</strong>
-                <Rows>
-                  {#each mutatingNodes as mn (mn.id)}
-                    {@const reqApproval = editingBinding.autonomy[mn.id] !== false}
-                    <Row title={mn.label} desc={reqApproval ? 'Pauses in Waiting strip for 1-click approval' : 'Runs autonomously without approval'}>
-                      {#snippet control()}
-                        <Switch
-                          label={`Require approval for ${mn.label}`}
-                          checked={reqApproval}
-                          onchange={(checked) => void ctrl.setNodeAutonomy(store, editingBinding, mn.id, checked, toaster)}
-                        />
-                      {/snippet}
-                    </Row>
-                  {/each}
-                </Rows>
-              </div>
-            {/if}
-
-            <div class="eliv-wf-row" style:justify-content="flex-end">
-              <Button variant="secondary" onclick={() => (ctrl.editingId = null)}>Cancel</Button>
-              <Button variant="primary" disabled={ctrl.saving} onclick={() => void ctrl.savePolicy(store, editingBinding, toaster)}>
+              <Button variant="ghost" size="sm" onclick={() => (ctrl.editingId = null)}>Cancel</Button>
+              <Button variant="primary" size="sm" busy={ctrl.saving} onclick={() => void ctrl.savePolicy(store, editingBinding, toaster)}>
                 Save policy
               </Button>
             </div>
-          </div>
+          </footer>
         </section>
       {/if}
     </div>
@@ -126,16 +147,28 @@
 </div>
 
 <Dialog bind:open={ctrl.createOpen} title="New workflow binding">
-  <div style:display="flex" style:flex-direction="column" style:gap="12px">
-    <Input label="Name" bind:value={ctrl.newName} placeholder="e.g. Watch eliv PRs" />
-    <Select label="Template" value={ctrl.newTemplateId} options={templateOptions} onchange={(v) => (ctrl.newTemplateId = v)} />
-    <Select label="Project" value={ctrl.newProjectId} options={projectOptions} onchange={(v) => (ctrl.newProjectId = v)} />
+  <div class="eliv-wf-dialog-form">
+    <Field label="Name">
+      {#snippet children(wiring)}
+        <Input {wiring} bind:value={ctrl.newName} placeholder="e.g. Watch eliv PRs" />
+      {/snippet}
+    </Field>
+    <Field label="Template">
+      {#snippet children(wiring)}
+        <Select {wiring} value={ctrl.newTemplateId} options={templateOptions} onchange={(v) => (ctrl.newTemplateId = v)} />
+      {/snippet}
+    </Field>
+    <Field label="Project">
+      {#snippet children(wiring)}
+        <Select {wiring} value={ctrl.newProjectId} options={projectOptions} onchange={(v) => (ctrl.newProjectId = v)} />
+      {/snippet}
+    </Field>
     <Switch label="Enable background trigger immediately" bind:checked={ctrl.newEnabled} />
     <Switch label="Pin as quick project action" bind:checked={ctrl.newPinned} />
     <Switch label="Agent callable (eliv workflow run)" bind:checked={ctrl.newAgentCallable} />
   </div>
   {#snippet foot()}
     <Button variant="secondary" onclick={() => (ctrl.createOpen = false)}>Cancel</Button>
-    <Button variant="primary" disabled={ctrl.saving} onclick={() => void ctrl.create(store, toaster)}>Create</Button>
+    <Button variant="primary" busy={ctrl.saving} onclick={() => void ctrl.create(store, toaster)}>Create</Button>
   {/snippet}
 </Dialog>

@@ -110,6 +110,7 @@
     <div class="eliv-wf-studio-body">
       <WorkflowCanvas
         {graph}
+        rootName={detail.run.trigger_summary}
         catalog={store.workflows.catalog}
         ctrl={canvasCtrl}
         readOnly
@@ -120,13 +121,13 @@
         <aside class="eliv-wf-inspector" aria-label="Step inspector">
           <header class="eliv-wf-inspector-head">
             <div style:min-width="0">
-              <strong>{selectedStep?.node_id ?? 'Run summary'}</strong>
+              <div class="eliv-wf-inspector-title">{selectedStep?.node_id ?? 'Run summary'}</div>
               {#if selectedStep !== null}<Tag face="mono">{selectedStep.node_kind}</Tag>{/if}
             </div>
             <Button variant="ghost" size="sm" icon="x" label="Collapse inspector" onclick={() => (inspectorOpen = false)} />
           </header>
 
-          <div style:padding="8px 12px 0">
+          <div class="eliv-wf-inspector-tabs">
             <Segmented
               label="Step inspector tab"
               value={stepTab}

@@ -1,9 +1,12 @@
 <script lang="ts">
-  import { Button, Dialog, Icon, Input, Segmented, Select, Switch, Tag, Textarea, type Segment, type SelectOption } from 'veil-ui';
+  import { Button, Dialog, Field, Icon, Input, Search, Segmented, Select, Switch, Tag, type Segment, type SelectOption } from 'veil-ui';
   import {
     findNodeDescriptor,
     findTypeDescriptor,
+    NODE_COLOR_PALETTE,
+    normalizeNodeColorKey,
     resolveNodeInputs,
+    resolveNodeOutputs,
     type GraphNode,
     type NodeState,
     type WorkflowCatalogSnapshot,
@@ -15,25 +18,43 @@
     { value: 'settings', label: 'Settings' },
   ];
 
+  const STATE_SEGMENTS: readonly Segment[] = [
+    { value: 'normal', label: 'Normal' },
+    { value: 'bypass', label: 'Bypass' },
+    { value: 'mute', label: 'Mute' },
+  ];
+
   let {
     node,
     catalog,
     onUpdateNode,
+    onOpenBigEditor,
     onClose,
   }: {
     node: GraphNode;
     catalog: WorkflowCatalogSnapshot | null;
     onUpdateNode: (patch: Partial<GraphNode>) => void;
+    onOpenBigEditor?: (key: string, label: string, mono: boolean) => void;
     onClose: () => void;
   } = $props();
 
   let tab = $state<'params' | 'info' | 'settings'>('params');
+  let paramQuery = $state('');
   let rawOpen = $state(false);
-  let bigEditorField = $state<{ readonly id: string; readonly label: string; readonly isJson: boolean } | null>(null);
-  let bigEditorText = $state('');
 
   const desc = $derived(findNodeDescriptor(catalog, node.kind));
   const inputs = $derived(resolveNodeInputs(node, catalog));
+  const outputs = $derived(resolveNodeOutputs(node, catalog));
+  const activeColorKey = $derived(normalizeNodeColorKey(node.color));
+
+  const editableInputs = $derived.by(() => {
+    const q = paramQuery.trim().toLowerCase();
+    return inputs.filter((i) => {
+      if (i.mode === 'wire_only') return false;
+      if (q === '') return true;
+      return i.label.toLowerCase().includes(q) || i.id.toLowerCase().includes(q) || i.doc.toLowerCase().includes(q);
+    });
+  });
 
   function updateConfig(key: string, value: unknown): void {
     onUpdateNode({ config: { ...node.config, [key]: value } });
@@ -65,40 +86,21 @@
     const opts = td?.options ?? [];
     return [{ value: '', label: '(default)' }, ...opts.map((o) => ({ value: o.value, label: o.label }))];
   }
-
-  function openBigEditor(id: string, label: string, isJson: boolean): void {
-    bigEditorField = { id, label, isJson };
-    bigEditorText = isJson ? jsonText(id) : stringVal(id);
-  }
-
-  function saveBigEditor(): void {
-    if (bigEditorField === null) return;
-    if (bigEditorField.isJson) {
-      try {
-        updateConfig(bigEditorField.id, JSON.parse(bigEditorText));
-      } catch {
-        return;
-      }
-    } else {
-      updateConfig(bigEditorField.id, bigEditorText);
-    }
-    bigEditorField = null;
-  }
 </script>
 
 <aside class="eliv-wf-inspector" aria-label="Node inspector">
   <header class="eliv-wf-inspector-head">
     <div style:min-width="0">
-      <div style:font-weight="600">{node.label}</div>
+      <div class="eliv-wf-inspector-title">{node.label}</div>
       <Tag face="mono">{node.kind}</Tag>
     </div>
     <div class="eliv-wf-row">
-      <Button variant="ghost" size="sm" onclick={() => (rawOpen = true)}>{'{ }'}</Button>
+      <Button variant="ghost" size="sm" label="Inspect Node JSON" onclick={() => (rawOpen = true)}>{'{ }'}</Button>
       <Button variant="ghost" size="sm" icon="x" label="Close inspector" onclick={onClose} />
     </div>
   </header>
 
-  <div style:padding="8px 12px 0">
+  <div class="eliv-wf-inspector-tabs">
     <Segmented
       label="Inspector tab"
       value={tab}
@@ -111,20 +113,22 @@
 
   <div class="eliv-wf-inspector-body">
     {#if tab === 'params'}
-      {#each inputs.filter((i) => i.mode !== 'wire_only') as inp (inp.id)}
-        <div style:display="flex" style:flex-direction="column" style:gap="4px">
-          <div class="eliv-wf-row-between">
-            <span style:font-size="12px" style:font-weight="500">
+      <Search bind:value={paramQuery} label="Filter parameters" placeholder="Filter parameters…" />
+
+      {#each editableInputs as inp (inp.id)}
+        <div class="eliv-wf-insp-field">
+          <div class="eliv-wf-insp-lbl">
+            <span class="eliv-wf-insp-lbl-lead">
               {#if inp.mode === 'policy_static'}<Icon name="lock" />{/if}
-              {inp.label}
+              <span>{inp.label}</span>
             </span>
-            {#if inp.widget === 'multiline' || inp.widget === 'json_editor' || inp.widget === 'output_ports' || inp.widget === 'rule_list'}
+            {#if (inp.widget === 'multiline' || inp.widget === 'json_editor' || inp.widget === 'output_ports' || inp.widget === 'rule_list') && onOpenBigEditor !== undefined}
               <Button
                 variant="ghost"
                 size="sm"
                 icon="external"
                 label={`Expand ${inp.label}`}
-                onclick={() => openBigEditor(inp.id, inp.label, inp.widget !== 'multiline')}
+                onclick={() => onOpenBigEditor(inp.id, inp.label, inp.widget !== 'multiline')}
               />
             {/if}
           </div>
@@ -185,9 +189,9 @@
         </div>
       {/each}
     {:else if tab === 'info'}
-      <p class="eliv-wf-sub">{desc?.description ?? 'Workflow graph node.'}</p>
+      <p class="eliv-wf-sub" style:margin="0">{desc?.description ?? 'Workflow graph node.'}</p>
       {#if desc !== undefined && desc.doc_bullets.length > 0}
-        <ul style:margin="0" style:padding-left="16px">
+        <ul style:margin="0" style:padding-left="18px">
           {#each desc.doc_bullets as b (b)}
             <li class="eliv-wf-sub">{b}</li>
           {/each}
@@ -197,29 +201,94 @@
         <Tag face="mono">side effect: {desc?.side_effect_level ?? 'pure'}</Tag>
         <Tag face="mono">id: {node.id}</Tag>
       </div>
+
+      {#if inputs.length > 0}
+        <div class="eliv-wf-insp-sec">Inputs</div>
+        <table class="eliv-wf-doc-table">
+          <thead>
+            <tr>
+              <th>Port</th>
+              <th>Type</th>
+              <th>Description</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each inputs as inp (inp.id)}
+              <tr>
+                <td><span class="eliv-wf-doc-param">{inp.id}</span></td>
+                <td><span class="eliv-wf-doc-type">{inp.type_id}</span></td>
+                <td>{inp.doc}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      {/if}
+
+      {#if outputs.length > 0}
+        <div class="eliv-wf-insp-sec">Outputs</div>
+        <table class="eliv-wf-doc-table">
+          <thead>
+            <tr>
+              <th>Port</th>
+              <th>Type</th>
+              <th>Description</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each outputs as out (out.id)}
+              <tr>
+                <td><span class="eliv-wf-doc-param">{out.id}</span></td>
+                <td><span class="eliv-wf-doc-type">{out.type_id}</span></td>
+                <td>{out.doc}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      {/if}
     {:else}
-      <Input
-        label="Node label"
-        value={node.label}
-        onchange={(val) => onUpdateNode({ label: val })}
-      />
-      <Select
-        label="Execution state"
-        value={node.state}
-        options={[
-          { value: 'normal', label: 'Normal' },
-          { value: 'bypass', label: 'Bypass (pass-through)' },
-          { value: 'mute', label: 'Mute (halt branch)' },
-        ]}
-        onchange={(v) => {
-          if (v === 'normal' || v === 'bypass' || v === 'mute') onUpdateNode({ state: v as NodeState });
-        }}
-      />
-      <Switch
-        label="Pin position on canvas"
-        checked={node.pinned}
-        onchange={(checked) => onUpdateNode({ pinned: checked })}
-      />
+      <Field label="Node label">
+        {#snippet children(wiring)}
+          <Input {wiring} value={node.label} onchange={(val) => onUpdateNode({ label: val })} />
+        {/snippet}
+      </Field>
+
+      <div class="eliv-wf-insp-field">
+        <span class="eliv-wf-insp-sec">Execution state</span>
+        <Segmented
+          label="Execution state"
+          value={node.state}
+          segments={STATE_SEGMENTS}
+          onchange={(v) => {
+            if (v === 'normal' || v === 'bypass' || v === 'mute') onUpdateNode({ state: v as NodeState });
+          }}
+        />
+      </div>
+
+      <div class="eliv-wf-insp-card">
+        <span class="eliv-wf-insp-sec">Node color</span>
+        <div class="eliv-wf-color-grid">
+          {#each NODE_COLOR_PALETTE as item (item.id ?? 'default')}
+            <button
+              type="button"
+              class="eliv-wf-swatch"
+              data-active={activeColorKey === item.id ? '' : undefined}
+              title={item.label}
+              aria-label={item.label}
+              onclick={() => onUpdateNode({ color: item.id })}
+            >
+              <span class="eliv-wf-swatch-dot" style:background={item.swatch}></span>
+            </button>
+          {/each}
+        </div>
+      </div>
+
+      <div class="eliv-wf-insp-card">
+        <Switch
+          label="Pin position on canvas"
+          checked={node.pinned}
+          onchange={(checked) => onUpdateNode({ pinned: checked })}
+        />
+      </div>
     {/if}
   </div>
 </aside>
@@ -228,13 +297,5 @@
   <pre class="eliv-wf-pre">{JSON.stringify(node, null, 2)}</pre>
   {#snippet foot()}
     <Button variant="primary" onclick={() => (rawOpen = false)}>Close</Button>
-  {/snippet}
-</Dialog>
-
-<Dialog open={bigEditorField !== null} title={bigEditorField?.label ?? 'Edit'} onclose={() => (bigEditorField = null)}>
-  <Textarea label={bigEditorField?.label ?? 'Editor'} bind:value={bigEditorText} rows={14} />
-  {#snippet foot()}
-    <Button variant="secondary" onclick={() => (bigEditorField = null)}>Cancel</Button>
-    <Button variant="primary" onclick={saveBigEditor}>Apply</Button>
   {/snippet}
 </Dialog>

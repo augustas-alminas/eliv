@@ -173,3 +173,14 @@ export function cubicBezierPath(from: CanvasPoint, to: CanvasPoint): string {
   const c2x = to.x - dx;
   return `M ${String(from.x)} ${String(from.y)} C ${String(c1x)} ${String(from.y)}, ${String(c2x)} ${String(to.y)}, ${String(to.x)} ${String(to.y)}`;
 }
+
+/** Evaluates the t=0.5 midpoint along the horizontal cubic Bezier wire for midpoint markers and delete badges. */
+export function cubicBezierMidpoint(from: CanvasPoint, to: CanvasPoint): CanvasPoint {
+  const dx = Math.max(48, Math.abs(to.x - from.x) * 0.45);
+  const c1x = from.x + dx;
+  const c2x = to.x - dx;
+  return {
+    x: 0.125 * from.x + 0.375 * c1x + 0.375 * c2x + 0.125 * to.x,
+    y: 0.5 * from.y + 0.5 * to.y,
+  };
+}

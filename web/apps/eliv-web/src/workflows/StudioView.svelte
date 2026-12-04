@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Button, Dialog, Empty, Notice, Select, Tag, Textarea, useToaster } from 'veil-ui';
-  import { useWorkbench } from '$core';
+  import { resolveNodeOutputs, useWorkbench, type CanvasPoint } from '$core';
+  import BigTextModal from './BigTextModal.svelte';
   import NodeBrowserDrawer from './NodeBrowserDrawer.svelte';
   import { StudioControl } from './studio-control.svelte';
   import StudioInspector from './StudioInspector.svelte';
@@ -9,6 +10,14 @@
   const store = useWorkbench();
   const toaster = useToaster();
   const ctrl = new StudioControl();
+
+  let spawnPos = $state<CanvasPoint>({ x: 260, y: 200 });
+  let bigEditor = $state<{
+    readonly nodeId: string;
+    readonly key: string;
+    readonly label: string;
+    readonly isJson: boolean;
+  } | null>(null);
 
   $effect(() => {
     ctrl.loadTemplate(store, store.workflows.selectedTemplateId);
@@ -26,6 +35,55 @@
       label: t.builtin ? `${t.name} (Starter)` : t.name,
     })),
   );
+  const wireSourceLabel = $derived.by(() => {
+    if (activeGraph === null || ctrl.pendingWire === null) return '';
+    return activeGraph.nodes.find((n) => n.id === ctrl.pendingWire?.nodeId)?.label ?? ctrl.pendingWire.nodeId;
+  });
+
+  const bigEditorValue = $derived.by(() => {
+    if (bigEditor === null || activeGraph === null) return '';
+    const node = activeGraph.nodes.find((n) => n.id === bigEditor?.nodeId);
+    const val = node?.config[bigEditor.key];
+    if (val === undefined || val === null) return '';
+    return typeof val === 'string' ? val : JSON.stringify(val, null, 2);
+  });
+
+  const bigEditorVariables = $derived.by((): readonly string[] => {
+    if (activeGraph === null) return [];
+    const vars: string[] = [];
+    for (const n of activeGraph.nodes) {
+      if (n.id === bigEditor?.nodeId) continue;
+      for (const out of resolveNodeOutputs(n, store.workflows.catalog)) {
+        if (out.type_id !== 'flow' && out.type_id !== 'tool' && out.type_id !== 'skill') {
+          vars.push(`${n.id}.${out.id}`);
+        }
+      }
+    }
+    for (const s of store.workflows.secrets) {
+      vars.push(`secret.${s.name}`);
+    }
+    return vars.slice(0, 14);
+  });
+
+  function applyBigEditor(nextText: string): void {
+    if (bigEditor === null || activeGraph === null) return;
+    if (bigEditor.isJson) {
+      try {
+        const parsed: unknown = JSON.parse(nextText);
+        ctrl.canvas.updateNodeConfig(activeGraph, bigEditor.nodeId, bigEditor.key, parsed, (g) =>
+          ctrl.updateActiveGraph(g),
+        );
+      } catch {
+        toaster.show('Invalid JSON value');
+        return;
+      }
+    } else {
+      ctrl.canvas.updateNodeConfig(activeGraph, bigEditor.nodeId, bigEditor.key, nextText, (g) =>
+        ctrl.updateActiveGraph(g),
+      );
+    }
+    bigEditor = null;
+  }
 </script>
 
 <div class="eliv-wf-stage">
@@ -53,25 +111,33 @@
         icon="plus"
         onclick={() => {
           ctrl.pendingWire = null;
+          spawnPos = { x: 260, y: 200 };
           ctrl.browserOpen = true;
         }}
       >
         Add node
       </Button>
-      {#if ctrl.canvas.subgraphStack.length > 0}
-        <Button
-          variant="ghost"
-          size="sm"
-          icon="arrow-left"
-          onclick={() => (ctrl.canvas.subgraphStack = ctrl.canvas.subgraphStack.slice(0, -1))}
-        >
-          Exit subgraph ({String(ctrl.canvas.subgraphStack.length)})
-        </Button>
-      {/if}
       {#if ctrl.dirty}<Tag face="mono">unsaved</Tag>{/if}
     </div>
 
     <div class="eliv-wf-row">
+      <Button
+        variant="ghost"
+        size="sm"
+        icon="arrow-left"
+        label="Undo (Ctrl+Z)"
+        disabled={!ctrl.canvas.history.canUndo}
+        onclick={() => activeGraph && ctrl.canvas.undo(activeGraph, (next) => ctrl.updateActiveGraph(next))}
+      />
+      <Button
+        variant="ghost"
+        size="sm"
+        icon="arrow-right"
+        label="Redo (Ctrl+Shift+Z)"
+        disabled={!ctrl.canvas.history.canRedo}
+        onclick={() => activeGraph && ctrl.canvas.redo(activeGraph, (next) => ctrl.updateActiveGraph(next))}
+      />
+      <div class="eliv-wf-bar-sep"></div>
       <Button variant="ghost" size="sm" icon="copy" label="Export JSON" onclick={() => ctrl.exportJson(toaster)} />
       <Button variant="ghost" size="sm" icon="upload" label="Import JSON" onclick={() => (ctrl.importOpen = true)} />
       <Button variant="secondary" size="sm" icon="check" onclick={() => void ctrl.validate(store, toaster)}>
@@ -82,6 +148,15 @@
       </Button>
       <Button variant="primary" size="sm" disabled={ctrl.saving || !ctrl.dirty} onclick={() => void ctrl.save(store, toaster)}>
         {ctrl.saving ? 'Saving…' : 'Save'}
+      </Button>
+      <div class="eliv-wf-bar-sep"></div>
+      <Button
+        variant={ctrl.inspectorOpen ? 'secondary' : 'ghost'}
+        size="sm"
+        icon="sliders"
+        onclick={() => (ctrl.inspectorOpen = !ctrl.inspectorOpen)}
+      >
+        Inspector
       </Button>
     </div>
   </header>
@@ -110,16 +185,30 @@
     {:else}
       <WorkflowCanvas
         graph={activeGraph}
+        rootName={ctrl.graph?.name ?? activeGraph.name}
         catalog={store.workflows.catalog}
         ctrl={ctrl.canvas}
         onChange={(next) => ctrl.updateActiveGraph(next)}
         onOpenInfo={() => (ctrl.inspectorOpen = true)}
+        onOpenBigEditor={(nodeId, key, label, mono) => {
+          bigEditor = { nodeId, key, label, isJson: mono && key !== 'template' };
+        }}
         onEnterSubgraph={(subId) => {
           ctrl.canvas.subgraphStack = [...ctrl.canvas.subgraphStack, subId];
           ctrl.canvas.clearSelection();
         }}
+        onJumpBreadcrumb={(depth) => {
+          ctrl.canvas.subgraphStack = ctrl.canvas.subgraphStack.slice(0, depth);
+          ctrl.canvas.clearSelection();
+        }}
+        onRequestAddNode={(pos) => {
+          ctrl.pendingWire = null;
+          spawnPos = pos;
+          ctrl.browserOpen = true;
+        }}
         onDropEmptyWire={(drag) => {
           ctrl.pendingWire = drag;
+          spawnPos = drag.cursorWorld;
           ctrl.browserOpen = true;
         }}
       />
@@ -129,6 +218,9 @@
           node={selectedNode}
           catalog={store.workflows.catalog}
           onUpdateNode={(patch) => ctrl.updateSelectedNode(patch)}
+          onOpenBigEditor={(key, label, isJson) => {
+            bigEditor = { nodeId: selectedNode.id, key, label, isJson };
+          }}
           onClose={() => (ctrl.inspectorOpen = false)}
         />
       {/if}
@@ -140,14 +232,32 @@
   bind:open={ctrl.browserOpen}
   catalog={store.workflows.catalog}
   connectionFilter={ctrl.pendingWire}
+  sourceNodeLabel={wireSourceLabel}
   onPick={(desc) => {
     if (activeGraph === null) return;
-    const pos = ctrl.pendingWire?.cursorWorld ?? { x: 260, y: 200 };
-    const created = ctrl.canvas.addNode(activeGraph, desc, pos, (next) => ctrl.updateActiveGraph(next));
+    const pos = ctrl.pendingWire?.cursorWorld ?? spawnPos;
+    const created = ctrl.canvas.addNode(
+      activeGraph,
+      desc,
+      pos,
+      (next) => ctrl.updateActiveGraph(next),
+      ctrl.pendingWire,
+      store.workflows.catalog,
+    );
     ctrl.pendingWire = null;
     ctrl.canvas.selectSingleNode(created.id, false);
     ctrl.inspectorOpen = true;
   }}
+/>
+
+<BigTextModal
+  open={bigEditor !== null}
+  title={bigEditor?.label ?? 'Edit text'}
+  subtitle={bigEditor === null ? '' : `${bigEditor.nodeId} · ${bigEditor.key}`}
+  value={bigEditorValue}
+  variables={bigEditorVariables}
+  onApply={applyBigEditor}
+  onClose={() => (bigEditor = null)}
 />
 
 <Dialog bind:open={ctrl.importOpen} title="Import workflow JSON">

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Empty, Icon, Search, Select, Switch, Tag, Textarea, useToaster } from 'veil-ui';
+  import { Button, Empty, Field, Icon, Search, Select, Switch, Tag, Textarea, useToaster } from 'veil-ui';
   import { useWorkbench } from '$core';
   import { ActionLauncherControl, listLaunchableActions } from './action-launcher-control.svelte';
 
@@ -99,7 +99,7 @@
             <p class="eliv-wf-sub">{activeAction.description}</p>
           </div>
           <Button
-            variant="ghost"
+            variant="secondary"
             size="sm"
             icon="layers"
             onclick={() => store.openWorkflows('studio', activeAction.templateId)}
@@ -110,19 +110,27 @@
 
         <section class="eliv-wf-card">
           <div class="eliv-wf-card-body">
-            <Select
-              label="Target project"
-              value={ctrl.projectId}
-              options={projectOptions}
-              onchange={(val) => (ctrl.projectId = val)}
-            />
+            <Field label="Target project" hint="Workspace root passed to read-only tools and handoff sessions.">
+              {#snippet children(wiring)}
+                <Select
+                  {wiring}
+                  value={ctrl.projectId}
+                  options={projectOptions}
+                  onchange={(val) => (ctrl.projectId = val)}
+                />
+              {/snippet}
+            </Field>
 
-            <Textarea
-              label="Notes or prompt"
-              bind:value={ctrl.notes}
-              rows={5}
-              placeholder="Describe the task or paste screenshots directly (Ctrl+V)…"
-            />
+            <Field label="Notes or prompt" hint="Paste screenshots anywhere on this view with Ctrl+V.">
+              {#snippet children(wiring)}
+                <Textarea
+                  {wiring}
+                  bind:value={ctrl.notes}
+                  rows={5}
+                  placeholder="Describe the task or paste screenshots directly (Ctrl+V)…"
+                />
+              {/snippet}
+            </Field>
 
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div
@@ -130,7 +138,7 @@
               ondragover={(e) => e.preventDefault()}
               ondrop={onDrop}
             >
-              <p style:margin="0 0 8px">Drop screenshots or files here, paste with Ctrl+V, or pick files.</p>
+              <span>Drop screenshots or files here, paste with Ctrl+V, or pick files.</span>
               <label>
                 <input
                   type="file"
@@ -141,7 +149,7 @@
                     if (list !== null && list.length > 0) void ctrl.uploadFiles(store, [...list], toaster);
                   }}
                 />
-                <span class="eliv-wf-back-btn">
+                <span class="eliv-wf-upload-trigger">
                   <Icon name="upload" />
                   {ctrl.uploading ? 'Uploading…' : 'Attach files'}
                 </span>
@@ -165,19 +173,19 @@
                 {/each}
               </div>
             {/if}
-
-            <div class="eliv-wf-row-between">
-              <Switch label="Dry run (simulate mutating steps)" bind:checked={ctrl.dryRun} />
-              <Button
-                variant="primary"
-                icon="play"
-                disabled={ctrl.launching || ctrl.uploading}
-                onclick={() => void ctrl.launch(store, activeAction, toaster)}
-              >
-                {ctrl.launching ? 'Starting…' : ctrl.dryRun ? 'Run dry simulation' : 'Run action'}
-              </Button>
-            </div>
           </div>
+
+          <footer class="eliv-wf-card-foot">
+            <Switch label="Dry run (simulate mutating steps)" bind:checked={ctrl.dryRun} />
+            <Button
+              variant="primary"
+              icon="play"
+              disabled={ctrl.launching || ctrl.uploading}
+              onclick={() => void ctrl.launch(store, activeAction, toaster)}
+            >
+              {ctrl.launching ? 'Starting…' : ctrl.dryRun ? 'Run dry simulation' : 'Run action'}
+            </Button>
+          </footer>
         </section>
       {/if}
     </div>

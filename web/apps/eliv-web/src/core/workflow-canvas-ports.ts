@@ -27,6 +27,44 @@ export interface ResolvedOutputPort {
   readonly doc: string;
 }
 
+export type PortSemanticTone = 'ok' | 'warn' | 'fail' | 'info' | 'accent' | null;
+
+export interface NodeColorOption {
+  readonly id: string | null;
+  readonly label: string;
+  readonly swatch: string;
+}
+
+/** Curated 2x5 desaturated Veil-friendly node & container tint palette. */
+export const NODE_COLOR_PALETTE: readonly NodeColorOption[] = [
+  { id: null, label: 'Default', swatch: '#7d7b85' },
+  { id: 'rose', label: 'Rose', swatch: '#a86c70' },
+  { id: 'terra', label: 'Terra', swatch: '#b08060' },
+  { id: 'sage', label: 'Sage', swatch: '#69a67c' },
+  { id: 'indigo', label: 'Indigo', swatch: '#7c84ba' },
+  { id: 'ice', label: 'Ice', swatch: '#8ba8b8' },
+  { id: 'teal', label: 'Teal', swatch: '#6ba8a4' },
+  { id: 'plum', label: 'Plum', swatch: '#ad7cb6' },
+  { id: 'ochre', label: 'Ochre', swatch: '#c0a46b' },
+  { id: 'slate', label: 'Slate', swatch: '#585662' },
+];
+
+const NAMED_COLOR_IDS = new Set(NODE_COLOR_PALETTE.map((c) => c.id).filter((id): id is string => id !== null));
+
+/** Normalizes legacy hex colors (e.g. `#6366f1`) or named keys onto the curated palette key. */
+export function normalizeNodeColorKey(color: string | null | undefined): string | null {
+  if (color === null || color === undefined || color === '') return null;
+  if (NAMED_COLOR_IDS.has(color)) return color;
+  const lower = color.toLowerCase();
+  if (lower.startsWith('#63') || lower.startsWith('#25')) return 'indigo';
+  if (lower.startsWith('#7c') || lower.startsWith('#9c')) return 'plum';
+  if (lower.startsWith('#0d') || lower.startsWith('#58')) return 'teal';
+  if (lower.startsWith('#16')) return 'sage';
+  if (lower.startsWith('#d9') || lower.startsWith('#ea')) return 'ochre';
+  if (lower.startsWith('#dc') || lower.startsWith('#db')) return 'rose';
+  return 'indigo';
+}
+
 function isObjectRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null;
 }
@@ -145,6 +183,45 @@ export function resolveNodeOutputs(
   return base;
 }
 
+/** True if a flow output port on this node kind should render as a colored branch pill. */
+export function isBranchFlowPort(nodeKind: string, portTypeId: string): boolean {
+  if (portTypeId !== 'flow') return false;
+  return (
+    nodeKind === 'agent' ||
+    nodeKind === 'logic.router' ||
+    nodeKind === 'logic.if_bool' ||
+    nodeKind === 'action.command' ||
+    nodeKind === 'action.http' ||
+    nodeKind === 'gate.approval'
+  );
+}
+
+/** Semantic Veil tone for branching flow exit ports (`approve`, `fail`, `needs_fix`, `docs_only`, etc.). */
+export function portSemanticTone(portId: string, portTypeId: string): PortSemanticTone {
+  if (portTypeId !== 'flow') return null;
+  const p = portId.toLowerCase();
+  if (p === 'pass' || p === 'approve' || p === 'approved' || p === 'ready' || p === 'true' || p === 'ok') {
+    return 'ok';
+  }
+  if (p === 'fail' || p === 'error' || p === 'reject' || p === 'rejected' || p === 'false') {
+    return 'fail';
+  }
+  if (
+    p === 'needs_fix' ||
+    p === 'request_changes' ||
+    p === 'escalate' ||
+    p === 'flaky' ||
+    p === 'handoff' ||
+    p === 'needs_review'
+  ) {
+    return 'warn';
+  }
+  if (p === 'info_only' || p === 'docs_only' || p === 'default') {
+    return 'info';
+  }
+  return 'accent';
+}
+
 /** Mirrors Rust `TypeRegistry::can_connect`: exact match, `json` universal sink, and `text` <-> enum coercion. */
 export function canConnectTypes(fromType: string, toType: string, catalog: WorkflowCatalogSnapshot | null): boolean {
   if (fromType === toType) return true;
@@ -166,21 +243,30 @@ export function edgeKindForType(typeId: string): EdgeKind {
   return 'data';
 }
 
-/** Maps a semantic port type to a Veil CSS custom property for wire & socket coloring. */
-export function portColorVar(typeId: string): string {
+/** Maps a semantic port type (and optional branch tone) to an authentic Veil CSS token. */
+export function portColorVar(typeId: string, tone: PortSemanticTone = null): string {
+  if (typeId === 'flow') {
+    if (tone === 'ok') return 'var(--vl-ok-dot)';
+    if (tone === 'warn') return 'var(--vl-warn-dot)';
+    if (tone === 'fail') return 'var(--vl-fail-dot)';
+    if (tone === 'info') return 'var(--vl-info-dot)';
+    if (tone === 'accent') return 'var(--vl-accent-edge)';
+    return 'var(--vl-line-control)';
+  }
   switch (typeId) {
-    case 'flow':
-      return 'var(--vl-ink)';
     case 'tool':
-      return 'var(--vl-accent)';
+    case 'text':
+      return 'var(--vl-info-dot)';
     case 'skill':
-      return 'var(--vl-ok)';
+    case 'number':
+      return 'var(--vl-accent-edge)';
     case 'files':
-      return 'var(--vl-warn)';
+    case 'json':
+      return 'var(--vl-warn-dot)';
     case 'bool':
-      return 'var(--vl-fail)';
+      return 'var(--vl-ok-dot)';
     default:
-      return 'var(--vl-info)';
+      return 'var(--vl-info-dot)';
   }
 }
 
@@ -198,4 +284,23 @@ export function filterCatalogForConnection(
     }
     return desc.outputs.some((o) => canConnectTypes(o.type_id, dragTypeId, catalog));
   });
+}
+
+/** Finds the first compatible port ID on a newly added node to auto-connect a dropped wire. */
+export function findCompatiblePortId(
+  node: GraphNode,
+  dragSide: 'from_output' | 'from_input',
+  dragTypeId: string,
+  catalog: WorkflowCatalogSnapshot | null,
+): string | null {
+  if (dragSide === 'from_output') {
+    const ins = resolveNodeInputs(node, catalog);
+    const wireMatch = ins.find((i) => i.mode === 'wire_only' && canConnectTypes(dragTypeId, i.type_id, catalog));
+    if (wireMatch !== undefined) return wireMatch.id;
+    const anyMatch = ins.find((i) => i.mode !== 'policy_static' && canConnectTypes(dragTypeId, i.type_id, catalog));
+    return anyMatch?.id ?? null;
+  }
+  const outs = resolveNodeOutputs(node, catalog);
+  const match = outs.find((o) => canConnectTypes(o.type_id, dragTypeId, catalog));
+  return match?.id ?? null;
 }

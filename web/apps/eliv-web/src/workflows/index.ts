@@ -1,4 +1,5 @@
 import './workflows.css';
+import './studio-canvas.css';
 
 export { default as ApprovalDrawer } from './ApprovalDrawer.svelte';
 export { default as WorkflowsRail } from './WorkflowsRail.svelte';

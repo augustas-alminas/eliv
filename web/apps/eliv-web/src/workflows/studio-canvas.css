@@ -1,0 +1,1218 @@
+/* Studio & Runs shared node-graph canvas (ComfyUI Nodes 2.0 visual craft on authentic Veil tokens). */
+
+.eliv-wf-canvas-host {
+  --wf-canvas-bg: var(--vl-sunken);
+  --wf-grid-minor: color-mix(in oklab, var(--vl-ink) 4.5%, transparent);
+  --wf-grid-major: color-mix(in oklab, var(--vl-ink) 9.5%, transparent);
+  --wf-wire-casing: var(--vl-sunken);
+  --wf-sel-ring: var(--vl-ink);
+  --wf-bypass-tint: color-mix(in oklab, var(--vl-accent-edge) 24%, var(--vl-surface));
+  --wf-bypass-border: color-mix(in oklab, var(--vl-accent-edge) 60%, var(--vl-line-strong));
+  --wf-nc-rose: #a56468;
+  --wf-nc-terra: #a67856;
+  --wf-nc-sage: #58946b;
+  --wf-nc-indigo: #6e76ab;
+  --wf-nc-ice: #7a9bb0;
+  --wf-nc-teal: #589894;
+  --wf-nc-plum: #9c6ca6;
+  --wf-nc-ochre: #b2965a;
+  --wf-nc-slate: #5c5a63;
+
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  background-color: var(--wf-canvas-bg);
+  background-image:
+    linear-gradient(var(--wf-grid-major) 1px, transparent 1px),
+    linear-gradient(90deg, var(--wf-grid-major) 1px, transparent 1px),
+    linear-gradient(var(--wf-grid-minor) 1px, transparent 1px),
+    linear-gradient(90deg, var(--wf-grid-minor) 1px, transparent 1px);
+  user-select: none;
+  touch-action: none;
+  outline: none;
+}
+
+.eliv-wf-canvas-host[data-tool='pan'] {
+  cursor: grab;
+}
+.eliv-wf-canvas-host[data-panning] {
+  cursor: grabbing;
+}
+.eliv-wf-canvas-host[data-wiring] {
+  cursor: crosshair;
+}
+
+.eliv-wf-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  transform-origin: 0 0;
+}
+
+/* ── Wires & Sockets Layer ─────────────────────────────────────────────── */
+.eliv-wf-edges {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.eliv-wf-canvas-host[data-wires-hidden] .eliv-wf-edges {
+  opacity: 0.08;
+}
+
+.eliv-wf-edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 16;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.eliv-wf-edge-casing {
+  fill: none;
+  stroke: var(--wf-wire-casing);
+  stroke-width: 5.5;
+  stroke-linecap: round;
+  opacity: 0.92;
+  pointer-events: none;
+}
+
+.eliv-wf-edge-casing[data-conn-selected] {
+  stroke-width: 6.5;
+  opacity: 1;
+}
+
+.eliv-wf-edge-path {
+  fill: none;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.eliv-wf-edge-mid {
+  stroke: var(--wf-wire-casing);
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+
+.eliv-wf-edge-del {
+  position: absolute;
+  z-index: 26;
+  transform: translate(-50%, -50%);
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: var(--vl-line-width) solid var(--vl-fail-dot);
+  background: var(--vl-fail-bg);
+  color: var(--vl-fail-ink);
+  font: 700 13px / 1 var(--vl-font-ui);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  box-shadow: var(--vl-shadow-raise);
+  cursor: pointer;
+}
+
+/* ── ComfyUI Containers ────────────────────────────────────────────────── */
+.eliv-wf-group {
+  position: absolute;
+  z-index: 1;
+  border: var(--vl-line-width) solid var(--vl-line-strong);
+  border-radius: var(--vl-radius-lg);
+  background: color-mix(in oklab, var(--vl-ink) 2.5%, transparent);
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+}
+
+.eliv-wf-group[data-color='rose'] {
+  background: color-mix(in oklab, var(--wf-nc-rose) 9%, transparent);
+  border-color: color-mix(in oklab, var(--wf-nc-rose) 48%, var(--vl-line));
+}
+.eliv-wf-group[data-color='terra'] {
+  background: color-mix(in oklab, var(--wf-nc-terra) 9%, transparent);
+  border-color: color-mix(in oklab, var(--wf-nc-terra) 48%, var(--vl-line));
+}
+.eliv-wf-group[data-color='sage'] {
+  background: color-mix(in oklab, var(--wf-nc-sage) 9%, transparent);
+  border-color: color-mix(in oklab, var(--wf-nc-sage) 48%, var(--vl-line));
+}
+.eliv-wf-group[data-color='indigo'] {
+  background: color-mix(in oklab, var(--wf-nc-indigo) 10%, transparent);
+  border-color: color-mix(in oklab, var(--wf-nc-indigo) 50%, var(--vl-line));
+}
+.eliv-wf-group[data-color='ice'] {
+  background: color-mix(in oklab, var(--wf-nc-ice) 9%, transparent);
+  border-color: color-mix(in oklab, var(--wf-nc-ice) 48%, var(--vl-line));
+}
+.eliv-wf-group[data-color='teal'] {
+  background: color-mix(in oklab, var(--wf-nc-teal) 9%, transparent);
+  border-color: color-mix(in oklab, var(--wf-nc-teal) 48%, var(--vl-line));
+}
+.eliv-wf-group[data-color='plum'] {
+  background: color-mix(in oklab, var(--wf-nc-plum) 10%, transparent);
+  border-color: color-mix(in oklab, var(--wf-nc-plum) 50%, var(--vl-line));
+}
+.eliv-wf-group[data-color='ochre'] {
+  background: color-mix(in oklab, var(--wf-nc-ochre) 9%, transparent);
+  border-color: color-mix(in oklab, var(--wf-nc-ochre) 48%, var(--vl-line));
+}
+.eliv-wf-group[data-color='slate'] {
+  background: color-mix(in oklab, var(--wf-nc-slate) 14%, transparent);
+  border-color: color-mix(in oklab, var(--wf-nc-slate) 55%, var(--vl-line));
+}
+
+.eliv-wf-group[data-selected] {
+  border-color: var(--wf-sel-ring);
+  box-shadow: 0 0 0 1.5px var(--wf-sel-ring);
+}
+
+.eliv-wf-group[data-state='bypass'] {
+  background: color-mix(in oklab, var(--vl-accent-edge) 14%, transparent);
+  border-color: var(--wf-bypass-border);
+}
+
+.eliv-wf-group[data-state='mute'] {
+  border-style: dashed;
+  opacity: 0.56;
+}
+
+.eliv-wf-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  border-bottom: var(--vl-line-width) solid color-mix(in oklab, var(--vl-line-strong) 45%, transparent);
+  font: var(--vl-type-label-sm);
+  color: var(--vl-ink-2);
+  cursor: move;
+}
+
+.eliv-wf-group-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.eliv-wf-group-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--vl-line-control);
+  flex-shrink: 0;
+}
+
+.eliv-wf-group[data-color='rose'] .eliv-wf-group-dot {
+  background: var(--wf-nc-rose);
+}
+.eliv-wf-group[data-color='terra'] .eliv-wf-group-dot {
+  background: var(--wf-nc-terra);
+}
+.eliv-wf-group[data-color='sage'] .eliv-wf-group-dot {
+  background: var(--wf-nc-sage);
+}
+.eliv-wf-group[data-color='indigo'] .eliv-wf-group-dot {
+  background: var(--wf-nc-indigo);
+}
+.eliv-wf-group[data-color='ice'] .eliv-wf-group-dot {
+  background: var(--wf-nc-ice);
+}
+.eliv-wf-group[data-color='teal'] .eliv-wf-group-dot {
+  background: var(--wf-nc-teal);
+}
+.eliv-wf-group[data-color='plum'] .eliv-wf-group-dot {
+  background: var(--wf-nc-plum);
+}
+.eliv-wf-group[data-color='ochre'] .eliv-wf-group-dot {
+  background: var(--wf-nc-ochre);
+}
+.eliv-wf-group[data-color='slate'] .eliv-wf-group-dot {
+  background: var(--wf-nc-slate);
+}
+
+/* ── ComfyUI Nodes 2.0 Cards ───────────────────────────────────────────── */
+.eliv-wf-node {
+  position: absolute;
+  z-index: 5;
+  background: var(--vl-surface);
+  border: var(--vl-line-width) solid var(--vl-line-strong);
+  border-radius: 6px;
+  box-shadow: var(--vl-shadow-raise);
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+  pointer-events: auto;
+}
+
+.eliv-wf-node:hover {
+  border-color: var(--vl-line-control);
+}
+
+.eliv-wf-node[data-selected] {
+  border-color: var(--wf-sel-ring);
+  box-shadow:
+    0 0 0 1.5px var(--wf-sel-ring),
+    var(--vl-shadow-raise);
+  z-index: 9;
+}
+
+.eliv-wf-node[data-color='rose'] {
+  background: color-mix(in oklab, var(--wf-nc-rose) 14%, var(--vl-surface));
+  border-color: color-mix(in oklab, var(--wf-nc-rose) 48%, var(--vl-line-strong));
+}
+.eliv-wf-node[data-color='rose'] .eliv-wf-node-head {
+  background: color-mix(in oklab, var(--wf-nc-rose) 22%, var(--vl-nav));
+}
+.eliv-wf-node[data-color='terra'] {
+  background: color-mix(in oklab, var(--wf-nc-terra) 14%, var(--vl-surface));
+  border-color: color-mix(in oklab, var(--wf-nc-terra) 48%, var(--vl-line-strong));
+}
+.eliv-wf-node[data-color='terra'] .eliv-wf-node-head {
+  background: color-mix(in oklab, var(--wf-nc-terra) 22%, var(--vl-nav));
+}
+.eliv-wf-node[data-color='sage'] {
+  background: color-mix(in oklab, var(--wf-nc-sage) 14%, var(--vl-surface));
+  border-color: color-mix(in oklab, var(--wf-nc-sage) 48%, var(--vl-line-strong));
+}
+.eliv-wf-node[data-color='sage'] .eliv-wf-node-head {
+  background: color-mix(in oklab, var(--wf-nc-sage) 22%, var(--vl-nav));
+}
+.eliv-wf-node[data-color='indigo'] {
+  background: color-mix(in oklab, var(--wf-nc-indigo) 20%, var(--vl-surface));
+  border-color: color-mix(in oklab, var(--wf-nc-indigo) 52%, var(--vl-line-strong));
+}
+.eliv-wf-node[data-color='indigo'] .eliv-wf-node-head {
+  background: color-mix(in oklab, var(--wf-nc-indigo) 26%, var(--vl-nav));
+}
+.eliv-wf-node[data-color='ice'] {
+  background: color-mix(in oklab, var(--wf-nc-ice) 14%, var(--vl-surface));
+  border-color: color-mix(in oklab, var(--wf-nc-ice) 48%, var(--vl-line-strong));
+}
+.eliv-wf-node[data-color='ice'] .eliv-wf-node-head {
+  background: color-mix(in oklab, var(--wf-nc-ice) 22%, var(--vl-nav));
+}
+.eliv-wf-node[data-color='teal'] {
+  background: color-mix(in oklab, var(--wf-nc-teal) 14%, var(--vl-surface));
+  border-color: color-mix(in oklab, var(--wf-nc-teal) 48%, var(--vl-line-strong));
+}
+.eliv-wf-node[data-color='teal'] .eliv-wf-node-head {
+  background: color-mix(in oklab, var(--wf-nc-teal) 22%, var(--vl-nav));
+}
+.eliv-wf-node[data-color='plum'] {
+  background: color-mix(in oklab, var(--wf-nc-plum) 16%, var(--vl-surface));
+  border-color: color-mix(in oklab, var(--wf-nc-plum) 50%, var(--vl-line-strong));
+}
+.eliv-wf-node[data-color='plum'] .eliv-wf-node-head {
+  background: color-mix(in oklab, var(--wf-nc-plum) 24%, var(--vl-nav));
+}
+.eliv-wf-node[data-color='ochre'] {
+  background: color-mix(in oklab, var(--wf-nc-ochre) 14%, var(--vl-surface));
+  border-color: color-mix(in oklab, var(--wf-nc-ochre) 48%, var(--vl-line-strong));
+}
+.eliv-wf-node[data-color='ochre'] .eliv-wf-node-head {
+  background: color-mix(in oklab, var(--wf-nc-ochre) 22%, var(--vl-nav));
+}
+.eliv-wf-node[data-color='slate'] {
+  background: color-mix(in oklab, var(--wf-nc-slate) 24%, var(--vl-surface));
+  border-color: color-mix(in oklab, var(--wf-nc-slate) 58%, var(--vl-line-strong));
+}
+.eliv-wf-node[data-color='slate'] .eliv-wf-node-head {
+  background: color-mix(in oklab, var(--wf-nc-slate) 32%, var(--vl-nav));
+}
+
+.eliv-wf-node[data-state='bypass'] {
+  background: var(--wf-bypass-tint);
+  border-color: var(--wf-bypass-border);
+}
+.eliv-wf-node[data-state='bypass'] .eliv-wf-node-ports,
+.eliv-wf-node[data-state='bypass'] .eliv-wf-node-widgets,
+.eliv-wf-node[data-state='bypass'] .eliv-wf-node-foot {
+  opacity: 0.62;
+}
+
+.eliv-wf-node[data-state='mute'] {
+  border-style: dashed;
+  opacity: 0.5;
+}
+
+.eliv-wf-node[data-step-status='succeeded'] {
+  border-color: var(--vl-ok-dot);
+  box-shadow:
+    0 0 0 1.5px var(--vl-ok-dot),
+    var(--vl-shadow-raise);
+}
+.eliv-wf-node[data-step-status='failed'] {
+  border-color: var(--vl-fail-dot);
+  box-shadow:
+    0 0 0 1.5px var(--vl-fail-dot),
+    var(--vl-shadow-raise);
+}
+.eliv-wf-node[data-step-status='waiting_approval'] {
+  border-color: var(--vl-warn-dot);
+  box-shadow:
+    0 0 0 2px var(--vl-warn-dot),
+    var(--vl-shadow-raise);
+}
+.eliv-wf-node[data-step-status='running'] {
+  border-color: var(--vl-info-dot);
+  box-shadow:
+    0 0 0 1.5px var(--vl-info-dot),
+    var(--vl-shadow-raise);
+}
+.eliv-wf-node[data-step-status='skipped'] {
+  opacity: 0.34;
+}
+
+.eliv-wf-node-head {
+  position: relative;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 10px 0 6px;
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+  border-radius: 5px 5px 0 0;
+  background: var(--vl-nav);
+  cursor: move;
+}
+
+.eliv-wf-node[data-pinned] .eliv-wf-node-head {
+  cursor: default;
+}
+
+.eliv-wf-node[data-collapsed] .eliv-wf-node-head {
+  border-bottom: 0;
+  border-radius: 5px;
+}
+
+.eliv-wf-node-head-left {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.eliv-wf-node-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  color: var(--vl-ink-3);
+}
+
+.eliv-wf-node-collapse {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--vl-radius-xs);
+  background: transparent;
+  color: var(--vl-ink-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.eliv-wf-node-collapse:hover {
+  background: var(--vl-hover);
+  color: var(--vl-ink);
+}
+
+.eliv-wf-node-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 600 12.5px / 16px var(--vl-font-ui);
+  color: var(--vl-ink);
+}
+
+.eliv-wf-node-rename {
+  flex: 1;
+  min-width: 72px;
+  border: var(--vl-line-width) solid var(--vl-accent-edge);
+  border-radius: var(--vl-radius-xs);
+  background: var(--vl-sunken);
+  color: var(--vl-ink);
+  font: 500 12.5px / 16px var(--vl-font-ui);
+  padding: 1px 5px;
+  outline: none;
+}
+
+.eliv-wf-state-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--vl-radius-sm);
+  background: var(--vl-accent-soft);
+  color: var(--vl-accent-ink);
+  border: var(--vl-line-width) solid var(--wf-bypass-border);
+  font: 500 10.5px / 1 var(--vl-font-mono);
+  white-space: nowrap;
+}
+
+.eliv-wf-state-pill[data-mute] {
+  background: var(--vl-sunken);
+  color: var(--vl-ink-3);
+  border-color: var(--vl-line-strong);
+}
+
+/* ── Top Ports Strip (Wire-Only Inputs Left, Outputs Right) ────────────── */
+.eliv-wf-node-ports {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 6px 0 4px;
+}
+
+.eliv-wf-node-ports[data-solo] {
+  padding-bottom: 8px;
+}
+
+.eliv-wf-port-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.eliv-wf-port-col[data-out] {
+  align-items: flex-end;
+  margin-left: auto;
+}
+
+.eliv-wf-port-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  font: 450 11.5px / 16px var(--vl-font-ui);
+  color: var(--vl-ink-2);
+}
+
+.eliv-wf-port-col[data-in] .eliv-wf-port-row {
+  padding-left: 12px;
+  padding-right: 4px;
+}
+
+.eliv-wf-port-col[data-out] .eliv-wf-port-row {
+  padding-right: 12px;
+  padding-left: 4px;
+}
+
+.eliv-wf-port-label {
+  white-space: nowrap;
+}
+
+.eliv-wf-port-label[data-upper] {
+  font: 500 10.5px / 16px var(--vl-font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--vl-ink-3);
+}
+
+.eliv-wf-port-pill {
+  padding: 1px 6px;
+  border-radius: var(--vl-radius-sm);
+  border: var(--vl-line-width) solid var(--vl-line);
+  background: var(--vl-sunken);
+  font: 500 10.5px / 16px var(--vl-font-mono);
+  color: var(--vl-ink-2);
+  white-space: nowrap;
+}
+
+.eliv-wf-port-pill[data-tone='ok'] {
+  background: var(--vl-ok-bg);
+  color: var(--vl-ok-ink);
+  border-color: color-mix(in oklab, var(--vl-ok-dot) 45%, transparent);
+}
+.eliv-wf-port-pill[data-tone='warn'] {
+  background: var(--vl-warn-bg);
+  color: var(--vl-warn-ink);
+  border-color: color-mix(in oklab, var(--vl-warn-dot) 45%, transparent);
+}
+.eliv-wf-port-pill[data-tone='fail'] {
+  background: var(--vl-fail-bg);
+  color: var(--vl-fail-ink);
+  border-color: color-mix(in oklab, var(--vl-fail-dot) 45%, transparent);
+}
+.eliv-wf-port-pill[data-tone='info'] {
+  background: var(--vl-info-bg);
+  color: var(--vl-info-ink);
+  border-color: color-mix(in oklab, var(--vl-info-dot) 45%, transparent);
+}
+.eliv-wf-port-pill[data-tone='accent'] {
+  background: var(--vl-accent-soft);
+  color: var(--vl-accent-ink);
+  border-color: color-mix(in oklab, var(--vl-accent-edge) 45%, transparent);
+}
+
+.eliv-wf-port-add {
+  margin: 2px 10px 0 0;
+  height: 20px;
+  padding: 0 6px;
+  border: var(--vl-line-width) dashed var(--vl-line-strong);
+  border-radius: var(--vl-radius-xs);
+  background: transparent;
+  color: var(--vl-ink-3);
+  font: 500 10px / 1 var(--vl-font-mono);
+  cursor: pointer;
+}
+
+.eliv-wf-port-add:hover {
+  border-color: var(--vl-accent-edge);
+  color: var(--vl-accent-ink);
+  background: var(--vl-accent-soft);
+}
+
+/* ── Edge-Straddling Sockets ───────────────────────────────────────────── */
+.eliv-wf-socket {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid var(--vl-line-control);
+  background: var(--vl-surface);
+  cursor: crosshair;
+  padding: 0;
+  z-index: 12;
+}
+
+.eliv-wf-socket[data-side='input'] {
+  left: -6px;
+}
+.eliv-wf-socket[data-side='output'] {
+  right: -6px;
+}
+.eliv-wf-socket[data-shape='square'] {
+  border-radius: 2px;
+}
+.eliv-wf-socket[data-shape='diamond'] {
+  border-radius: 2px;
+  width: 10px;
+  height: 10px;
+  transform: translateY(-50%) rotate(45deg);
+}
+
+.eliv-wf-socket:hover {
+  transform: translateY(-50%) scale(1.28);
+  border-color: var(--wf-sel-ring) !important;
+}
+.eliv-wf-socket[data-shape='diamond']:hover {
+  transform: translateY(-50%) rotate(45deg) scale(1.28);
+}
+
+.eliv-wf-socket[data-compat] {
+  border-color: var(--vl-ok-dot) !important;
+  background: var(--vl-ok-bg) !important;
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--vl-ok-dot) 34%, transparent);
+  transform: translateY(-50%) scale(1.3);
+  opacity: 1 !important;
+}
+.eliv-wf-socket[data-shape='diamond'][data-compat] {
+  transform: translateY(-50%) rotate(45deg) scale(1.3);
+}
+
+.eliv-wf-socket[data-incompat] {
+  opacity: 0.16 !important;
+}
+
+/* Hidden-at-rest inline widget sockets on left node edge */
+.eliv-wf-socket[data-param] {
+  left: -18px;
+  opacity: 0;
+}
+
+.eliv-wf-w-row:hover > .eliv-wf-socket[data-param],
+.eliv-wf-w-area-wrap:hover > .eliv-wf-socket[data-param],
+.eliv-wf-socket[data-param]:hover,
+.eliv-wf-socket[data-param][data-connected],
+.eliv-wf-socket[data-param][data-compat] {
+  opacity: 1;
+}
+
+.eliv-wf-socket[data-param][data-incompat] {
+  opacity: 0 !important;
+}
+
+/* ── Inline ComfyUI Nodes 2.0 Widgets ──────────────────────────────────── */
+.eliv-wf-node-widgets {
+  padding: 4px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  flex: 1;
+  min-height: 0;
+}
+
+.eliv-wf-w-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.eliv-wf-w-lbl {
+  font: 450 11.5px / 16px var(--vl-font-ui);
+  color: var(--vl-ink-3);
+  width: 62px;
+  flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eliv-wf-w-input,
+.eliv-wf-w-select {
+  flex: 1;
+  min-width: 0;
+  height: 27px;
+  padding: 0 8px;
+  border: var(--vl-line-width) solid var(--vl-line);
+  border-radius: var(--vl-radius);
+  background: var(--vl-sunken);
+  color: var(--vl-ink);
+  font: var(--vl-type-meta);
+  outline: none;
+}
+
+.eliv-wf-w-input[data-mono] {
+  font: var(--vl-type-mono-sm);
+}
+
+.eliv-wf-w-input:focus,
+.eliv-wf-w-select:focus,
+.eliv-wf-w-textarea:focus {
+  border-color: var(--vl-accent-edge);
+}
+
+.eliv-wf-w-stepper {
+  flex: 1;
+  min-width: 0;
+  height: 27px;
+  display: flex;
+  align-items: center;
+  background: var(--vl-sunken);
+  border: var(--vl-line-width) solid var(--vl-line);
+  border-radius: var(--vl-radius);
+  overflow: hidden;
+}
+
+.eliv-wf-w-step-btn {
+  width: 26px;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--vl-ink-3);
+  font: 500 14px / 1 var(--vl-font-ui);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.eliv-wf-w-step-btn:hover {
+  background: var(--vl-hover);
+  color: var(--vl-ink);
+}
+
+.eliv-wf-w-step-val {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  text-align: center;
+  font: var(--vl-type-mono-sm);
+  color: var(--vl-ink);
+  outline: none;
+}
+
+.eliv-wf-w-area-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.eliv-wf-w-area-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.eliv-wf-w-area-name {
+  font: 450 11px / 14px var(--vl-font-ui);
+  color: var(--vl-ink-3);
+}
+
+.eliv-wf-w-pop-btn {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: var(--vl-line-width) solid transparent;
+  border-radius: var(--vl-radius-xs);
+  background: transparent;
+  color: var(--vl-ink-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.eliv-wf-w-pop-btn:hover {
+  background: var(--vl-hover);
+  border-color: var(--vl-line);
+  color: var(--vl-ink);
+}
+
+.eliv-wf-w-textarea {
+  width: 100%;
+  min-height: 54px;
+  max-height: 160px;
+  resize: vertical;
+  padding: 6px 8px;
+  border: var(--vl-line-width) solid var(--vl-line);
+  border-radius: var(--vl-radius);
+  background: var(--vl-sunken);
+  color: var(--vl-ink-2);
+  font: var(--vl-type-meta);
+  line-height: 1.45;
+  outline: none;
+}
+
+.eliv-wf-w-textarea[data-mono] {
+  font: var(--vl-type-mono-sm);
+}
+
+.eliv-wf-w-wired {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 27px;
+  padding: 3px 8px;
+  border-radius: var(--vl-radius);
+  border: var(--vl-line-width) dashed color-mix(in oklab, var(--vl-info-dot) 65%, var(--vl-line));
+  background: var(--vl-info-bg);
+  color: var(--vl-info-ink);
+  font: var(--vl-type-mono-sm);
+}
+
+.eliv-wf-w-wired span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eliv-wf-w-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: var(--vl-type-meta);
+  color: var(--vl-ink-2);
+  cursor: pointer;
+}
+
+.eliv-wf-w-check input {
+  accent-color: var(--vl-accent-fill);
+  margin: 0;
+}
+
+.eliv-wf-w-bool-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  padding: 2px;
+  background: var(--vl-sunken);
+  border: var(--vl-line-width) solid var(--vl-line);
+  border-radius: var(--vl-radius);
+}
+
+.eliv-wf-w-bool-opt {
+  height: 24px;
+  border: var(--vl-line-width) solid transparent;
+  border-radius: var(--vl-radius-xs);
+  background: transparent;
+  color: var(--vl-ink-3);
+  font: 600 11px / 1 var(--vl-font-mono);
+  cursor: pointer;
+}
+
+.eliv-wf-w-bool-opt[data-on='true'] {
+  background: var(--vl-ok-bg);
+  color: var(--vl-ok-ink);
+  border-color: color-mix(in oklab, var(--vl-ok-dot) 45%, transparent);
+}
+
+.eliv-wf-w-bool-opt[data-on='false'] {
+  background: var(--vl-fail-bg);
+  color: var(--vl-fail-ink);
+  border-color: color-mix(in oklab, var(--vl-fail-dot) 45%, transparent);
+}
+
+.eliv-wf-w-safety {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  height: 25px;
+  padding: 0 8px;
+  border-radius: var(--vl-radius);
+  font: 500 11px / 1 var(--vl-font-mono);
+  border: var(--vl-line-width) solid color-mix(in oklab, var(--vl-warn-dot) 50%, transparent);
+  background: var(--vl-warn-bg);
+  color: var(--vl-warn-ink);
+  cursor: pointer;
+}
+
+.eliv-wf-w-safety[data-auto] {
+  border-color: color-mix(in oklab, var(--vl-ok-dot) 50%, transparent);
+  background: var(--vl-ok-bg);
+  color: var(--vl-ok-ink);
+}
+
+.eliv-wf-node-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 10px;
+  border-top: var(--vl-line-width) solid var(--vl-line);
+  background: color-mix(in oklab, var(--vl-sunken) 65%, transparent);
+  border-radius: 0 0 5px 5px;
+  font: 400 10.5px / 14px var(--vl-font-mono);
+  color: var(--vl-ink-3);
+}
+
+.eliv-wf-subgraph-foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  height: 30px;
+  border: 0;
+  border-top: var(--vl-line-width) solid var(--vl-line);
+  background: color-mix(in oklab, var(--vl-sunken) 70%, transparent);
+  border-radius: 0 0 5px 5px;
+  color: var(--vl-ink-2);
+  font: var(--vl-type-label-sm);
+  cursor: pointer;
+}
+
+.eliv-wf-subgraph-foot:hover {
+  background: var(--vl-hover);
+  color: var(--vl-ink);
+}
+
+.eliv-wf-resize {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 2px;
+  color: var(--vl-ink-3);
+  font-size: 9px;
+  line-height: 1;
+  opacity: 0;
+  z-index: 10;
+}
+
+.eliv-wf-node:hover .eliv-wf-resize,
+.eliv-wf-node[data-selected] .eliv-wf-resize,
+.eliv-wf-group:hover .eliv-wf-resize,
+.eliv-wf-group[data-selected] .eliv-wf-resize {
+  opacity: 0.72;
+}
+
+/* ── Floating Selection Pill, Socket Tooltip & HUD ─────────────────────── */
+.eliv-wf-float-bar {
+  position: absolute;
+  z-index: 32;
+  transform: translate(-50%, -100%);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 4px;
+  border: var(--vl-line-width) solid var(--vl-line-strong);
+  border-radius: var(--vl-radius-lg);
+  background: var(--vl-nav);
+  box-shadow: var(--vl-shadow-pop);
+}
+
+.eliv-wf-float-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--vl-line);
+  margin: 0 2px;
+}
+
+.eliv-wf-color-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 24px);
+  gap: 6px;
+  padding: 4px;
+}
+
+.eliv-wf-swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--vl-radius);
+  border: var(--vl-line-width) solid transparent;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.eliv-wf-swatch:hover {
+  background: var(--vl-hover);
+}
+
+.eliv-wf-swatch[data-active] {
+  background: var(--vl-selected);
+  border-color: var(--vl-line-control);
+}
+
+.eliv-wf-swatch-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in oklab, var(--vl-ink) 24%, transparent);
+}
+
+.eliv-wf-socket-tip {
+  position: absolute;
+  z-index: 42;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: var(--vl-radius);
+  background: var(--vl-nav);
+  border: var(--vl-line-width) solid var(--vl-line-strong);
+  box-shadow: var(--vl-shadow-pop);
+  font: var(--vl-type-caption);
+  color: var(--vl-ink);
+  white-space: nowrap;
+}
+
+.eliv-wf-socket-tip-type {
+  font: 500 10px / 1 var(--vl-font-mono);
+  color: var(--vl-ink-3);
+}
+
+.eliv-wf-crumb {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  z-index: 18;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 8px;
+  background: color-mix(in oklab, var(--vl-nav) 94%, transparent);
+  border: var(--vl-line-width) solid var(--vl-line-strong);
+  border-radius: var(--vl-radius);
+  box-shadow: var(--vl-shadow-raise);
+  font: var(--vl-type-label-sm);
+  color: var(--vl-ink-2);
+}
+
+.eliv-wf-crumb-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--vl-radius-xs);
+  background: transparent;
+  color: var(--vl-ink-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.eliv-wf-crumb-btn:hover {
+  background: var(--vl-hover);
+  color: var(--vl-ink);
+}
+
+.eliv-wf-crumb-btn[data-current] {
+  color: var(--vl-ink);
+  font-weight: 600;
+  cursor: default;
+}
+
+.eliv-wf-hud-bl {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: var(--vl-radius);
+  background: color-mix(in oklab, var(--vl-nav) 92%, transparent);
+  border: var(--vl-line-width) solid var(--vl-line);
+  font: var(--vl-type-mono-sm);
+  font-size: 11px;
+  color: var(--vl-ink-3);
+}
+
+.eliv-wf-kbd {
+  padding: 0 4px;
+  border-radius: 2px;
+  border: var(--vl-line-width) solid var(--vl-line-strong);
+  background: var(--vl-surface);
+  color: var(--vl-ink-2);
+  font-size: 10px;
+}
+
+.eliv-wf-hud-br {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.eliv-wf-minimap-card {
+  pointer-events: auto;
+  width: 196px;
+  background: color-mix(in oklab, var(--vl-nav) 95%, transparent);
+  border: var(--vl-line-width) solid var(--vl-line-strong);
+  border-radius: var(--vl-radius-lg);
+  box-shadow: var(--vl-shadow-pop);
+  overflow: hidden;
+}
+
+.eliv-wf-minimap-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 24px;
+  padding: 0 4px 0 8px;
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+  font: 500 10px / 1 var(--vl-font-mono);
+  color: var(--vl-ink-3);
+}
+
+.eliv-wf-minimap-svg {
+  width: 196px;
+  height: 112px;
+  display: block;
+  cursor: pointer;
+}
+
+.eliv-wf-canvas-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: var(--vl-line-width) solid var(--vl-line-strong);
+  border-radius: var(--vl-radius-lg);
+  background: color-mix(in oklab, var(--vl-nav) 95%, transparent);
+  box-shadow: var(--vl-shadow-pop);
+  font: var(--vl-type-mono-sm);
+}
+
+.eliv-wf-cc-btn {
+  height: 26px;
+  min-width: 26px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--vl-radius);
+  background: transparent;
+  color: var(--vl-ink-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font: 500 11px / 1 var(--vl-font-mono);
+  cursor: pointer;
+}
+
+.eliv-wf-cc-btn:hover {
+  background: var(--vl-hover);
+  color: var(--vl-ink);
+}
+
+.eliv-wf-cc-btn[data-active] {
+  background: var(--vl-selected);
+  color: var(--vl-ink);
+  box-shadow: inset 0 0 0 1px var(--vl-line-strong);
+}
+
+.eliv-wf-cc-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--vl-line);
+  margin: 0 2px;
+}
+
+.eliv-wf-marquee {
+  position: absolute;
+  border: var(--vl-line-width) solid var(--vl-accent-edge);
+  background: color-mix(in oklab, var(--vl-accent-edge) 14%, transparent);
+  pointer-events: none;
+  z-index: 28;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .eliv-wf-node,
+  .eliv-wf-socket,
+  .eliv-wf-edge-path,
+  .eliv-wf-cc-btn,
+  .eliv-wf-port-add,
+  .eliv-wf-subgraph-foot {
+    transition:
+      background-color var(--vl-duration-1) var(--vl-ease),
+      border-color var(--vl-duration-1) var(--vl-ease),
+      color var(--vl-duration-1) var(--vl-ease),
+      opacity var(--vl-duration-1) var(--vl-ease);
+  }
+}

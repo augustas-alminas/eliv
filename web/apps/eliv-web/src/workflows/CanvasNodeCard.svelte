@@ -1,56 +1,79 @@
 <script lang="ts">
   import { Icon } from 'veil-ui';
   import {
+    canConnectTypes,
     DEFAULT_NODE_WIDTH,
     findTypeDescriptor,
+    isBranchFlowPort,
+    normalizeNodeColorKey,
     portColorVar,
+    portSemanticTone,
     resolveNodeInputs,
     resolveNodeOutputs,
-    socketWorldPosition,
-    type CanvasPoint,
     type GraphEdge,
     type GraphNode,
     type WorkflowCatalogSnapshot,
     type WorkflowRunStepRecord,
   } from '$core';
+  import type { WireDragState } from './canvas-control.svelte';
+  import CanvasNodeWidgets from './CanvasNodeWidgets.svelte';
 
   let {
     node,
+    nodes,
     catalog,
     edges,
     selected,
     readOnly,
     renaming,
+    wireDrag,
     stepRecord = null,
-    onPointerDownHead,
+    onPointerDownNode,
+    onStartResize,
     onToggleCollapse,
     onStartRename,
     onCommitRename,
+    onConfigChange,
+    onAddBranch,
+    onOpenBigEditor,
+    onOpenInspector,
     onStartWire,
     onDropWire,
+    onHoverSocket,
     onEnterSubgraph,
   }: {
     node: GraphNode;
+    nodes: readonly GraphNode[];
     catalog: WorkflowCatalogSnapshot | null;
     edges: readonly GraphEdge[];
     selected: boolean;
     readOnly: boolean;
     renaming: boolean;
+    wireDrag: WireDragState | null;
     stepRecord?: WorkflowRunStepRecord | null;
-    onPointerDownHead: (event: PointerEvent) => void;
+    onPointerDownNode: (event: PointerEvent) => void;
+    onStartResize: (event: PointerEvent, currentWidth: number, currentHeight: number) => void;
     onToggleCollapse: () => void;
     onStartRename: () => void;
     onCommitRename: (label: string) => void;
-    onStartWire: (side: 'from_output' | 'from_input', portId: string, typeId: string, pos: CanvasPoint) => void;
+    onConfigChange: (key: string, value: unknown) => void;
+    onAddBranch: () => void;
+    onOpenBigEditor?: ((key: string, label: string, mono: boolean) => void) | undefined;
+    onOpenInspector?: (() => void) | undefined;
+    onStartWire: (side: 'from_output' | 'from_input', portId: string, typeId: string, event: PointerEvent) => void;
     onDropWire: (side: 'input' | 'output', portId: string) => void;
-    onEnterSubgraph?: () => void;
+    onHoverSocket: (el: HTMLElement | null, side: 'input' | 'output', label: string, typeId: string) => void;
+    onEnterSubgraph?: (() => void) | undefined;
   } = $props();
 
-  const inputs = $derived(resolveNodeInputs(node, catalog));
-  const outputs = $derived(resolveNodeOutputs(node, catalog));
-  const rowCount = $derived(Math.max(inputs.length, outputs.length, 1));
-  const width = $derived(node.ui.width ?? DEFAULT_NODE_WIDTH);
+  let cardEl = $state<HTMLDivElement | null>(null);
   let draftLabel = $state('');
+
+  const inputs = $derived(resolveNodeInputs(node, catalog));
+  const topInputs = $derived(inputs.filter((i) => i.mode === 'wire_only'));
+  const outputs = $derived(resolveNodeOutputs(node, catalog));
+  const width = $derived(node.ui.width ?? (node.kind === 'agent' ? 276 : DEFAULT_NODE_WIDTH));
+  const colorKey = $derived(normalizeNodeColorKey(node.color));
 
   $effect(() => {
     if (renaming) draftLabel = node.label;
@@ -64,147 +87,266 @@
     return edges.some((e) => e.from === node.id && e.from_port === portId);
   }
 
-  function compactConfigValue(portId: string): string {
-    const val = node.config[portId];
-    if (val === undefined || val === null || val === '') return '';
-    if (typeof val === 'boolean') return val ? 'on' : 'off';
-    if (typeof val === 'number') return String(val);
-    if (typeof val === 'string') return val.length > 18 ? `${val.slice(0, 18)}…` : val;
-    if (Array.isArray(val)) return `[${String(val.length)}]`;
-    return '{…}';
-  }
-
   function shapeOf(typeId: string): string {
     return findTypeDescriptor(catalog, typeId)?.socket_shape ?? 'circle';
   }
+
+  function socketCompat(side: 'input' | 'output', typeId: string): boolean | null {
+    if (wireDrag === null || wireDrag.nodeId === node.id) return null;
+    if (side === 'input' && wireDrag.side === 'from_output') {
+      return canConnectTypes(wireDrag.typeId, typeId, catalog);
+    }
+    if (side === 'output' && wireDrag.side === 'from_input') {
+      return canConnectTypes(typeId, wireDrag.typeId, catalog);
+    }
+    return false;
+  }
+
+  const agentSummary = $derived.by(() => {
+    const runner = typeof node.config['runner'] === 'string' ? node.config['runner'] : 'direct_api';
+    const parts: string[] = [];
+    if (typeof node.config['max_turns'] === 'number') parts.push(`≤${String(node.config['max_turns'])} turns`);
+    if (typeof node.config['context_mode'] === 'string' && node.config['context_mode'] !== '') {
+      parts.push(node.config['context_mode']);
+    }
+    if (typeof node.config['timeout_secs'] === 'number') parts.push(`${String(node.config['timeout_secs'])}s`);
+    return { runner, limits: parts.length > 0 ? parts.join(' · ') : '+ limits' };
+  });
 </script>
 
+<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
+  bind:this={cardEl}
   class="eliv-wf-node"
   style:left={`${String(node.ui.x)}px`}
   style:top={`${String(node.ui.y)}px`}
   style:width={`${String(width)}px`}
+  data-node-id={node.id}
+  data-color={colorKey ?? undefined}
   data-selected={selected ? '' : undefined}
   data-state={node.state}
+  data-pinned={node.pinned ? '' : undefined}
   data-collapsed={node.collapsed ? '' : undefined}
   data-step-status={stepRecord?.status ?? undefined}
+  onpointerdown={(e) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('input, select, textarea, button, .eliv-wf-socket, .eliv-wf-resize') !== null) {
+      return;
+    }
+    onPointerDownNode(e);
+  }}
 >
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="eliv-wf-node-head"
-    style:border-top={node.color ? `3px solid ${node.color}` : undefined}
-    onpointerdown={onPointerDownHead}
+    onpointerdown={onPointerDownNode}
     ondblclick={() => {
       if (node.kind === 'workflow.subgraph') onEnterSubgraph?.();
       else if (!readOnly) onStartRename();
     }}
   >
-    <button
-      type="button"
-      class="eliv-wf-back-btn"
-      style:padding="1px 3px"
-      style:border="0"
-      style:background="transparent"
-      aria-label={node.collapsed ? 'Expand node' : 'Collapse node'}
-      onclick={(e) => {
-        e.stopPropagation();
-        onToggleCollapse();
-      }}
-    >
-      <Icon name={node.collapsed ? 'chevron-right' : 'chevron-down'} />
-    </button>
-
-    {#if renaming && !readOnly}
-      <input
-        class="eliv-wf-node-rename"
-        bind:value={draftLabel}
+    <div class="eliv-wf-node-head-left">
+      <button
+        type="button"
+        class="eliv-wf-node-collapse"
+        aria-label={node.collapsed ? 'Expand node' : 'Collapse node'}
         onpointerdown={(e) => e.stopPropagation()}
-        onblur={() => onCommitRename(draftLabel)}
-        onkeydown={(e) => {
-          if (e.key === 'Enter') onCommitRename(draftLabel);
-          if (e.key === 'Escape') onCommitRename(node.label);
+        onclick={(e) => {
+          e.stopPropagation();
+          onToggleCollapse();
         }}
-      />
-    {:else}
-      <span class="eliv-wf-node-title" title={`${node.label} (${node.kind})`}>{node.label}</span>
-    {/if}
+      >
+        <Icon name={node.collapsed ? 'chevron-right' : 'chevron-down'} />
+      </button>
 
-    {#if node.pinned}<Icon name="pin" />{/if}
-    {#if node.state !== 'normal'}
-      <span class="eliv-wf-inline-val">{node.state}</span>
-    {:else if stepRecord !== null}
-      <span class="eliv-wf-dot" data-status={stepRecord.status} title={stepRecord.status}></span>
-    {/if}
+      {#if renaming && !readOnly}
+        <input
+          class="eliv-wf-node-rename"
+          bind:value={draftLabel}
+          onpointerdown={(e) => e.stopPropagation()}
+          onblur={() => onCommitRename(draftLabel)}
+          onkeydown={(e) => {
+            if (e.key === 'Enter') onCommitRename(draftLabel);
+            if (e.key === 'Escape') onCommitRename(node.label);
+          }}
+        />
+      {:else}
+        <span class="eliv-wf-node-title" title={`${node.label} (${node.kind})`}>{node.label}</span>
+      {/if}
+    </div>
+
+    <div class="eliv-wf-node-head-right">
+      {#if node.pinned}<Icon name="pin" />{/if}
+      {#if node.state === 'bypass'}
+        <span class="eliv-wf-state-pill">Bypassed</span>
+      {:else if node.state === 'mute'}
+        <span class="eliv-wf-state-pill" data-mute="">Muted</span>
+      {:else if stepRecord !== null}
+        <span class="eliv-wf-dot" data-status={stepRecord.status} title={stepRecord.status}></span>
+      {/if}
+    </div>
   </div>
 
   {#if !node.collapsed}
-    <div class="eliv-wf-node-body">
-      {#each Array.from({ length: rowCount }, (_, i) => i) as rowIdx (rowIdx)}
-        {@const inp = inputs[rowIdx]}
-        {@const out = outputs[rowIdx]}
-        <div class="eliv-wf-port-row">
-          {#if inp !== undefined}
-            {@const connected = isInputConnected(inp.id)}
-            {#if inp.mode !== 'policy_static'}
+    {#if topInputs.length > 0 || outputs.length > 0}
+      <div class="eliv-wf-node-ports" data-solo={node.kind === 'workflow.subgraph' ? '' : undefined}>
+        {#if topInputs.length > 0}
+          <div class="eliv-wf-port-col" data-in="">
+            {#each topInputs as inp (inp.id)}
+              {@const connected = isInputConnected(inp.id)}
+              {@const color = portColorVar(inp.type_id)}
+              {@const compat = socketCompat('input', inp.type_id)}
+              <div class="eliv-wf-port-row">
+                <button
+                  type="button"
+                  class="eliv-wf-socket"
+                  data-side="input"
+                  data-socket-key={`${node.id}:in:${inp.id}`}
+                  data-shape={shapeOf(inp.type_id)}
+                  data-connected={connected ? '' : undefined}
+                  data-compat={compat === true ? '' : undefined}
+                  data-incompat={compat === false ? '' : undefined}
+                  style:border-color={color}
+                  style:background={connected ? color : 'var(--vl-surface)'}
+                  aria-label={`Input ${inp.label}`}
+                  onpointerenter={(e) => onHoverSocket(e.currentTarget, 'input', inp.label, inp.type_id)}
+                  onpointerleave={() => onHoverSocket(null, 'input', inp.label, inp.type_id)}
+                  onpointerdown={(e) => {
+                    if (readOnly) return;
+                    e.stopPropagation();
+                    onStartWire('from_input', inp.id, inp.type_id, e);
+                  }}
+                  onpointerup={(e) => {
+                    if (readOnly) return;
+                    e.stopPropagation();
+                    onDropWire('input', inp.id);
+                  }}
+                ></button>
+                <span class="eliv-wf-port-label">{inp.label}</span>
+              </div>
+            {/each}
+          </div>
+        {/if}
+
+        {#if outputs.length > 0}
+          <div class="eliv-wf-port-col" data-out="">
+            {#each outputs as out (out.id)}
+              {@const connected = isOutputConnected(out.id)}
+              {@const branchPill = isBranchFlowPort(node.kind, out.type_id)}
+              {@const tone = branchPill ? portSemanticTone(out.id, out.type_id) : null}
+              {@const color = portColorVar(out.type_id, tone)}
+              {@const compat = socketCompat('output', out.type_id)}
+              <div class="eliv-wf-port-row">
+                {#if branchPill}
+                  <span class="eliv-wf-port-pill" data-tone={tone ?? 'accent'}>{out.label}</span>
+                {:else}
+                  <span class="eliv-wf-port-label" data-upper={out.type_id !== 'flow' ? '' : undefined}>{out.label}</span>
+                {/if}
+                <button
+                  type="button"
+                  class="eliv-wf-socket"
+                  data-side="output"
+                  data-socket-key={`${node.id}:out:${out.id}`}
+                  data-shape={shapeOf(out.type_id)}
+                  data-connected={connected ? '' : undefined}
+                  data-compat={compat === true ? '' : undefined}
+                  data-incompat={compat === false ? '' : undefined}
+                  style:border-color={color}
+                  style:background={connected ? color : 'var(--vl-surface)'}
+                  aria-label={`Output ${out.label}`}
+                  onpointerenter={(e) => onHoverSocket(e.currentTarget, 'output', out.label, out.type_id)}
+                  onpointerleave={() => onHoverSocket(null, 'output', out.label, out.type_id)}
+                  onpointerdown={(e) => {
+                    if (readOnly) return;
+                    e.stopPropagation();
+                    onStartWire('from_output', out.id, out.type_id, e);
+                  }}
+                  onpointerup={(e) => {
+                    if (readOnly) return;
+                    e.stopPropagation();
+                    onDropWire('output', out.id);
+                  }}
+                ></button>
+              </div>
+            {/each}
+
+            {#if !readOnly && (node.kind === 'agent' || node.kind === 'logic.router')}
               <button
                 type="button"
-                class="eliv-wf-socket"
-                data-side="input"
-                data-shape={shapeOf(inp.type_id)}
-                data-hidden-rest={inp.mode === 'widget_or_wire' ? '' : undefined}
-                data-connected={connected ? '' : undefined}
-                style:background={portColorVar(inp.type_id)}
-                title={`Input: ${inp.label} (${inp.type_id.toUpperCase()})`}
-                aria-label={`Input ${inp.label}`}
-                onpointerdown={(e) => {
-                  if (readOnly) return;
+                class="eliv-wf-port-add"
+                onpointerdown={(e) => e.stopPropagation()}
+                onclick={(e) => {
                   e.stopPropagation();
-                  onStartWire('from_input', inp.id, inp.type_id, socketWorldPosition(node, 'input', rowIdx, width));
+                  onAddBranch();
                 }}
-                onpointerup={(e) => {
-                  if (readOnly) return;
-                  e.stopPropagation();
-                  onDropWire('input', inp.id);
-                }}
-              ></button>
+              >
+                {node.kind === 'agent' ? '+ branch' : '+ rule'}
+              </button>
             {/if}
-            <span>
-              {#if inp.mode === 'policy_static'}<Icon name="lock" />{/if}
-              {inp.label}
-            </span>
-            {#if !connected && inp.mode !== 'wire_only'}
-              <span class="eliv-wf-inline-val">{compactConfigValue(inp.id)}</span>
-            {/if}
-          {:else}
-            <span></span>
-          {/if}
+          </div>
+        {/if}
+      </div>
+    {/if}
 
-          {#if out !== undefined}
-            {@const outConnected = isOutputConnected(out.id)}
-            <span style:margin-left="auto">{out.label}</span>
-            <button
-              type="button"
-              class="eliv-wf-socket"
-              data-side="output"
-              data-shape={shapeOf(out.type_id)}
-              data-connected={outConnected ? '' : undefined}
-              style:background={portColorVar(out.type_id)}
-              title={`Output: ${out.label} (${out.type_id.toUpperCase()})`}
-              aria-label={`Output ${out.label}`}
-              onpointerdown={(e) => {
-                if (readOnly) return;
-                e.stopPropagation();
-                onStartWire('from_output', out.id, out.type_id, socketWorldPosition(node, 'output', rowIdx, width));
-              }}
-              onpointerup={(e) => {
-                if (readOnly) return;
-                e.stopPropagation();
-                onDropWire('output', out.id);
-              }}
-            ></button>
-          {/if}
-        </div>
-      {/each}
-    </div>
+    <CanvasNodeWidgets
+      {node}
+      {nodes}
+      {inputs}
+      {edges}
+      {catalog}
+      {readOnly}
+      {wireDrag}
+      {onConfigChange}
+      {onOpenBigEditor}
+      onStartWire={(e, portId, typeId) => onStartWire('from_input', portId, typeId, e)}
+      onDropWire={(portId) => onDropWire('input', portId)}
+      onHoverSocket={(el, label, typeId) => onHoverSocket(el, 'input', label, typeId)}
+    />
+
+    {#if node.kind === 'agent'}
+      <div class="eliv-wf-node-foot">
+        <span>{agentSummary.runner}</span>
+        <button
+          type="button"
+          class="eliv-wf-node-collapse"
+          style:width="auto"
+          style:padding="0 4px"
+          onpointerdown={(e) => e.stopPropagation()}
+          onclick={() => onOpenInspector?.()}
+        >
+          {agentSummary.limits}
+        </button>
+      </div>
+    {:else if node.kind === 'session.handoff'}
+      <div class="eliv-wf-node-foot">
+        <span>→ opens in Sessions rail</span>
+        <span>official args</span>
+      </div>
+    {:else if node.kind === 'logic.router' || node.kind === 'logic.if_bool'}
+      <div class="eliv-wf-node-foot">
+        <span>deterministic</span>
+        <span>0 tokens</span>
+      </div>
+    {:else if node.kind === 'workflow.subgraph'}
+      <button
+        type="button"
+        class="eliv-wf-subgraph-foot"
+        onpointerdown={(e) => e.stopPropagation()}
+        onclick={() => onEnterSubgraph?.()}
+      >
+        <Icon name="external" />
+        <span>Enter subgraph</span>
+      </button>
+    {/if}
+
+    {#if !readOnly}
+      <div
+        class="eliv-wf-resize"
+        title="Drag to resize node"
+        onpointerdown={(e) => {
+          e.stopPropagation();
+          onStartResize(e, width, cardEl?.offsetHeight ?? 140);
+        }}
+      >⌟</div>
+    {/if}
   {/if}
 </div>
