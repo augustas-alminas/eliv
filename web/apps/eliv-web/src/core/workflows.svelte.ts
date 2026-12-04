@@ -89,7 +89,7 @@ export class WorkflowsStore {
     }
   }
 
-  /** Full data hydration triggered lazily when entering Workflows mode or Settings -> API & Secrets. */
+  /** Full data hydration triggered lazily when entering Workflows mode or Settings -> Workflows. */
   async ensureLoaded(force = false): Promise<void> {
     if (this.loadedFull && !force) return;
     if (this.loadingFull) return;

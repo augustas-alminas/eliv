@@ -242,6 +242,44 @@
   gap: var(--vl-space-2);
 }
 
+.eliv-set-wf-panel {
+  display: grid;
+  gap: var(--vl-space-5);
+  padding-top: var(--vl-space-4);
+}
+
+.eliv-set-field {
+  width: 260px;
+  max-width: 100%;
+}
+
+.eliv-set-field-sm {
+  width: 120px;
+}
+
+.eliv-set-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--vl-space-2);
+  padding: var(--vl-space-3) var(--vl-space-5);
+  border-top: var(--vl-line-width) solid var(--vl-line);
+  background: var(--vl-sunken);
+}
+
+.eliv-set-dialog-form {
+  display: grid;
+  gap: var(--vl-space-3);
+}
+
+.eliv-set-row-sub {
+  font: var(--vl-type-meta);
+  color: var(--vl-ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .eliv-set-preview {
   margin: 0;
   padding: var(--vl-space-4);

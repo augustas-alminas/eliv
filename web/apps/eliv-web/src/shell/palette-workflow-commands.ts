@@ -19,7 +19,7 @@ function pinnedWorkflowCommands(store: WorkbenchStore): readonly PaletteCommand[
   });
 }
 
-/** Command palette entries for Workflows, Run Action, API & Secrets, and pinned project workflows. */
+/** Command palette entries for Workflows, Run Action, Workflows settings, and pinned project workflows. */
 export function workflowPaletteCommands(store: WorkbenchStore): readonly PaletteCommand[] {
   return [
     {
@@ -44,13 +44,13 @@ export function workflowPaletteCommands(store: WorkbenchStore): readonly Palette
       },
     },
     {
-      id: 'go:api-secrets',
-      label: 'API & Secrets settings',
+      id: 'go:workflows-settings',
+      label: 'Workflows settings',
       group: 'Go to',
-      icon: 'key',
-      words: ['backends', 'spark', 'anthropic', 'gemini', 'keyring', 'tokens'],
+      icon: 'layers',
+      words: ['api', 'backends', 'spark', 'anthropic', 'gemini', 'keyring', 'secrets', 'tokens', 'workflows'],
       act: () => {
-        store.openSettings('api');
+        store.openSettings('workflows');
       },
     },
     ...pinnedWorkflowCommands(store),

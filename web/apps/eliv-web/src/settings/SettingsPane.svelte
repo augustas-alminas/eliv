@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Badge, Button, CopyButton, Icon, Input, Row, Rows, Segmented, Select, Switch, Tag, useToaster } from 'veil-ui';
+  import { Badge, Button, CopyButton, Icon, Input, Row, Rows, Segmented, Select, Tag, useToaster } from 'veil-ui';
   import {
     desktopUpdates,
     PathText,
@@ -19,7 +19,7 @@
     THEME_SEGMENTS,
     WIDE_LAYOUT_SEGMENTS,
   } from './settings-control.svelte';
-  import ApiSecretsTab from './ApiSecretsTab.svelte';
+  import WorkflowsSettingsTab from './WorkflowsSettingsTab.svelte';
   import ProfilesTab from './ProfilesTab.svelte';
   import ProjectSettings from './ProjectSettings.svelte';
   import ProjectsList from './ProjectsList.svelte';
@@ -92,8 +92,8 @@
               {/if}
             {:else if store.settingsTab === 'profiles'}
               <ProfilesTab />
-            {:else if store.settingsTab === 'api'}
-              <ApiSecretsTab />
+            {:else if store.settingsTab === 'workflows'}
+              <WorkflowsSettingsTab />
             {:else if store.settingsTab === 'terminal'}
               <section class="eliv-set-card">
                 <header class="eliv-set-card-head">
@@ -226,20 +226,6 @@
                           fit
                           onchange={(val) => store.termPrefs.setRegister(asRegisterChoice(val))}
                         />
-                      {/snippet}
-                    </Row>
-                    <Row title="Show Workflows in sidebar" desc="Keep Workflows hidden until needed, or pin its entry in the rail.">
-                      {#snippet control()}
-                        <div class="eliv-set-inline">
-                          <Switch
-                            label="Show Workflows in sidebar"
-                            checked={store.termPrefs.showWorkflowsInRail}
-                            onchange={(checked) => store.termPrefs.setShowWorkflowsInRail(checked)}
-                          />
-                          <Button variant="secondary" size="sm" icon="layers" onclick={() => store.openWorkflows('actions')}>
-                            Open Workflows
-                          </Button>
-                        </div>
                       {/snippet}
                     </Row>
                   </Rows>

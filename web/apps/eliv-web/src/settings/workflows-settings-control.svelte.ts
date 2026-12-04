@@ -1,8 +1,22 @@
-/* oxlint-disable prefer-readonly-parameter-types -- Settings -> API & Secrets controller */
-import type { Toaster } from 'veil-ui';
-import type { ApiBackendKind, ApiBackendRecord, WorkbenchStore } from '$core';
+/* oxlint-disable prefer-readonly-parameter-types -- Settings -> Workflows controller */
+import type { SelectOption, Toaster } from 'veil-ui';
+import type { ApiBackendKind, ApiBackendRecord, CreateApiBackendInput, WorkbenchStore } from '$core';
 
-export class ApiSecretsControl {
+export const BACKEND_KIND_OPTIONS: readonly SelectOption[] = [
+  { value: 'openai_compatible', label: 'OpenAI-compatible (Spark / vLLM / llama.cpp)' },
+  { value: 'anthropic_messages', label: 'Anthropic Messages API' },
+  { value: 'gemini_interactions', label: 'Gemini Interactions API' },
+];
+
+export function apiBackendKindLabel(kind: ApiBackendKind): string {
+  if (kind === 'anthropic_messages') return 'Anthropic API';
+  if (kind === 'gemini_interactions') return 'Gemini API';
+  return 'OpenAI-compatible';
+}
+
+export class WorkflowsSettingsControl {
+  subtab = $state<string>('general');
+
   editingId = $state<string | null>(null);
   creating = $state(false);
   saving = $state(false);
@@ -26,7 +40,14 @@ export class ApiSecretsControl {
     await store.workflows.refreshSecrets();
   }
 
+  setKind(value: string): void {
+    if (value === 'openai_compatible' || value === 'anthropic_messages' || value === 'gemini_interactions') {
+      this.kind = value;
+    }
+  }
+
   startCreate(): void {
+    this.subtab = 'backends';
     this.creating = true;
     this.editingId = null;
     this.name = '';
@@ -40,6 +61,7 @@ export class ApiSecretsControl {
   }
 
   openEdit(backend: ApiBackendRecord): void {
+    this.subtab = 'backends';
     this.creating = false;
     this.editingId = backend.id;
     this.name = backend.name;
@@ -57,6 +79,26 @@ export class ApiSecretsControl {
     this.editingId = null;
   }
 
+  buildBackendPayload(): CreateApiBackendInput {
+    const models = this.modelsCsv
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => s !== '');
+    const maxConc = Math.max(0, Math.round(Number(this.maxConcurrent) || 0));
+    const capRaw = this.dailySpendCap.trim();
+    const cap = capRaw === '' ? null : Math.max(0, Math.round(Number(capRaw) || 0));
+    return {
+      name: this.name.trim(),
+      kind: this.kind,
+      base_url: this.baseUrl.trim() === '' ? null : this.baseUrl.trim(),
+      secret_ref: this.secretRef.trim() === '' ? null : this.secretRef.trim(),
+      default_model: this.defaultModel.trim() === '' ? null : this.defaultModel.trim(),
+      models,
+      max_concurrent: maxConc,
+      daily_spend_cap_cents: cap,
+    };
+  }
+
   async saveBackend(store: WorkbenchStore, toaster: Toaster): Promise<void> {
     if (this.name.trim() === '') {
       toaster.show('Backend name is required');
@@ -64,23 +106,7 @@ export class ApiSecretsControl {
     }
     this.saving = true;
     try {
-      const models = this.modelsCsv
-        .split(',')
-        .map((s) => s.trim())
-        .filter((s) => s !== '');
-      const maxConc = Math.max(0, Math.round(Number(this.maxConcurrent) || 0));
-      const capRaw = this.dailySpendCap.trim();
-      const cap = capRaw === '' ? null : Math.max(0, Math.round(Number(capRaw) || 0));
-      const payload = {
-        name: this.name.trim(),
-        kind: this.kind,
-        base_url: this.baseUrl.trim() === '' ? null : this.baseUrl.trim(),
-        secret_ref: this.secretRef.trim() === '' ? null : this.secretRef.trim(),
-        default_model: this.defaultModel.trim() === '' ? null : this.defaultModel.trim(),
-        models,
-        max_concurrent: maxConc,
-        daily_spend_cap_cents: cap,
-      };
+      const payload = this.buildBackendPayload();
       if (this.creating) {
         await store.workflows.api.createApiBackend(payload);
         toaster.show(`Added backend ${payload.name}`);
@@ -115,17 +141,21 @@ export class ApiSecretsControl {
   }
 
   async saveSecret(store: WorkbenchStore, toaster: Toaster): Promise<void> {
-    if (this.secretName.trim() === '' || this.secretValue.trim() === '') {
+    const trimmedName = this.secretName.trim();
+    if (trimmedName === '' || this.secretValue.trim() === '') {
       toaster.show('Secret name and value are required');
       return;
     }
     this.savingSecret = true;
     try {
-      await store.workflows.api.putSecret(this.secretName.trim(), this.secretValue);
+      await store.workflows.api.putSecret(trimmedName, this.secretValue);
       this.secretValue = '';
       this.secretDialogOpen = false;
       await store.workflows.refreshSecrets();
-      toaster.show(`Saved secret {{secret.${this.secretName.trim()}}}`);
+      if ((this.creating || this.editingId !== null) && this.secretRef === '') {
+        this.secretRef = `{{secret.${trimmedName}}}`;
+      }
+      toaster.show(`Saved secret {{secret.${trimmedName}}}`);
     } catch (err) {
       toaster.show(err instanceof Error ? err.message : 'Failed to store secret');
     } finally {

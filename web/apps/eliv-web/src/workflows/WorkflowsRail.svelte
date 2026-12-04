@@ -27,10 +27,11 @@
     <button
       type="button"
       class="eliv-wf-back-btn"
-      title="API & Secrets settings"
-      onclick={() => store.openSettings('api')}
+      title="Workflows settings"
+      aria-label="Workflows settings"
+      onclick={() => store.openSettings('workflows')}
     >
-      <Icon name="key" />
+      <Icon name="sliders" />
     </button>
   </div>
 
