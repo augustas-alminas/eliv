@@ -23,6 +23,41 @@ export function previewMaxWidth(): number {
   return Math.max(PREVIEW_MIN, Math.floor(globalThis.innerWidth * 0.78));
 }
 
+export interface StoreLayoutSource {
+  readonly viewportWidth: number;
+  readonly railCollapsed: boolean;
+  readonly railWidth: number;
+  readonly railCustomized: boolean;
+  readonly view: string;
+  readonly previewOpen: boolean;
+  readonly previewWidth: number;
+  readonly previewRatio: number | null;
+  readonly previewIsWide: boolean;
+  readonly sessionSidebarOpen: boolean;
+  readonly sessionWidth: number;
+  readonly sessionCustomized: boolean;
+  readonly activeSheet: SheetPaneId | null;
+  readonly termPrefs: { readonly wideLayout: string };
+}
+
+export function computeStoreLayout(src: StoreLayoutSource): WorkbenchLayoutResult {
+  return computeWorkbenchLayout({
+    viewport: src.viewportWidth,
+    railOpen: !src.railCollapsed,
+    railWidth: src.railWidth,
+    railCustomized: src.railCustomized,
+    previewOpen: src.view === 'terminal' && src.previewOpen,
+    previewWidth: src.previewWidth,
+    previewRatio: src.previewRatio,
+    previewWide: src.previewIsWide,
+    sessionOpen: src.view === 'terminal' && src.sessionSidebarOpen,
+    sessionWidth: src.sessionWidth,
+    sessionCustomized: src.sessionCustomized,
+    activeSheet: src.activeSheet,
+    fillSoloTerminal: src.termPrefs.wideLayout === 'fill',
+  });
+}
+
 export interface WorkbenchWidthsInput {
   readonly viewport: number;
   readonly railOpen: boolean;

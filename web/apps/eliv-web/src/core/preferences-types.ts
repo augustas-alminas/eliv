@@ -22,6 +22,7 @@ export interface PreferencesView {
   readonly recent_models: Readonly<Record<string, readonly string[]>>;
   readonly last_draft_project_id?: string | null;
   readonly auto_download_updates: boolean;
+  readonly show_workflows_in_rail?: boolean;
 }
 
 export interface PreferencesPatch {
@@ -35,6 +36,7 @@ export interface PreferencesPatch {
   readonly cache_warnings?: Readonly<Record<string, CacheWarningRule | null>>;
   readonly last_draft_project_id?: string | null;
   readonly auto_download_updates?: boolean;
+  readonly show_workflows_in_rail?: boolean;
 }
 
 export interface WorkbenchState {
@@ -121,6 +123,7 @@ export const DEFAULT_PREFERENCES_VIEW: PreferencesView = {
   recent_models: {},
   last_draft_project_id: null,
   auto_download_updates: true,
+  show_workflows_in_rail: false,
 };
 
 export const DEFAULT_WORKBENCH_STATE: WorkbenchState = {

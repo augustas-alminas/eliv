@@ -43,6 +43,8 @@ export interface UpdateProfileInput {
 export interface RequestOptions {
   readonly method?: string;
   readonly body?: string;
+  /** When true, attaches the in-memory / desktop-IPC `X-Eliv-Ui-Token` capability header. */
+  readonly uiToken?: boolean;
 }
 
 export interface OpenPreviewInput {

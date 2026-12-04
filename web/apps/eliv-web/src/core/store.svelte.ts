@@ -22,7 +22,8 @@ import * as sp from './store-preferences';
 import { TerminalPrefsStore } from './terminal-prefs.svelte';
 import type * as t from './types';
 import { UnreadDoneStore } from './unread-done.svelte';
-import { computeWorkbenchLayout, type SheetPaneId, type WorkbenchLayoutResult } from './workbench-layout';
+import { type SheetPaneId, type WorkbenchLayoutResult } from './workbench-layout';
+import { WorkflowsStore } from './workflows.svelte';
 
 export class WorkbenchStore {
   readonly api: ApiClient;
@@ -34,6 +35,7 @@ export class WorkbenchStore {
   readonly activity: SessionActivityStore;
   readonly drafts: DraftsStore;
   readonly profileUpdates: ProfileUpdatesStore;
+  readonly workflows = new WorkflowsStore();
   readonly #watch = new PreviewWatchClient();
 
   version = $state('');
@@ -102,23 +104,7 @@ export class WorkbenchStore {
   readonly previewOpen = $derived(this.activeSessionUi?.previewOpen ?? false);
   readonly previewIsWide = $derived(this.activeSessionUi?.previewWide ?? false);
   readonly previewWidth = $derived(this.activeSessionUi?.previewWidth ?? this.defaultPreviewWidth);
-  readonly workbenchLayout = $derived<WorkbenchLayoutResult>(
-    computeWorkbenchLayout({
-      viewport: this.viewportWidth,
-      railOpen: !this.railCollapsed,
-      railWidth: this.railWidth,
-      railCustomized: this.railCustomized,
-      previewOpen: this.view === 'terminal' && this.previewOpen,
-      previewWidth: this.previewWidth,
-      previewRatio: this.previewRatio,
-      previewWide: this.previewIsWide,
-      sessionOpen: this.view === 'terminal' && this.sessionSidebarOpen,
-      sessionWidth: this.sessionWidth,
-      sessionCustomized: this.sessionCustomized,
-      activeSheet: this.activeSheet,
-      fillSoloTerminal: this.termPrefs.wideLayout === 'fill',
-    }),
-  );
+  readonly workbenchLayout = $derived<WorkbenchLayoutResult>(layout.computeStoreLayout(this));
   readonly openTabs = $derived(uiState.resolveOpenTabs(this.activeSessionUi));
   readonly activeTab = $derived(uiState.resolveActiveTab(this.activeSessionUi));
   readonly fileTreeRoot = $derived(this.activeSessionUi?.treeRoot ?? null);
@@ -133,7 +119,12 @@ export class WorkbenchStore {
   readonly projectById = $derived(new Map(this.projects.map((p) => [p.id, p])));
   readonly profileBadges = $derived(helpers.buildProfileBadges(this.profiles));
   readonly staleHookCount = $derived(helpers.countStaleHooks(this.projectHooks));
-  readonly rootSessions = $derived(this.sessions.filter((s) => s.parent_session_id === null));
+  readonly rootSessions = $derived(this.sessions.filter((s) => s.parent_session_id === null && s.kind !== 'workflow'));
+  readonly showWorkflowsChrome = $derived(
+    this.termPrefs.showWorkflowsInRail ||
+      this.workflows.status.configured ||
+      this.workflows.pendingApprovals.length > 0,
+  );
   readonly delegatedSessions = $derived(helpers.selectDelegatedSessions(this.sessions));
   readonly liveSessions = $derived(this.sessions.filter((s) => s.pty_alive));
   readonly liveSessionIds = $derived(this.sessions.filter((s) => s.pty_alive).map((s) => s.id));
@@ -163,6 +154,11 @@ export class WorkbenchStore {
   }
   openOverview(): void {
     this.view = 'overview';
+    if (this.activeSheet === 'rail') this.activeSheet = null;
+  }
+  openWorkflows(section?: t.WorkflowsSection, targetId?: string | null): void {
+    this.workflows.openSection(section, targetId);
+    this.view = 'workflows';
     if (this.activeSheet === 'rail') this.activeSheet = null;
   }
   /** With no tab, a project whose hook needs a sync is shown first. */

@@ -15,13 +15,18 @@
   const store = useWorkbench();
   const toaster = useToaster();
 
+  const pinnedWorkflows = $derived(
+    store.workflows.pinnedActionBindings.filter((b) => b.project_id === null || b.project_id === project.id),
+  );
+  const totalCount = $derived(project.actions.length + pinnedWorkflows.length);
+
   function actionTitle(action: ProjectAction): string {
     const where = action.cwd === null ? '' : ` (in ${action.cwd})`;
     return `${action.command}${where}`;
   }
 </script>
 
-{#if project.actions.length > 0}
+{#if totalCount > 0}
   <section class="eliv-ss-section">
     <div class="eliv-ss-sec-head">
       <button type="button" class="eliv-ss-collapse-head" aria-expanded={open} onclick={() => onToggle?.()}>
@@ -30,7 +35,7 @@
         </span>
         <span class="eliv-ss-heading">
           Actions
-          <span class="eliv-ss-count">{project.actions.length}</span>
+          <span class="eliv-ss-count">{totalCount}</span>
         </span>
       </button>
       <Button
@@ -95,6 +100,21 @@
               {/if}
             </div>
           {/if}
+        </div>
+      {/each}
+      {#each pinnedWorkflows as wf (wf.id)}
+        <div class="eliv-ss-act-item">
+          <button
+            type="button"
+            class="eliv-ss-act-btn"
+            onclick={() => store.openWorkflows('actions', wf.id)}
+          >
+            <span class="eliv-ss-act-ico" aria-hidden="true">
+              <Icon name="layers" />
+            </span>
+            <span class="eliv-ss-act-label">{wf.name}</span>
+            <span class="eliv-ss-act-meta">workflow</span>
+          </button>
         </div>
       {/each}
     </div>

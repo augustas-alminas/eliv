@@ -8,22 +8,23 @@ import type {
 } from './preferences-types';
 import type { ProjectAction } from './preview-types';
 import type { ProfilePublic, ProfileUpdateServerEvent, ProfileUpdateView } from './profile-types';
+import type { WorkflowServerEvent } from './workflow-types';
 
 export type HarnessKind = 'claude' | 'agy' | 'pi' | 'shell';
 /** Harnesses a project can attach extra CLI arguments to; shells take none. */
 export type LaunchHarness = Exclude<HarnessKind, 'shell'>;
 export type ProjectLaunchArgs = Readonly<Partial<Record<LaunchHarness, readonly string[]>>>;
 export type HookMode = 'none' | 'ephemeral_cli' | 'project_local';
-export type SessionKind = 'interactive' | 'delegated' | 'external';
+export type SessionKind = 'interactive' | 'delegated' | 'external' | 'workflow';
 export type SessionStatus = 'starting' | 'working' | 'waiting' | 'idle' | 'settled' | 'error';
 export type DelegationState = 'queued' | 'running' | 'replied' | 'failed' | 'cancelled';
 export type TitleSource = 'auto' | 'user';
 export type FileSource = 'hook' | 'cli_open' | 'terminal_link';
 export type PreviewKind = 'html' | 'markdown' | 'image' | 'code' | 'binary';
-export type MainView = 'overview' | 'terminal' | 'settings' | 'search' | 'draft';
+export type MainView = 'overview' | 'terminal' | 'settings' | 'search' | 'draft' | 'workflows';
 export type RailMode = 'flat' | 'grouped';
 export type ProjectBadgeTone = 'info' | 'accent' | 'ok' | 'warn';
-export type SettingsTab = 'projects' | 'profiles' | 'terminal' | 'general';
+export type SettingsTab = 'projects' | 'profiles' | 'api' | 'terminal' | 'general';
 export type WorkspaceLayout = 'single' | 'wrapper';
 export type SessionDisplayMode = 'terminal' | 'transcript';
 export type TerminalRenderer = 'dom' | 'webgl';
@@ -267,6 +268,7 @@ export type ServerEvent =
   | DraftServerEvent
   | PreferencesServerEvent
   | ProfileUpdateServerEvent
+  | WorkflowServerEvent
   | { readonly type: 'session.upsert'; readonly session: SessionView }
   | { readonly type: 'sessions.refresh' }
   | { readonly type: 'session.removed'; readonly session_id: string }
@@ -376,3 +378,4 @@ export type {
   TreeEntry,
   WorkspaceTab,
 } from './preview-types';
+export type * from './workflow-types';

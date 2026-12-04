@@ -2,6 +2,7 @@
 import type { PaletteCommand, Toaster } from 'veil-ui';
 import { basename, sessionJumpEntries, type WorkbenchStore, type WorkspaceTab } from '$core';
 import { desktopUpdateCommands, profileUpdateCommands } from './palette-update-commands';
+import { workflowPaletteCommands } from './palette-workflow-commands';
 import { buildSessionLifecycleEntries } from './titlebar-menu';
 
 /** Outputs past this many stay out of the palette; Activity still lists them all. */
@@ -380,6 +381,7 @@ export function buildPaletteCommands(
     ...jumps.filter((command) => command.group === 'Sessions'),
     ...currentSessionCommands(store, toaster, rename),
     ...projectActionCommands(store, toaster),
+    ...workflowPaletteCommands(store),
     ...navigationCommands(store),
     ...profileUpdateCommands(store, toaster),
     ...railCommands(store),

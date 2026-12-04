@@ -53,6 +53,7 @@ export class TerminalPrefsStore {
   recentModels = $state.raw<Readonly<Record<string, readonly string[]>>>({});
   lastDraftProjectId = $state<string | null>(null);
   autoDownloadUpdates = $state(DEFAULT_PREFERENCES_VIEW.auto_download_updates);
+  showWorkflowsInRail = $state(DEFAULT_PREFERENCES_VIEW.show_workflows_in_rail ?? false);
   modelCatalog = $state.raw<ModelCatalog | null>(null);
 
   #persist: PersistFn | null = null;
@@ -79,6 +80,7 @@ export class TerminalPrefsStore {
     this.recentModels = prefs.recent_models;
     this.lastDraftProjectId = prefs.last_draft_project_id ?? null;
     this.autoDownloadUpdates = prefs.auto_download_updates;
+    this.showWorkflowsInRail = prefs.show_workflows_in_rail ?? false;
     if (catalog !== undefined) this.modelCatalog = catalog;
   }
 
@@ -131,6 +133,11 @@ export class TerminalPrefsStore {
   setAutoDownloadUpdates(enabled: boolean): void {
     this.autoDownloadUpdates = enabled;
     this.#save({ auto_download_updates: enabled });
+  }
+
+  setShowWorkflowsInRail(enabled: boolean): void {
+    this.showWorkflowsInRail = enabled;
+    this.#save({ show_workflows_in_rail: enabled });
   }
 
   #save(patch: PreferencesPatch): void {

@@ -359,4 +359,11 @@ export {
   type UpdatableBinaryGroup,
 } from './profile-update-helpers';
 export { ProfileUpdatesStore, type ProfileListHost, type ProfileUpdatesApiHost } from './profile-updates.svelte';
+export * from './ui-token';
+export * from './workflow-api';
+export { WorkflowsStore } from './workflows.svelte';
+export * from './workflow-canvas-geometry';
+export * from './workflow-canvas-ports';
+export * from './workflow-canvas-history';
+export * from './workflow-canvas-subgraph';
 export type * from './types';

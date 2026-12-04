@@ -30,6 +30,16 @@
   import WorkbenchPalette from './WorkbenchPalette.svelte';
   import './workbench.css';
 
+  type WorkflowsModule = typeof import('../workflows');
+  let workflowsModPromise = $state<Promise<WorkflowsModule> | null>(null);
+
+  function ensureWorkflowsModule(): Promise<WorkflowsModule> {
+    if (workflowsModPromise === null) {
+      workflowsModPromise = import('../workflows');
+    }
+    return workflowsModPromise;
+  }
+
   const initialTheme = document.documentElement.dataset['theme'];
   const initialRegister = document.documentElement.dataset['register'];
   const theme = new Theme(document.documentElement, undefined);
@@ -58,6 +68,12 @@
     }),
   );
 
+  $effect(() => {
+    if (store.view === 'workflows' || store.workflows.activeApprovalId !== null) {
+      void ensureWorkflowsModule();
+    }
+  });
+
   let viewportWidth = $state(globalThis.innerWidth);
   $effect(() => {
     store.setViewportWidth(viewportWidth);
@@ -85,6 +101,11 @@
     if (mod && !event.altKey && !event.shiftKey && key === 'n') {
       event.preventDefault();
       store.openNewSession();
+      return;
+    }
+    if (mod && event.shiftKey && !event.altKey && key === 'a') {
+      event.preventDefault();
+      store.openWorkflows('actions');
       return;
     }
     if (mod && !event.altKey && !event.shiftKey && event.code === 'Backquote' && store.view === 'terminal') {
@@ -128,7 +149,15 @@
           style:--eliv-sheet-w={`${String(wb.railSheetWidth)}px`}
           inert={wb.railMode === 'closed'}
         >
-          <SessionRail />
+          {#if store.view === 'workflows' && workflowsModPromise !== null}
+            {#await workflowsModPromise}
+              <SessionRail />
+            {:then wfMod}
+              <wfMod.WorkflowsRail />
+            {/await}
+          {:else}
+            <SessionRail />
+          {/if}
         </div>
 
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -150,6 +179,10 @@
             <SearchPane />
           {:else if store.view === 'draft'}
             <DraftPane />
+          {:else if store.view === 'workflows' && workflowsModPromise !== null}
+            {#await workflowsModPromise then wfMod}
+              <wfMod.WorkflowsWorkspace />
+            {/await}
           {/if}
           <TerminalPane visible={store.view === 'terminal'}>
             {#snippet transcript()}
@@ -222,6 +255,11 @@
     </ProfileUpdateDialog>
     <SettleParentDialog />
     <DeleteParentDialog />
+    {#if store.workflows.activeApprovalId !== null && workflowsModPromise !== null}
+      {#await workflowsModPromise then wfMod}
+        <wfMod.ApprovalDrawer />
+      {/await}
+    {/if}
     <WorkbenchPalette />
   </HoverCardHost>
 </Toasts>

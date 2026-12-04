@@ -12,6 +12,7 @@ export interface SettingsNavItem {
 export const SETTINGS_NAV: readonly SettingsNavItem[] = [
   { id: 'projects', label: 'Projects', desc: 'Folders, layout & hooks', icon: 'folder' },
   { id: 'profiles', label: 'Profiles', desc: 'CLIs, presets & delegation', icon: 'sliders' },
+  { id: 'api', label: 'API & Secrets', desc: 'Backends, keyring & auth', icon: 'key' },
   { id: 'terminal', label: 'Terminal', desc: 'Fonts, glyphs & renderer', icon: 'terminal' },
   { id: 'general', label: 'General', desc: 'Theme & updates', icon: 'layers' },
 ];

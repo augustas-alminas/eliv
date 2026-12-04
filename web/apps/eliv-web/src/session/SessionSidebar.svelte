@@ -66,7 +66,7 @@
         {/if}
       {/key}
 
-      {#if project !== undefined && project.actions.length > 0}
+      {#if project !== undefined && (project.actions.length > 0 || store.workflows.pinnedActionBindings.some((b) => b.project_id === null || b.project_id === project.id))}
         <ProjectActionsSection {project} open={!collapsed.includes('actions')} onToggle={() => toggleSection('actions')} />
       {/if}
 

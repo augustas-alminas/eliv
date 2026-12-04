@@ -96,7 +96,9 @@ export function toggleInSet(set: ReadonlySet<string>, key: string): ReadonlySet<
 
 export function selectWaitingSessions(sessions: readonly SessionView[]): readonly SessionView[] {
   return sessions
-    .filter((s) => s.status === 'waiting' || (s.status === 'error' && s.kind !== 'delegated'))
+    .filter(
+      (s) => s.kind !== 'workflow' && (s.status === 'waiting' || (s.status === 'error' && s.kind !== 'delegated')),
+    )
     .toSorted((a, b) => b.last_activity_at - a.last_activity_at);
 }
 

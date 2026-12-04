@@ -90,13 +90,18 @@
   const shownGroups = $derived(
     collapseEmptyGroups && !showEmptyProjects ? activeGroups : visibleGroups,
   );
+  const waitingTotal = $derived(store.waitingSessions.length + store.workflows.pendingApprovals.length);
   const waitingLabel = $derived.by(() => {
-    const hasWaiting = store.waitingSessions.some((s) => s.status === 'waiting');
+    const hasWaiting = store.waitingSessions.some((s) => s.status === 'waiting') || store.workflows.pendingApprovals.length > 0;
     const hasError = store.waitingSessions.some((s) => s.status === 'error');
     if (hasWaiting && hasError) return 'Needs attention';
     return hasError ? 'Errors' : 'Waiting';
   });
-  const waitingTone = $derived(store.waitingSessions.some((s) => s.status === 'waiting') ? 'warn' : 'fail');
+  const waitingTone = $derived(
+    store.waitingSessions.some((s) => s.status === 'waiting') || store.workflows.pendingApprovals.length > 0
+      ? 'warn'
+      : 'fail',
+  );
   const settledSessions = $derived(filterByRailState(store.settledSessions, store.railStateFilter));
   const visibleSettled = $derived(settledSessions.slice(0, settledLimit));
   const hiddenSettledCount = $derived(Math.max(0, settledSessions.length - settledLimit));
@@ -118,8 +123,8 @@
   <RailToolbar bind:search={railSearch} onFilterChange={() => (flatLimit = 30)} />
 
   <div class="eliv-rail-body">
-    {#if store.waitingSessions.length > 0}
-      <section class="eliv-rail-split" aria-label="Waiting sessions">
+    {#if waitingTotal > 0}
+      <section class="eliv-rail-split" aria-label="Waiting sessions and approvals">
         <button
           class="eliv-rail-split-head"
           type="button"
@@ -130,11 +135,25 @@
             <span class="eliv-rail-split-dot" data-tone={waitingTone}></span>
             {waitingLabel}
           </span>
-          <Badge value={store.waitingSessions.length} tone="accent" />
+          <Badge value={waitingTotal} tone="accent" />
         </button>
         <div class="eliv-rail-collapse" data-closed={store.waitingOpen ? undefined : ''} inert={!store.waitingOpen}>
           <div class="eliv-rail-collapse-inner">
             <div class="eliv-rail-split-list">
+              {#each store.workflows.pendingApprovals as appr (appr.id)}
+                <button
+                  type="button"
+                  class="eliv-rail-foot-btn"
+                  style:justify-content="space-between"
+                  onclick={() => store.workflows.openApprovalDrawer(appr.id)}
+                >
+                  <span style:display="inline-flex" style:align-items="center" style:gap="6px" style:min-width="0">
+                    <Icon name="shield" />
+                    <span style:overflow="hidden" style:text-overflow="ellipsis" style:white-space="nowrap">{appr.title}</span>
+                  </span>
+                  <Badge value="Approve" tone="accent" />
+                </button>
+              {/each}
               {#each store.waitingSessions as session (session.id)}
                 <SessionCard
                   {session}
@@ -361,6 +380,20 @@
       <div class="eliv-rail-foot-status">
         <Status tone={desktopUpdates.isApplying ? 'info' : 'warn'}>{desktopUpdates.isApplying ? 'Restarting to update…' : 'Reconnecting…'}</Status>
       </div>
+    {/if}
+    {#if store.showWorkflowsChrome}
+      <button
+        class="eliv-rail-foot-btn"
+        type="button"
+        data-active={store.view === 'workflows' ? '' : undefined}
+        onclick={() => store.openWorkflows('actions')}
+      >
+        <Icon name="layers" />
+        <span>Workflows</span>
+        {#if store.workflows.pendingApprovals.length > 0}
+          <Badge value={store.workflows.pendingApprovals.length} tone="accent" />
+        {/if}
+      </button>
     {/if}
     <button
       class="eliv-rail-foot-btn"

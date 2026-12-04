@@ -1,4 +1,5 @@
 import type { RequestOptions } from './api-inputs';
+import { resolveUiToken, UI_TOKEN_HEADER } from './ui-token';
 
 export function defaultBaseUrl(): string {
   const configured: unknown = import.meta.env['VITE_ELIV_URL'];
@@ -14,11 +15,21 @@ export function toWsBase(baseUrl: string): string {
   return baseUrl;
 }
 
+async function buildHeaders(hasJsonBody: boolean, includeUiToken: boolean): Promise<Record<string, string>> {
+  const headers: Record<string, string> = hasJsonBody ? { 'content-type': 'application/json' } : {};
+  if (includeUiToken) {
+    const token = await resolveUiToken();
+    if (token !== null) headers[UI_TOKEN_HEADER] = token;
+  }
+  return headers;
+}
+
 export async function requestJson<T>(baseUrl: string, path: string, options?: RequestOptions): Promise<T> {
+  const headers = await buildHeaders(true, options?.uiToken === true);
   const response = await fetch(`${baseUrl}${path}`, {
     method: options?.method ?? 'GET',
     body: options?.body ?? null,
-    headers: { 'content-type': 'application/json' },
+    headers,
   });
   if (!response.ok) {
     throw new Error(parseErrorMessage(response.status, await response.text()));
@@ -29,10 +40,11 @@ export async function requestJson<T>(baseUrl: string, path: string, options?: Re
 }
 
 export async function requestVoid(baseUrl: string, path: string, options?: RequestOptions): Promise<void> {
+  const headers = await buildHeaders(options?.body !== undefined, options?.uiToken === true);
   const response = await fetch(`${baseUrl}${path}`, {
     method: options?.method ?? 'GET',
     body: options?.body ?? null,
-    headers: options?.body === undefined ? {} : { 'content-type': 'application/json' },
+    headers,
   });
   if (!response.ok) {
     throw new Error(parseErrorMessage(response.status, await response.text()));

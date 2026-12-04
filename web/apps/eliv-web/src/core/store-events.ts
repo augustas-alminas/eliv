@@ -169,6 +169,7 @@ export interface LifecycleHost
     reset(list: readonly ProfileUpdateView[]): void;
     applyEvent(host: BootstrapStoreState, event: ServerEvent): boolean;
   };
+  readonly workflows: { refreshLight(): Promise<void>; applyEvent(event: ServerEvent): boolean };
   connected: boolean;
   loading: boolean;
   refresh(): Promise<void>;
@@ -186,6 +187,7 @@ export function startWorkbenchLifecycle(host: LifecycleHost, watch: PreviewWatch
     onEvent: (event) => {
       if (host.drafts.applyEvent(event)) return;
       if (host.profileUpdates.applyEvent(host, event)) return;
+      if (host.workflows.applyEvent(event)) return;
       if (applyPreferencesEvent(host, event)) return;
       applyWorkbenchEvent(host, event, {
         removeSession: (id) => {
@@ -225,6 +227,7 @@ export async function refreshWorkbenchSnapshot(host: LifecycleHost): Promise<voi
     host.profileUpdates.reset(data.profile_updates ?? []);
     host.unread.reconcileBootstrap(data.sessions);
     hydrateBootstrapPreferences(host, data);
+    void host.workflows.refreshLight();
   } catch (err) {
     host.error = err instanceof Error ? err.message : 'Failed to connect to daemon';
   } finally {

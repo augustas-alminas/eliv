@@ -119,6 +119,37 @@
         </section>
       {/if}
 
+      {#if store.showWorkflowsChrome}
+        <section class="eliv-ov-alert" aria-label="Workflows summary">
+          <header class="eliv-ov-alert-head">
+            <span class="eliv-ov-alert-title">
+              <Status
+                tone={store.workflows.pendingApprovals.length > 0 ? 'warn' : store.workflows.status.active_runs > 0 ? 'info' : 'ok'}
+                live={store.workflows.status.active_runs > 0}
+              >
+                Workflows
+              </Status>
+            </span>
+            <span class="eliv-ov-muted">
+              {String(store.workflows.status.active_runs)} running · {String(store.workflows.pendingApprovals.length)} waiting approval
+              {store.workflows.status.spent_today_cents > 0 ? ` · $${(store.workflows.status.spent_today_cents / 100).toFixed(2)} today` : ''}
+            </span>
+          </header>
+          <div class="eliv-ov-alert-list">
+            <div class="eliv-ov-alert-row">
+              <div class="eliv-ov-alert-copy">
+                <span class="eliv-ov-alert-name">Agentic Workflows &amp; Actions</span>
+                <span class="eliv-ov-muted">Launch on-demand actions, manage automations, or edit DAG templates.</span>
+              </div>
+              <div class="eliv-ov-acts">
+                <Button variant="secondary" size="sm" icon="play" onclick={() => store.openWorkflows('actions')}>Run Action</Button>
+                <Button variant="primary" size="sm" icon="layers" onclick={() => store.openWorkflows('studio')}>Open Studio</Button>
+              </div>
+            </div>
+          </div>
+        </section>
+      {/if}
+
       <DelegationsPanel />
 
       <div class="eliv-ov-grid">

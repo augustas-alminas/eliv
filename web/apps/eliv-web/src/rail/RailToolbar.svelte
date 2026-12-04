@@ -185,6 +185,18 @@
       <Icon name={isFlat ? 'folder' : 'menu'} />
     </button>
 
+    {#if store.showWorkflowsChrome}
+      <button
+        type="button"
+        class="eliv-rail-icon-btn"
+        title="Run Action (Ctrl+Shift+A)"
+        aria-label="Run Action"
+        onclick={() => store.openWorkflows('actions')}
+      >
+        <Icon name="play" />
+      </button>
+    {/if}
+
     <button
       type="button"
       class="eliv-rail-icon-btn eliv-rail-new-btn"
