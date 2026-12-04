@@ -3,6 +3,8 @@
   import {
     findNodeDescriptor,
     findTypeDescriptor,
+    formatPortDisplayLabel,
+    formatPortTypeLabel,
     NODE_COLOR_PALETTE,
     normalizeNodeColorKey,
     resolveNodeInputs,
@@ -220,8 +222,8 @@
           <tbody>
             {#each inputs as inp (inp.id)}
               <tr>
-                <td><span class="eliv-wf-doc-param">{inp.id}</span></td>
-                <td><span class="eliv-wf-doc-type">{inp.type_id}</span></td>
+                <td><span class="eliv-wf-doc-param">{formatPortDisplayLabel(inp, 'input')}</span></td>
+                <td><span class="eliv-wf-doc-type">{formatPortTypeLabel(inp.type_id)}</span></td>
                 <td><InlineCodeText text={inp.doc} /></td>
               </tr>
             {/each}
@@ -242,8 +244,8 @@
           <tbody>
             {#each outputs as out (out.id)}
               <tr>
-                <td><span class="eliv-wf-doc-param">{out.id}</span></td>
-                <td><span class="eliv-wf-doc-type">{out.type_id}</span></td>
+                <td><span class="eliv-wf-doc-param">{formatPortDisplayLabel(out, 'output')}</span></td>
+                <td><span class="eliv-wf-doc-type">{formatPortTypeLabel(out.type_id)}</span></td>
                 <td><InlineCodeText text={out.doc} /></td>
               </tr>
             {/each}

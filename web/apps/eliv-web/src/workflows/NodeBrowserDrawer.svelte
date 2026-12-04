@@ -4,6 +4,8 @@
     canConnectTypes,
     compareCategories,
     filterCatalogForConnection,
+    formatPortDisplayLabel,
+    formatPortTypeLabel,
     groupCatalogNodes,
     matchesPortTypeStrictly,
     sortCatalogNodes,
@@ -171,9 +173,9 @@
   function metaHintOf(desc: NodeDescriptor): string | null {
     if (connectionFilter !== null) {
       const autoIn = matchedAutoInput(desc);
-      if (autoIn !== null) return `→ ${autoIn.label}`;
+      if (autoIn !== null) return `→ ${formatPortDisplayLabel(autoIn, 'input')}`;
       const autoOut = matchedAutoOutput(desc);
-      if (autoOut !== null) return `${autoOut.label} →`;
+      if (autoOut !== null) return `${formatPortDisplayLabel(autoOut, 'output')} →`;
     }
     if (groupedView) return desc.subcategory ?? null;
     if (activeCategory === 'All') {
@@ -183,6 +185,14 @@
     }
     return desc.subcategory ?? null;
   }
+
+  const wireSourcePortDisplay = $derived.by(() => {
+    if (connectionFilter === null) return '';
+    return formatPortDisplayLabel(
+      { id: connectionFilter.portId, label: connectionFilter.portId, type_id: connectionFilter.typeId },
+      connectionFilter.side === 'from_output' ? 'output' : 'input',
+    );
+  });
 </script>
 
 {#snippet nodeOption(desc: NodeDescriptor)}
@@ -230,12 +240,15 @@
       {#if connectionFilter !== null}
         <div class="eliv-wf-browser-wire-bar">
           <span>
-            Connecting {connectionFilter.side === 'from_output' ? 'from' : 'to'}
-            <strong>{sourceNodeLabel || connectionFilter.nodeId}.{connectionFilter.portId}</strong>
-            ({connectionFilter.typeId.toUpperCase()})
+            {connectionFilter.typeId === 'flow' ? 'Connecting run flow' : 'Connecting'}
+            {connectionFilter.side === 'from_output' ? 'from' : 'to'}
+            <strong>{sourceNodeLabel || connectionFilter.nodeId}.{wireSourcePortDisplay}</strong>
+            ({formatPortTypeLabel(connectionFilter.typeId).toUpperCase()})
           </span>
           <Button variant="ghost" size="sm" onclick={() => (showAllOverride = !showAllOverride)}>
-            {showAllOverride ? `Matching ${connectionFilter.typeId.toUpperCase()} only` : 'Show all nodes'}
+            {showAllOverride
+              ? `Matching ${formatPortTypeLabel(connectionFilter.typeId)} only`
+              : 'Show all nodes'}
           </Button>
         </div>
       {/if}

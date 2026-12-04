@@ -1373,6 +1373,18 @@
   color: var(--vl-ink);
 }
 
+.eliv-wf-mini-flow {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 9px;
+  background: color-mix(in oklab, var(--vl-ink) 2.8%, transparent);
+}
+
+.eliv-wf-mini-flow[data-bordered] {
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+}
+
 .eliv-wf-mini-ports {
   display: flex;
   justify-content: space-between;
@@ -1399,6 +1411,12 @@
   font: var(--vl-type-mono-sm);
   font-size: 11px;
   color: var(--vl-ink-2);
+}
+
+.eliv-wf-mini-port[data-flow] {
+  font: var(--vl-type-label-sm);
+  font-size: 11px;
+  color: var(--vl-ink);
 }
 
 .eliv-wf-mini-port[data-auto] {

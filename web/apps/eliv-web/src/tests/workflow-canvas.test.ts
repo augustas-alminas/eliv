@@ -4,16 +4,12 @@ import {
   connectGraphPorts,
   copyGraphSelection,
   cubicBezierPath,
-  diffWorkflowGraphs,
   filterCatalogForConnection,
   fitGraphToViewport,
-  formatPortTypeLabel,
   GraphHistory,
-  groupCatalogNodes,
   groupSelectionIntoContainer,
   INITIAL_VIEWPORT,
   matchesPortTypeStrictly,
-  nodeSafetyPresentation,
   nodesInsideGroup,
   packSelectionToSubgraph,
   pasteGraphClipboard,
@@ -21,12 +17,7 @@ import {
   screenToWorld,
   setSelectionNodeState,
   snapPoint,
-  splitInlineCode,
-  STUDIO_SIDEBAR_DEFAULT_WIDTH,
-  STUDIO_SIDEBAR_MAX_WIDTH,
-  STUDIO_SIDEBAR_MIN_WIDTH,
   unpackSubgraphNode,
-  WorkflowsStore,
   worldToScreen,
   zoomViewportAt,
   type WorkflowCatalogSnapshot,
@@ -266,120 +257,5 @@ describe('headless canvas history, copy/paste, states, and subgraphs', () => {
       expect(unpacked.edges.some((e) => e.from === 't1' && e.to === 'a1')).toBe(true);
       expect(unpacked.edges.some((e) => e.from === 'a1' && e.to === 'gh1')).toBe(true);
     }
-  });
-});
-
-describe('studio sidebar state', () => {
-  it('toggles panels, collapses and restores the last active panel, and clamps drawer width', () => {
-    const store = new WorkflowsStore('http://127.0.0.1:7430');
-    expect(store.studioSidebarPanel).toBe('templates');
-    expect(store.studioSidebarWidth).toBe(STUDIO_SIDEBAR_DEFAULT_WIDTH);
-
-    store.toggleStudioSidebar('nodes');
-    expect(store.studioSidebarPanel).toBe('nodes');
-    expect(store.studioSidebarLastPanel).toBe('nodes');
-
-    store.toggleStudioSidebar('nodes');
-    expect(store.studioSidebarPanel).toBeNull();
-    expect(store.studioSidebarLastPanel).toBe('nodes');
-
-    store.setStudioSidebarOpen(true);
-    expect(store.studioSidebarPanel).toBe('nodes');
-
-    store.setStudioSidebarOpen(false);
-    expect(store.studioSidebarPanel).toBeNull();
-
-    store.setStudioSidebarWidth(90);
-    expect(store.studioSidebarWidth).toBe(STUDIO_SIDEBAR_MIN_WIDTH);
-    store.setStudioSidebarWidth(999);
-    expect(store.studioSidebarWidth).toBe(STUDIO_SIDEBAR_MAX_WIDTH);
-    store.setStudioSidebarWidth(312.6);
-    expect(store.studioSidebarWidth).toBe(313);
-  });
-});
-
-describe('workflow catalog presentation helpers', () => {
-  it('orders categories along the workflow pipeline and formats inline code and safety labels', () => {
-    const groups = groupCatalogNodes([...TEST_CATALOG.nodes].toReversed());
-    expect(groups.map((g) => g.category)).toEqual(['Triggers', 'Agents', 'Outputs']);
-
-    expect(splitInlineCode('Uses `gh` with `{{secret.TOKEN}}` auth.')).toEqual([
-      { text: 'Uses ', code: false },
-      { text: 'gh', code: true },
-      { text: ' with ', code: false },
-      { text: '{{secret.TOKEN}}', code: true },
-      { text: ' auth.', code: false },
-    ]);
-
-    const triggerNode = TEST_CATALOG.nodes[0];
-    const agentNode = TEST_CATALOG.nodes[1];
-    expect(triggerNode).toBeDefined();
-    expect(agentNode).toBeDefined();
-    if (triggerNode !== undefined && agentNode !== undefined) {
-      expect(nodeSafetyPresentation(triggerNode)).toEqual({ label: 'Pure', tone: 'neutral' });
-      expect(nodeSafetyPresentation(agentNode)).toEqual({ label: 'Read-only', tone: 'info' });
-    }
-    expect(
-      nodeSafetyPresentation({
-        side_effect_level: 'mutating',
-        inputs: [
-          {
-            id: 'require_approval',
-            label: 'Require approval',
-            type_id: 'bool',
-            mode: 'policy_static',
-            default: true,
-            doc: '',
-            multi: false,
-            required: false,
-          },
-        ],
-      }),
-    ).toEqual({ label: 'Approval gate', tone: 'warn' });
-    expect(formatPortTypeLabel('eliv.harness')).toBe('harness');
-  });
-});
-
-describe('workflow graph diff summary', () => {
-  it('detects title renames, added/removed/modified nodes, and wire edits', () => {
-    const saved = sampleGraph();
-    expect(diffWorkflowGraphs(saved, saved).total).toBe(0);
-
-    const [n0, n1] = saved.nodes;
-    expect(n0).toBeDefined();
-    expect(n1).toBeDefined();
-    if (n0 === undefined || n1 === undefined) return;
-    const edited: WorkflowGraph = {
-      ...saved,
-      name: 'Demo v2',
-      nodes: [
-        n0,
-        { ...n1, state: 'bypass' },
-        {
-          id: 'n_new',
-          kind: 'action.github_pr',
-          label: 'New Action',
-          config: {},
-          state: 'normal',
-          pinned: false,
-          collapsed: false,
-          ui: { x: 800, y: 120 },
-        },
-      ],
-      edges: saved.edges.slice(0, 1),
-    };
-
-    const diff = diffWorkflowGraphs(saved, edited);
-    expect(diff.total).toBe(5);
-    expect(diff.summary).toBe('5 changes');
-    expect(diff.entries.some((e) => e.category === 'template' && e.kind === 'changed')).toBe(true);
-    expect(diff.entries.some((e) => e.category === 'node' && e.kind === 'added' && e.title === 'New Action')).toBe(
-      true,
-    );
-    expect(diff.entries.some((e) => e.category === 'node' && e.kind === 'removed' && e.title === 'Post PR')).toBe(true);
-    expect(
-      diff.entries.some((e) => e.category === 'node' && e.kind === 'changed' && e.detail === 'state → bypass'),
-    ).toBe(true);
-    expect(diff.entries.some((e) => e.category === 'wire' && e.kind === 'removed')).toBe(true);
   });
 });

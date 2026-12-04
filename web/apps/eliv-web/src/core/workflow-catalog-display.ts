@@ -102,8 +102,49 @@ export function nodeSafetyPresentation(
 
 /** Returns a concise human-readable type label for port documentation tables and previews. */
 export function formatPortTypeLabel(typeId: string): string {
+  if (typeId === 'flow') return 'run flow';
   const tail = typeId.includes('.') ? (typeId.split('.').at(-1) ?? typeId) : typeId;
   return tail.replaceAll('_', ' ');
+}
+
+/**
+ * Normalizes generic execution spine labels (`In` / `Entry` -> `Run`, `Out` -> `Next`) while keeping
+ * semantic branch exit names (`Pass (0)`, `Approve`, `True`, etc.) and all data port labels untouched.
+ */
+export function formatPortDisplayLabel(
+  port: Readonly<{ readonly id: string; readonly label: string; readonly type_id: string }>,
+  side: 'input' | 'output',
+): string {
+  if (port.type_id !== 'flow') return port.label;
+  const lowerLabel = port.label.trim().toLowerCase();
+  if (side === 'input' && (lowerLabel === 'in' || lowerLabel === 'entry')) {
+    return 'Run';
+  }
+  if (side === 'output' && lowerLabel === 'out') {
+    return 'Next';
+  }
+  return port.label;
+}
+
+/** Separates execution flow ports from typed data & capability ports for Blueprints-style dual-lane cards. */
+export function partitionPortsByFlow<
+  TIn extends { readonly type_id: string },
+  TOut extends { readonly type_id: string },
+>(
+  inputs: readonly TIn[],
+  outputs: readonly TOut[],
+): {
+  readonly flowInputs: readonly TIn[];
+  readonly dataInputs: readonly TIn[];
+  readonly flowOutputs: readonly TOut[];
+  readonly dataOutputs: readonly TOut[];
+} {
+  return {
+    flowInputs: inputs.filter((p) => p.type_id === 'flow'),
+    dataInputs: inputs.filter((p) => p.type_id !== 'flow'),
+    flowOutputs: outputs.filter((p) => p.type_id === 'flow'),
+    dataOutputs: outputs.filter((p) => p.type_id !== 'flow'),
+  };
 }
 
 /** Resolves the visual socket shape for a port type from the catalog snapshot. */

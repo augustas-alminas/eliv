@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import {
     cubicBezierMidpoint,
+    cubicBezierMidpointAngle,
     cubicBezierPath,
     DEFAULT_NODE_WIDTH,
     isBranchFlowPort,
@@ -224,6 +225,7 @@
     readonly edge: GraphEdge;
     readonly path: string;
     readonly mid: CanvasPoint;
+    readonly angle: number;
     readonly color: string;
     readonly chosen: boolean;
     readonly dimmed: boolean;
@@ -253,6 +255,7 @@
         edge,
         path: cubicBezierPath(fromPt, toPt),
         mid: cubicBezierMidpoint(fromPt, toPt),
+        angle: cubicBezierMidpointAngle(fromPt, toPt),
         color: portColorVar(typeId, tone),
         chosen,
         dimmed,
@@ -565,18 +568,38 @@
             class="eliv-wf-edge-path"
             d={item.path}
             {stroke}
-            stroke-width={item.chosen || item.selected || item.hovered ? 3.2 : item.connSelected ? 2.8 : item.edge.kind === 'flow' ? 2.4 : 2}
+            stroke-width={item.edge.kind === 'flow'
+              ? item.chosen || item.selected || item.hovered
+                ? 3.8
+                : item.connSelected
+                  ? 3.3
+                  : 2.8
+              : item.selected || item.hovered
+                ? 3
+                : item.connSelected
+                  ? 2.4
+                  : 1.9}
             stroke-dasharray={item.edge.kind === 'tool' ? '5 4' : item.edge.kind === 'skill' ? '3 4' : undefined}
             opacity={item.dimmed ? 0.18 : 1}
           />
-          <circle
-            class="eliv-wf-edge-mid"
-            cx={item.mid.x}
-            cy={item.mid.y}
-            r={item.hovered || item.selected ? 4 : 2.8}
-            fill={stroke}
-            opacity={item.dimmed ? 0.18 : 1}
-          />
+          {#if item.edge.kind === 'flow'}
+            <polygon
+              class="eliv-wf-edge-arrow"
+              points="-5.5,-4.2 6,0 -5.5,4.2 -2.6,0"
+              transform={`translate(${String(item.mid.x)} ${String(item.mid.y)}) rotate(${String(item.angle)})`}
+              fill={stroke}
+              opacity={item.dimmed ? 0.18 : 1}
+            />
+          {:else}
+            <circle
+              class="eliv-wf-edge-mid"
+              cx={item.mid.x}
+              cy={item.mid.y}
+              r={item.hovered || item.selected ? 3.8 : 2.5}
+              fill={stroke}
+              opacity={item.dimmed ? 0.18 : 1}
+            />
+          {/if}
           <path
             class="eliv-wf-edge-hit"
             role="button"
@@ -599,16 +622,27 @@
         </g>
       {/each}
       {#if activePreviewWire !== null && wireEndPoint !== null}
+        {@const prevFrom = activePreviewWire.side === 'from_output' ? activePreviewWire.startWorld : wireEndPoint}
+        {@const prevTo = activePreviewWire.side === 'from_output' ? wireEndPoint : activePreviewWire.startWorld}
+        {@const prevStroke = activePreviewWire.snapTarget !== null ? 'var(--vl-ok-dot)' : portColorVar(activePreviewWire.typeId)}
+        {@const prevIsFlow = activePreviewWire.typeId === 'flow'}
+        {@const prevMid = cubicBezierMidpoint(prevFrom, prevTo)}
+        {@const prevAngle = cubicBezierMidpointAngle(prevFrom, prevTo)}
         <path
-          d={cubicBezierPath(
-            activePreviewWire.side === 'from_output' ? activePreviewWire.startWorld : wireEndPoint,
-            activePreviewWire.side === 'from_output' ? wireEndPoint : activePreviewWire.startWorld,
-          )}
+          d={cubicBezierPath(prevFrom, prevTo)}
           fill="none"
-          stroke={activePreviewWire.snapTarget !== null ? 'var(--vl-ok-dot)' : portColorVar(activePreviewWire.typeId)}
-          stroke-width={activePreviewWire.snapTarget !== null ? 3 : 2.4}
-          stroke-dasharray={activePreviewWire.snapTarget !== null ? undefined : '6 4'}
+          stroke={prevStroke}
+          stroke-width={activePreviewWire.snapTarget !== null ? (prevIsFlow ? 3.6 : 3) : prevIsFlow ? 2.8 : 2.2}
+          stroke-dasharray={activePreviewWire.snapTarget !== null ? undefined : prevIsFlow ? '8 5' : '6 4'}
         />
+        {#if prevIsFlow}
+          <polygon
+            class="eliv-wf-edge-arrow"
+            points="-5.5,-4.2 6,0 -5.5,4.2 -2.6,0"
+            transform={`translate(${String(prevMid.x)} ${String(prevMid.y)}) rotate(${String(prevAngle)})`}
+            fill={prevStroke}
+          />
+        {/if}
       {/if}
     </svg>
 
@@ -730,8 +764,14 @@
       style:top={`${String(ctrl.hoveredSocket.screenY)}px`}
       style:transform={ctrl.hoveredSocket.side === 'input' ? 'translate(-100%, -50%)' : 'translate(0, -50%)'}
     >
-      <span>{ctrl.hoveredSocket.side === 'input' ? 'Input' : 'Output'}: {ctrl.hoveredSocket.label}</span>
-      <span class="eliv-wf-socket-tip-type">{ctrl.hoveredSocket.typeId.toUpperCase()}</span>
+      <span>
+        {ctrl.hoveredSocket.typeId === 'flow'
+          ? `Run flow: ${ctrl.hoveredSocket.label}`
+          : `${ctrl.hoveredSocket.side === 'input' ? 'Input' : 'Output'}: ${ctrl.hoveredSocket.label}`}
+      </span>
+      <span class="eliv-wf-socket-tip-type">
+        {ctrl.hoveredSocket.typeId === 'flow' ? 'RUN FLOW' : ctrl.hoveredSocket.typeId.toUpperCase()}
+      </span>
     </div>
   {/if}
 

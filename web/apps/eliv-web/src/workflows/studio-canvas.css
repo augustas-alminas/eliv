@@ -107,6 +107,13 @@
   pointer-events: none;
 }
 
+.eliv-wf-edge-arrow {
+  stroke: var(--wf-wire-casing);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
 .eliv-wf-edge-del {
   position: absolute;
   z-index: 26;
@@ -340,6 +347,7 @@
   background: var(--wf-bypass-tint);
   border-color: var(--wf-bypass-border);
 }
+.eliv-wf-node[data-state='bypass'] .eliv-wf-flow-band,
 .eliv-wf-node[data-state='bypass'] .eliv-wf-node-ports,
 .eliv-wf-node[data-state='bypass'] .eliv-wf-node-widgets,
 .eliv-wf-node[data-state='bypass'] .eliv-wf-node-foot {
@@ -479,7 +487,21 @@
   border-color: var(--vl-line-strong);
 }
 
-/* ── Top Ports Strip (Wire-Only Inputs Left, Outputs Right) ────────────── */
+/* ── Dedicated Blueprints-Style Run Flow Band ──────────────────────────── */
+.eliv-wf-flow-band {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 6px 0;
+  background: color-mix(in oklab, var(--vl-ink) 2.8%, transparent);
+}
+
+.eliv-wf-flow-band[data-bordered] {
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+}
+
+/* ── Top Ports Strip (Wire-Only Data/Capability Inputs Left, Outputs Right) */
 .eliv-wf-node-ports {
   display: flex;
   justify-content: space-between;
@@ -526,6 +548,11 @@
 
 .eliv-wf-port-label {
   white-space: nowrap;
+}
+
+.eliv-wf-port-label[data-flow] {
+  font-weight: 550;
+  color: var(--vl-ink);
 }
 
 .eliv-wf-port-label[data-upper] {
@@ -632,6 +659,52 @@
   width: 10px;
   height: 10px;
   transform: translateY(-50%) rotate(45deg);
+}
+
+.eliv-wf-socket-flow {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.eliv-wf-socket-flow[data-side='input'] {
+  left: -7px;
+}
+
+.eliv-wf-socket-flow[data-side='output'] {
+  right: -7px;
+}
+
+.eliv-wf-socket-flow:hover {
+  transform: translateY(-50%) scale(1.22);
+}
+
+.eliv-wf-socket-flow[data-compat] {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none;
+  filter: drop-shadow(0 0 5px var(--vl-ok-dot));
+  transform: translateY(-50%) scale(1.26);
+  opacity: 1 !important;
+}
+
+.eliv-wf-socket-flow[data-snapped] {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none;
+  filter: drop-shadow(0 0 6px var(--vl-ok-dot));
+  transform: translateY(-50%) scale(1.36) !important;
+  opacity: 1 !important;
+}
+
+.eliv-wf-flow-svg {
+  display: block;
+  flex-shrink: 0;
 }
 
 .eliv-wf-socket:hover {

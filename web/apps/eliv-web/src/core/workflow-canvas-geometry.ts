@@ -184,3 +184,11 @@ export function cubicBezierMidpoint(from: CanvasPoint, to: CanvasPoint): CanvasP
     y: 0.5 * from.y + 0.5 * to.y,
   };
 }
+
+/** Returns the tangent angle in degrees at t=0.5 along `cubicBezierPath(from, to)` for directional flow arrows. */
+export function cubicBezierMidpointAngle(from: CanvasPoint, to: CanvasPoint): number {
+  const dx = Math.max(48, Math.abs(to.x - from.x) * 0.45);
+  const tx = 1.5 * (to.x - from.x - dx);
+  const ty = 1.5 * (to.y - from.y);
+  return (Math.atan2(ty, tx) * 180) / Math.PI;
+}

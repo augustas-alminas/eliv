@@ -263,7 +263,7 @@ export function portColorVar(typeId: string, tone: PortSemanticTone = null): str
     if (tone === 'fail') return 'var(--vl-fail-dot)';
     if (tone === 'info') return 'var(--vl-info-dot)';
     if (tone === 'accent') return 'var(--vl-accent-edge)';
-    return 'var(--vl-line-control)';
+    return 'var(--vl-ink-2)';
   }
   switch (typeId) {
     case 'tool':
