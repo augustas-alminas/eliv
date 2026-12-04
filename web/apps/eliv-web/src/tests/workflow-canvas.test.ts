@@ -16,7 +16,11 @@ import {
   screenToWorld,
   setSelectionNodeState,
   snapPoint,
+  STUDIO_SIDEBAR_DEFAULT_WIDTH,
+  STUDIO_SIDEBAR_MAX_WIDTH,
+  STUDIO_SIDEBAR_MIN_WIDTH,
   unpackSubgraphNode,
+  WorkflowsStore,
   worldToScreen,
   zoomViewportAt,
   type WorkflowCatalogSnapshot,
@@ -249,5 +253,34 @@ describe('headless canvas history, copy/paste, states, and subgraphs', () => {
       expect(unpacked.edges.some((e) => e.from === 't1' && e.to === 'a1')).toBe(true);
       expect(unpacked.edges.some((e) => e.from === 'a1' && e.to === 'gh1')).toBe(true);
     }
+  });
+});
+
+describe('studio sidebar state', () => {
+  it('toggles panels, collapses and restores the last active panel, and clamps drawer width', () => {
+    const store = new WorkflowsStore('http://127.0.0.1:7430');
+    expect(store.studioSidebarPanel).toBe('templates');
+    expect(store.studioSidebarWidth).toBe(STUDIO_SIDEBAR_DEFAULT_WIDTH);
+
+    store.toggleStudioSidebar('nodes');
+    expect(store.studioSidebarPanel).toBe('nodes');
+    expect(store.studioSidebarLastPanel).toBe('nodes');
+
+    store.toggleStudioSidebar('nodes');
+    expect(store.studioSidebarPanel).toBeNull();
+    expect(store.studioSidebarLastPanel).toBe('nodes');
+
+    store.setStudioSidebarOpen(true);
+    expect(store.studioSidebarPanel).toBe('nodes');
+
+    store.setStudioSidebarOpen(false);
+    expect(store.studioSidebarPanel).toBeNull();
+
+    store.setStudioSidebarWidth(90);
+    expect(store.studioSidebarWidth).toBe(STUDIO_SIDEBAR_MIN_WIDTH);
+    store.setStudioSidebarWidth(999);
+    expect(store.studioSidebarWidth).toBe(STUDIO_SIDEBAR_MAX_WIDTH);
+    store.setStudioSidebarWidth(312.6);
+    expect(store.studioSidebarWidth).toBe(313);
   });
 });

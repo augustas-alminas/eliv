@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
   import { Button, Dialog, Empty, Notice, Tag, Textarea, useToaster } from 'veil-ui';
   import { findNodeDescriptor, resolveNodeOutputs, startDragWidth, useWorkbench, type CanvasPoint } from '$core';
   import BigTextModal from './BigTextModal.svelte';
   import NodeBrowserDrawer from './NodeBrowserDrawer.svelte';
   import { StudioControl } from './studio-control.svelte';
   import StudioInspector from './StudioInspector.svelte';
+  import StudioSidebar from './StudioSidebar.svelte';
   import WorkflowCanvas from './WorkflowCanvas.svelte';
 
   const store = useWorkbench();
@@ -17,8 +17,8 @@
   let spawnPos = $state<CanvasPoint>({ x: 260, y: 200 });
   let browserAnchor = $state<CanvasPoint | null>(null);
   let inspectorWidth = $state(DEFAULT_INSPECTOR_WIDTH);
+  let resizingSidebar = $state(false);
   let resizingInspector = $state(false);
-  let lastInsertSeq = $state(0);
   let bigEditor = $state<{
     readonly nodeId: string;
     readonly key: string;
@@ -28,20 +28,6 @@
 
   $effect(() => {
     ctrl.loadTemplate(store, store.workflows.selectedTemplateId);
-  });
-
-  $effect(() => {
-    const req = store.workflows.studioInsertRequest;
-    if (req === null || req.seq === lastInsertSeq) return;
-    lastInsertSeq = req.seq;
-    const g = untrack(() => ctrl.activeGraph);
-    const desc = findNodeDescriptor(store.workflows.catalog, req.kind);
-    if (g === null || desc === undefined) return;
-    untrack(() => {
-      const pos = ctrl.canvas.viewportSpawnPoint(g);
-      const created = ctrl.canvas.addNode(g, desc, pos, (next) => ctrl.updateActiveGraph(next));
-      ctrl.canvas.selectSingleNode(created.id, false);
-    });
   });
 
   const activeGraph = $derived(ctrl.activeGraph);
@@ -84,6 +70,15 @@
     }
     return vars.slice(0, 14);
   });
+
+  function insertNodeKind(kind: string): void {
+    if (activeGraph === null) return;
+    const desc = findNodeDescriptor(store.workflows.catalog, kind);
+    if (desc === undefined) return;
+    const pos = ctrl.canvas.viewportSpawnPoint(activeGraph);
+    const created = ctrl.canvas.addNode(activeGraph, desc, pos, (next) => ctrl.updateActiveGraph(next));
+    ctrl.canvas.selectSingleNode(created.id, false);
+  }
 
   function onResizeInspector(event: PointerEvent): void {
     if (event.button !== 0) return;
@@ -147,19 +142,10 @@
       {#if ctrl.dirty}<Tag face="mono">unsaved</Tag>{/if}
       <div class="eliv-wf-bar-sep"></div>
       <Button
-        variant={store.workflows.studioRailTab === 'nodes' ? 'secondary' : 'ghost'}
-        size="sm"
-        icon="box"
-        onclick={() => {
-          store.workflows.studioRailTab = store.workflows.studioRailTab === 'nodes' ? 'templates' : 'nodes';
-        }}
-      >
-        Nodes
-      </Button>
-      <Button
         variant="ghost"
         size="sm"
         icon="plus"
+        disabled={activeGraph === null}
         onclick={() => {
           if (activeGraph === null) return;
           ctrl.pendingWire = null;
@@ -227,11 +213,30 @@
     </div>
   {/if}
 
-  <div class="eliv-wf-studio-body" data-resizing={resizingInspector ? '' : undefined}>
+  <div class="eliv-wf-studio-body" data-resizing={resizingSidebar || resizingInspector ? '' : undefined}>
+    <StudioSidebar
+      activePanel={store.workflows.studioSidebarPanel}
+      width={store.workflows.studioSidebarWidth}
+      loadedTemplateId={ctrl.loadedTemplateId}
+      dirty={ctrl.dirty}
+      hasActiveGraph={activeGraph !== null}
+      onTogglePanel={(panel) => store.workflows.toggleStudioSidebar(panel)}
+      onToggleOpen={(open) => store.workflows.setStudioSidebarOpen(open)}
+      onResizeWidth={(w) => store.workflows.setStudioSidebarWidth(w)}
+      onResizingChange={(active) => (resizingSidebar = active)}
+      onCreateBlank={() => ctrl.createBlank(store, toaster)}
+      onInsertNode={insertNodeKind}
+    />
+
     {#if activeGraph === null}
       <div class="eliv-wf-scroll">
         <Empty icon="layers" title="No template selected">
-          Pick a template or create a new one from the left sidebar.
+          Pick a template or create a new one from the Studio sidebar.
+          {#snippet actions()}
+            <Button variant="primary" size="sm" icon="plus" onclick={() => void ctrl.createBlank(store, toaster)}>
+              New template
+            </Button>
+          {/snippet}
         </Empty>
       </div>
     {:else}

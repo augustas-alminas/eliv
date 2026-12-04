@@ -1,16 +1,8 @@
 <script lang="ts">
-  import { Badge, Icon, Search, Segmented, Time, type Segment } from 'veil-ui';
+  import { Badge, Icon, Search, Time } from 'veil-ui';
   import { useWorkbench, type WorkflowRunRecord } from '$core';
-  import StudioRailNodes from './StudioRailNodes.svelte';
-  import StudioRailTemplates from './StudioRailTemplates.svelte';
 
   type RunFilter = 'all' | 'waiting' | 'running' | 'done';
-
-  const STUDIO_RAIL_TABS: readonly Segment[] = [
-    { value: 'templates', label: 'Templates' },
-    { value: 'nodes', label: 'Nodes' },
-    { value: 'runs', label: 'Runs' },
-  ];
 
   const store = useWorkbench();
   let runQuery = $state('');
@@ -18,7 +10,6 @@
 
   const waitingSessionsCount = $derived(store.waitingSessions.length);
   const enabledAutomationsCount = $derived(store.workflows.bindings.filter((b) => b.enabled).length);
-  const showStudioTabs = $derived(store.workflows.section === 'studio');
 
   const filteredRuns = $derived.by((): readonly WorkflowRunRecord[] => {
     const q = runQuery.trim().toLowerCase();
@@ -109,90 +100,71 @@
     </button>
   </nav>
 
-  {#if showStudioTabs}
-    <div class="eliv-wf-rail-tabs">
-      <Segmented
-        label="Studio sidebar"
-        value={store.workflows.studioRailTab}
-        segments={STUDIO_RAIL_TABS}
-        onchange={(v) => {
-          if (v === 'templates' || v === 'nodes' || v === 'runs') store.workflows.studioRailTab = v;
-        }}
-      />
-    </div>
-  {/if}
-
-  {#if showStudioTabs && store.workflows.studioRailTab === 'templates'}
-    <StudioRailTemplates />
-  {:else if showStudioTabs && store.workflows.studioRailTab === 'nodes'}
-    <StudioRailNodes />
-  {:else}
-    <div class="eliv-wf-rail-runs-head">
-      <div class="eliv-wf-rail-label">
-        <span>Workflow Runs</span>
-        {#if store.workflows.pendingApprovals.length > 0}
-          <Badge value={store.workflows.pendingApprovals.length} tone="accent" />
-        {/if}
-      </div>
-      <Search bind:value={runQuery} label="Search workflow runs" placeholder="Filter runs…" />
-      <div class="eliv-wf-filter-row" role="tablist" aria-label="Filter runs by status">
-        {#each [
-          { id: 'all', label: 'All' },
-          { id: 'waiting', label: 'Waiting' },
-          { id: 'running', label: 'Running' },
-          { id: 'done', label: 'Done' },
-        ] as chip (chip.id)}
-          <button
-            type="button"
-            class="eliv-wf-chip"
-            data-active={statusFilter === chip.id ? '' : undefined}
-            onclick={() => (statusFilter = chip.id as RunFilter)}
-          >
-            {chip.label}
-          </button>
-        {/each}
-      </div>
-    </div>
-
-    <div class="eliv-wf-rail-runs">
-      {#if filteredRuns.length === 0}
-        <p class="eliv-wf-sub" style:padding="8px">No matching workflow runs.</p>
-      {:else}
-        {#if waitingRuns.length > 0}
-          <div class="eliv-wf-rail-group">
-            <div class="eliv-wf-rail-group-head">
-              <span>Waiting approval</span>
-              <Badge value={waitingRuns.length} tone="accent" />
-            </div>
-            {#each waitingRuns as run (run.id)}
-              {@render runCard(run)}
-            {/each}
-          </div>
-        {/if}
-
-        {#if runningRuns.length > 0}
-          <div class="eliv-wf-rail-group">
-            <div class="eliv-wf-rail-group-head">
-              <span>Running</span>
-              <Badge value={runningRuns.length} />
-            </div>
-            {#each runningRuns as run (run.id)}
-              {@render runCard(run)}
-            {/each}
-          </div>
-        {/if}
-
-        {#if recentRuns.length > 0}
-          <div class="eliv-wf-rail-group">
-            {#if waitingRuns.length > 0 || runningRuns.length > 0}
-              <div class="eliv-wf-rail-group-head"><span>Recent</span></div>
-            {/if}
-            {#each recentRuns as run (run.id)}
-              {@render runCard(run)}
-            {/each}
-          </div>
-        {/if}
+  <div class="eliv-wf-rail-runs-head">
+    <div class="eliv-wf-rail-label">
+      <span>Workflow Runs</span>
+      {#if store.workflows.pendingApprovals.length > 0}
+        <Badge value={store.workflows.pendingApprovals.length} tone="accent" />
       {/if}
     </div>
-  {/if}
+    <Search bind:value={runQuery} label="Search workflow runs" placeholder="Filter runs…" />
+    <div class="eliv-wf-filter-row" role="tablist" aria-label="Filter runs by status">
+      {#each [
+        { id: 'all', label: 'All' },
+        { id: 'waiting', label: 'Waiting' },
+        { id: 'running', label: 'Running' },
+        { id: 'done', label: 'Done' },
+      ] as chip (chip.id)}
+        <button
+          type="button"
+          class="eliv-wf-chip"
+          data-active={statusFilter === chip.id ? '' : undefined}
+          onclick={() => (statusFilter = chip.id as RunFilter)}
+        >
+          {chip.label}
+        </button>
+      {/each}
+    </div>
+  </div>
+
+  <div class="eliv-wf-rail-runs">
+    {#if filteredRuns.length === 0}
+      <p class="eliv-wf-sub" style:padding="8px">No matching workflow runs.</p>
+    {:else}
+      {#if waitingRuns.length > 0}
+        <div class="eliv-wf-rail-group">
+          <div class="eliv-wf-rail-group-head">
+            <span>Waiting approval</span>
+            <Badge value={waitingRuns.length} tone="accent" />
+          </div>
+          {#each waitingRuns as run (run.id)}
+            {@render runCard(run)}
+          {/each}
+        </div>
+      {/if}
+
+      {#if runningRuns.length > 0}
+        <div class="eliv-wf-rail-group">
+          <div class="eliv-wf-rail-group-head">
+            <span>Running</span>
+            <Badge value={runningRuns.length} />
+          </div>
+          {#each runningRuns as run (run.id)}
+            {@render runCard(run)}
+          {/each}
+        </div>
+      {/if}
+
+      {#if recentRuns.length > 0}
+        <div class="eliv-wf-rail-group">
+          {#if waitingRuns.length > 0 || runningRuns.length > 0}
+            <div class="eliv-wf-rail-group-head"><span>Recent</span></div>
+          {/if}
+          {#each recentRuns as run (run.id)}
+            {@render runCard(run)}
+          {/each}
+        </div>
+      {/if}
+    {/if}
+  </div>
 </aside>

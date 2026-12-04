@@ -34,6 +34,12 @@ function upsertById<T extends { readonly id: string }>(list: readonly T[], item:
   return list.map((x, i) => (i === idx ? item : x));
 }
 
+export type StudioSidebarPanel = 'templates' | 'nodes';
+
+export const STUDIO_SIDEBAR_DEFAULT_WIDTH = 264;
+export const STUDIO_SIDEBAR_MIN_WIDTH = 210;
+export const STUDIO_SIDEBAR_MAX_WIDTH = 460;
+
 export class WorkflowsStore {
   readonly api: WorkflowApi;
 
@@ -48,8 +54,9 @@ export class WorkflowsStore {
   activeRunDetail = $state.raw<WorkflowRunDetail | null>(null);
 
   section = $state<WorkflowsSection>('actions');
-  studioRailTab = $state<'templates' | 'nodes' | 'runs'>('templates');
-  studioInsertRequest = $state<{ readonly kind: string; readonly seq: number } | null>(null);
+  studioSidebarPanel = $state<StudioSidebarPanel | null>('templates');
+  studioSidebarLastPanel = $state<StudioSidebarPanel>('templates');
+  studioSidebarWidth = $state(STUDIO_SIDEBAR_DEFAULT_WIDTH);
   selectedRunId = $state<string | null>(null);
   selectedTemplateId = $state<string | null>(null);
   selectedActionId = $state<string | null>(null);
@@ -63,7 +70,6 @@ export class WorkflowsStore {
     readonly seq: number;
   } | null>(null);
   #notifSeq = 0;
-  #insertSeq = 0;
 
   constructor(baseUrl?: string) {
     captureUrlUiToken();
@@ -154,9 +160,21 @@ export class WorkflowsStore {
     this.activeApprovalId = approvalId;
   }
 
-  requestStudioInsertNode(kind: string): void {
-    this.#insertSeq += 1;
-    this.studioInsertRequest = { kind, seq: this.#insertSeq };
+  toggleStudioSidebar(panel: StudioSidebarPanel): void {
+    if (this.studioSidebarPanel === panel) {
+      this.studioSidebarPanel = null;
+      return;
+    }
+    this.studioSidebarPanel = panel;
+    this.studioSidebarLastPanel = panel;
+  }
+
+  setStudioSidebarOpen(open: boolean): void {
+    this.studioSidebarPanel = open ? this.studioSidebarLastPanel : null;
+  }
+
+  setStudioSidebarWidth(width: number): void {
+    this.studioSidebarWidth = Math.min(STUDIO_SIDEBAR_MAX_WIDTH, Math.max(STUDIO_SIDEBAR_MIN_WIDTH, Math.round(width)));
   }
 
   closeApprovalDrawer(): void {

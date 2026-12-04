@@ -361,7 +361,13 @@ export {
 export { ProfileUpdatesStore, type ProfileListHost, type ProfileUpdatesApiHost } from './profile-updates.svelte';
 export * from './ui-token';
 export * from './workflow-api';
-export { WorkflowsStore } from './workflows.svelte';
+export {
+  STUDIO_SIDEBAR_DEFAULT_WIDTH,
+  STUDIO_SIDEBAR_MAX_WIDTH,
+  STUDIO_SIDEBAR_MIN_WIDTH,
+  WorkflowsStore,
+  type StudioSidebarPanel,
+} from './workflows.svelte';
 export * from './workflow-canvas-geometry';
 export * from './workflow-canvas-ports';
 export * from './workflow-canvas-history';

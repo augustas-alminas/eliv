@@ -2,6 +2,18 @@
   import { Badge, Button, Search, useToaster } from 'veil-ui';
   import { parseGraphJson, useWorkbench, type WorkflowGraph, type WorkflowTemplateRecord } from '$core';
 
+  let {
+    loadedTemplateId,
+    dirty,
+    onCreateBlank,
+    onCollapse,
+  }: {
+    loadedTemplateId: string | null;
+    dirty: boolean;
+    onCreateBlank: () => Promise<void>;
+    onCollapse: () => void;
+  } = $props();
+
   const store = useWorkbench();
   const toaster = useToaster();
   let query = $state('');
@@ -22,36 +34,10 @@
     return parseGraphJson(tpl.graph_json)?.nodes.length ?? 0;
   }
 
-  async function createBlank(): Promise<void> {
+  async function createNew(): Promise<void> {
     busy = true;
     try {
-      const name = `Workflow ${String(store.workflows.templates.length + 1)}`;
-      const graph: WorkflowGraph = {
-        schema_version: 1,
-        id: `wf-${String(Date.now())}`,
-        name,
-        description: 'Custom workflow template',
-        groups: [],
-        nodes: [
-          {
-            id: 'trig_1',
-            kind: 'trigger.action',
-            label: 'Action Input',
-            config: { prompt_label: 'Describe task…', agent_callable: false },
-            state: 'normal',
-            pinned: false,
-            collapsed: false,
-            ui: { x: 80, y: 160 },
-          },
-        ],
-        edges: [],
-      };
-      const created = await store.workflows.api.createTemplate({ name, description: graph.description, graph });
-      await store.workflows.ensureLoaded(true);
-      store.workflows.selectedTemplateId = created.id;
-      toaster.show(`Created ${created.name}`);
-    } catch (err) {
-      toaster.show(err instanceof Error ? err.message : 'Create failed');
+      await onCreateBlank();
     } finally {
       busy = false;
     }
@@ -93,6 +79,7 @@
 </script>
 
 {#snippet tplRow(tpl: WorkflowTemplateRecord)}
+  {@const isDirtyActive = tpl.id === loadedTemplateId && dirty}
   <div
     class="eliv-wf-tpl-item"
     role="button"
@@ -108,7 +95,9 @@
   >
     <div class="eliv-wf-tpl-copy">
       <span class="eliv-wf-run-title">{tpl.name}</span>
-      <span class="eliv-wf-lib-desc">{String(nodeCountOf(tpl))} nodes · {tpl.builtin ? 'starter' : 'custom'}</span>
+      <span class="eliv-wf-lib-desc">
+        {String(nodeCountOf(tpl))} nodes · {tpl.builtin ? 'starter' : 'custom'}{isDirtyActive ? ' · unsaved' : ''}
+      </span>
     </div>
     <div class="eliv-wf-tpl-acts">
       <Button
@@ -139,15 +128,22 @@
   </div>
 {/snippet}
 
-<div class="eliv-wf-rail-runs-head">
-  <div class="eliv-wf-rail-label">
-    <span>Templates</span>
-    <Button variant="secondary" size="sm" icon="plus" disabled={busy} onclick={() => void createBlank()}>New</Button>
+<header class="eliv-wf-studio-drawer-head">
+  <div class="eliv-wf-studio-drawer-title-wrap">
+    <span class="eliv-wf-inspector-title">Templates</span>
+    <Badge value={store.workflows.templates.length} />
   </div>
+  <div class="eliv-wf-studio-drawer-actions">
+    <Button variant="secondary" size="sm" icon="plus" disabled={busy} onclick={() => void createNew()}>New</Button>
+    <Button variant="ghost" size="sm" icon="x" label="Collapse sidebar" onclick={onCollapse} />
+  </div>
+</header>
+
+<div class="eliv-wf-studio-drawer-search">
   <Search bind:value={query} label="Filter templates" placeholder="Filter templates…" />
 </div>
 
-<div class="eliv-wf-rail-runs">
+<div class="eliv-wf-studio-drawer-body">
   {#if filtered.length === 0}
     <p class="eliv-wf-sub" style:padding="8px">No matching templates.</p>
   {:else}

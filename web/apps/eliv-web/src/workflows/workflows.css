@@ -153,9 +153,146 @@
   gap: var(--vl-space-2);
 }
 
-.eliv-wf-rail-tabs {
-  padding: var(--vl-space-2) var(--vl-space-2) 0;
+.eliv-wf-studio-side {
+  display: flex;
+  flex: none;
+  min-height: 0;
+  min-width: 0;
+  user-select: none;
+}
+
+.eliv-wf-studio-strip {
+  width: 44px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--vl-space-1);
+  padding: var(--vl-space-2) 0;
+  background: var(--vl-nav);
+  border-right: var(--vl-line-width) solid var(--vl-line);
+}
+
+.eliv-wf-strip-btn {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: var(--vl-line-width) solid transparent;
+  border-radius: var(--vl-radius);
+  background: transparent;
+  color: var(--vl-ink-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.eliv-wf-strip-btn:hover {
+  background: var(--vl-hover);
+  color: var(--vl-ink);
+}
+
+.eliv-wf-strip-btn[data-active] {
+  background: var(--vl-selected);
+  border-color: color-mix(in oklab, var(--vl-accent-edge) 42%, transparent);
+  color: var(--vl-accent-ink);
+}
+
+.eliv-wf-strip-btn[data-active]::before {
+  content: '';
+  position: absolute;
+  left: -6px;
+  top: 5px;
+  bottom: 5px;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: var(--vl-accent-edge);
+}
+
+.eliv-wf-strip-foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--vl-space-1);
+}
+
+.eliv-wf-studio-drawer {
+  min-width: 210px;
+  max-width: min(460px, 45vw);
+  flex: none;
+  background: var(--vl-nav);
+  border-right: var(--vl-line-width) solid var(--vl-line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.eliv-wf-studio-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vl-space-2);
+  padding: var(--vl-space-2) var(--vl-space-2) var(--vl-space-2) var(--vl-space-3);
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
   flex-shrink: 0;
+}
+
+.eliv-wf-studio-drawer-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  min-width: 0;
+}
+
+.eliv-wf-studio-drawer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  flex-shrink: 0;
+}
+
+.eliv-wf-studio-drawer-search {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vl-space-1);
+  padding: var(--vl-space-2);
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+  flex-shrink: 0;
+}
+
+.eliv-wf-studio-drawer-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--vl-space-2) var(--vl-space-2) var(--vl-space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--vl-space-2);
+}
+
+.eliv-wf-lib-subrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vl-space-2);
+  padding: 0 2px;
+}
+
+.eliv-wf-lib-toggle {
+  border: 0;
+  padding: 0 2px;
+  background: transparent;
+  color: var(--vl-ink-3);
+  font: var(--vl-type-caption);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.eliv-wf-lib-toggle:hover {
+  color: var(--vl-ink);
 }
 
 .eliv-wf-tpl-item {
@@ -246,6 +383,16 @@
 
 .eliv-wf-lib-node:active {
   cursor: grabbing;
+}
+
+.eliv-wf-lib-node:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.eliv-wf-lib-node:disabled:hover {
+  border-color: var(--vl-line);
+  background: var(--vl-surface);
 }
 
 .eliv-wf-lib-desc {
@@ -892,19 +1039,26 @@
   flex-shrink: 0;
 }
 
-.eliv-wf-browser-cat[data-cat='Triggers'] .eliv-wf-browser-cat-bar {
+.eliv-wf-browser-cat[data-cat='Triggers'] .eliv-wf-browser-cat-bar,
+.eliv-wf-lib-cat[data-cat='Triggers'] .eliv-wf-browser-cat-bar {
   background: var(--vl-warn-dot);
 }
-.eliv-wf-browser-cat[data-cat='Agents'] .eliv-wf-browser-cat-bar {
+.eliv-wf-browser-cat[data-cat='Agents'] .eliv-wf-browser-cat-bar,
+.eliv-wf-lib-cat[data-cat='Agents'] .eliv-wf-browser-cat-bar {
   background: var(--vl-accent-edge);
 }
 .eliv-wf-browser-cat[data-cat='Tools & Skills'] .eliv-wf-browser-cat-bar,
 .eliv-wf-browser-cat[data-cat='Primitives'] .eliv-wf-browser-cat-bar,
-.eliv-wf-browser-cat[data-cat='Logic'] .eliv-wf-browser-cat-bar {
+.eliv-wf-browser-cat[data-cat='Logic'] .eliv-wf-browser-cat-bar,
+.eliv-wf-lib-cat[data-cat='Tools & Skills'] .eliv-wf-browser-cat-bar,
+.eliv-wf-lib-cat[data-cat='Primitives'] .eliv-wf-browser-cat-bar,
+.eliv-wf-lib-cat[data-cat='Logic'] .eliv-wf-browser-cat-bar {
   background: var(--vl-info-dot);
 }
 .eliv-wf-browser-cat[data-cat='Outputs'] .eliv-wf-browser-cat-bar,
-.eliv-wf-browser-cat[data-cat='Actions'] .eliv-wf-browser-cat-bar {
+.eliv-wf-browser-cat[data-cat='Actions'] .eliv-wf-browser-cat-bar,
+.eliv-wf-lib-cat[data-cat='Outputs'] .eliv-wf-browser-cat-bar,
+.eliv-wf-lib-cat[data-cat='Actions'] .eliv-wf-browser-cat-bar {
   background: var(--vl-ok-dot);
 }
 
@@ -1122,6 +1276,9 @@
 @media (prefers-reduced-motion: no-preference) {
   .eliv-wf-back-btn,
   .eliv-wf-nav-btn,
+  .eliv-wf-strip-btn,
+  .eliv-wf-lib-node,
+  .eliv-wf-lib-toggle,
   .eliv-wf-run-item,
   .eliv-wf-action-tile,
   .eliv-wf-chip,
