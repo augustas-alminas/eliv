@@ -12,9 +12,11 @@ pub mod projects;
 pub mod pulls;
 pub mod routes;
 pub mod search;
+pub mod secrets;
 pub mod state;
 pub mod titles;
 pub mod watcher;
+pub mod workflows;
 
 use anyhow::Result;
 use axum::Router;
@@ -100,6 +102,12 @@ pub async fn serve(options: ServeOptions) -> Result<()> {
         embedded_ui = embedded_ui::is_available(),
         "eliv server listening"
     );
+    if !state.ui_token_from_env {
+        eprintln!(
+            "ELIV UI capability URL (standalone browser mode): {eliv_url}/#ui_token={}",
+            state.ui_token
+        );
+    }
 
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal(Arc::clone(&state.shutdown_notify)))

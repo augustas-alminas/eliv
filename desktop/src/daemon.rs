@@ -59,6 +59,7 @@ pub struct ManagedDaemon {
     pub config: DaemonConfig,
     child: Option<Child>,
     shutdown_token: Option<String>,
+    ui_token: Option<String>,
     log_path: PathBuf,
 }
 
@@ -69,8 +70,14 @@ impl ManagedDaemon {
             config,
             child: None,
             shutdown_token: None,
+            ui_token: None,
             log_path,
         }
+    }
+
+    /// Returns the per-launch UI capability token for an owned daemon, if running.
+    pub fn ui_token(&self) -> Option<String> {
+        self.ui_token.clone()
     }
 
     pub fn is_healthy(&self) -> bool {
@@ -84,6 +91,7 @@ impl ManagedDaemon {
         {
             self.child = None;
             self.shutdown_token = None;
+            self.ui_token = None;
         }
         self.child.is_none() && self.is_healthy()
     }
@@ -94,6 +102,7 @@ impl ManagedDaemon {
         {
             self.child = None;
             self.shutdown_token = None;
+            self.ui_token = None;
         }
 
         if self.is_healthy() {
@@ -119,6 +128,11 @@ impl ManagedDaemon {
         let err_file = log_file.try_clone()?;
 
         let token = uuid::Uuid::new_v4().to_string();
+        let ui_token = format!(
+            "{}{}",
+            uuid::Uuid::new_v4().simple(),
+            uuid::Uuid::new_v4().simple()
+        );
         let mut cmd = Command::new(&eliv_bin);
         cmd.arg("--config")
             .arg(&self.config.config_path)
@@ -130,6 +144,7 @@ impl ManagedDaemon {
             .arg("--port")
             .arg(self.config.port.to_string())
             .env("ELIV_SHUTDOWN_TOKEN", &token)
+            .env("ELIV_UI_TOKEN", &ui_token)
             // Started in the data folder, the daemon finds no repository's `web/apps/eliv-web/dist` to serve.
             .current_dir(&self.config.data_dir)
             .stdin(Stdio::null())
@@ -155,6 +170,7 @@ impl ManagedDaemon {
             if self.is_healthy() {
                 self.child = Some(child);
                 self.shutdown_token = Some(token);
+                self.ui_token = Some(ui_token);
                 return Ok(DaemonStatus::StartedNew);
             }
             if let Ok(Some(exit)) = child.try_wait() {
@@ -180,6 +196,7 @@ impl ManagedDaemon {
             return;
         };
         let token = self.shutdown_token.take();
+        self.ui_token = None;
 
         if let Some(tok) = token {
             let _ = request_graceful_shutdown(&self.config.connect_host, self.config.port, &tok);

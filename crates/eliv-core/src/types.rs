@@ -45,6 +45,7 @@ pub enum SessionKind {
     Interactive,
     Delegated,
     External,
+    Workflow,
 }
 
 impl SessionKind {
@@ -53,6 +54,7 @@ impl SessionKind {
             Self::Interactive => "interactive",
             Self::Delegated => "delegated",
             Self::External => "external",
+            Self::Workflow => "workflow",
         }
     }
 
@@ -61,6 +63,7 @@ impl SessionKind {
             "interactive" => Some(Self::Interactive),
             "delegated" => Some(Self::Delegated),
             "external" => Some(Self::External),
+            "workflow" => Some(Self::Workflow),
             _ => None,
         }
     }

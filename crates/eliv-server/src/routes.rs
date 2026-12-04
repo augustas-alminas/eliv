@@ -31,7 +31,85 @@ use tracing::debug;
 
 pub fn router(state: Arc<AppState>, ui_dir: Option<PathBuf>) -> Router {
     let own_hosts = Arc::new(own_hosts(&state.eliv_url));
+    let privileged = Router::new()
+        .route("/api/secrets", get(crate::secrets::list_secrets))
+        .route(
+            "/api/secrets/{name}",
+            axum::routing::put(crate::secrets::put_secret).delete(crate::secrets::delete_secret),
+        )
+        .route("/api/api-backends", post(crate::workflows::create_api_backend))
+        .route(
+            "/api/api-backends/{id}",
+            patch(crate::workflows::update_api_backend)
+                .delete(crate::workflows::delete_api_backend),
+        )
+        .route(
+            "/api/workflows/templates",
+            post(crate::workflows::create_workflow_template),
+        )
+        .route(
+            "/api/workflows/templates/{id}",
+            patch(crate::workflows::update_workflow_template)
+                .delete(crate::workflows::delete_workflow_template),
+        )
+        .route(
+            "/api/workflows/tools",
+            post(crate::workflows::create_workflow_tool),
+        )
+        .route(
+            "/api/workflows/tools/{id}",
+            patch(crate::workflows::update_workflow_tool)
+                .delete(crate::workflows::delete_workflow_tool),
+        )
+        .route(
+            "/api/workflows/bindings",
+            post(crate::workflows::create_project_workflow),
+        )
+        .route(
+            "/api/workflows/bindings/{id}",
+            patch(crate::workflows::update_project_workflow)
+                .delete(crate::workflows::delete_project_workflow),
+        )
+        .route(
+            "/api/workflows/approvals/{id}/decide",
+            post(crate::workflows::decide_workflow_approval),
+        )
+        .route_layer(middleware::from_fn_with_state(
+            Arc::clone(&state),
+            require_ui_token,
+        ));
+
     let api = Router::new()
+        .merge(privileged)
+        .route("/api/workflows/catalog", get(crate::workflows::get_workflow_catalog))
+        .route(
+            "/api/workflows/validate",
+            post(crate::workflows::validate_workflow_graph),
+        )
+        .route("/api/api-backends", get(crate::workflows::list_api_backends))
+        .route("/api/api-backends/{id}", get(crate::workflows::get_api_backend))
+        .route(
+            "/api/workflows/templates",
+            get(crate::workflows::list_workflow_templates),
+        )
+        .route(
+            "/api/workflows/templates/{id}",
+            get(crate::workflows::get_workflow_template),
+        )
+        .route("/api/workflows/tools", get(crate::workflows::list_workflow_tools))
+        .route(
+            "/api/workflows/bindings",
+            get(crate::workflows::list_project_workflows),
+        )
+        .route("/api/workflows/runs", get(crate::workflows::list_workflow_runs))
+        .route(
+            "/api/workflows/runs/{id}",
+            get(crate::workflows::get_workflow_run_detail),
+        )
+        .route(
+            "/api/workflows/approvals",
+            get(crate::workflows::list_workflow_approvals),
+        )
         .route("/api/health", get(health))
         .route("/api/internal/shutdown", post(internal_shutdown))
         .route("/api/bootstrap", get(bootstrap))
@@ -365,6 +443,35 @@ async fn health(State(state): State<Arc<AppState>>) -> Json<HealthResponse> {
 #[derive(Debug, Deserialize)]
 struct InternalShutdownReq {
     token: String,
+}
+
+pub(crate) const UI_TOKEN_HEADER: &str = "x-eliv-ui-token";
+
+pub(crate) fn verify_ui_token(state: &AppState, headers: &axum::http::HeaderMap) -> Result<(), ApiError> {
+    let provided = headers
+        .get(UI_TOKEN_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .unwrap_or("");
+    if provided.is_empty() || !constant_time_eq(provided.as_bytes(), state.ui_token.as_bytes()) {
+        return Err(ApiError::forbidden(
+            "This endpoint requires an authenticated ELIV UI session (X-Eliv-Ui-Token)",
+        ));
+    }
+    Ok(())
+}
+
+/// Middleware enforcing the `ELIV_UI_TOKEN` capability boundary on privileged endpoints
+/// (secrets management, API backends, workflow definitions, and approval decisions).
+pub(crate) async fn require_ui_token(
+    State(state): State<Arc<AppState>>,
+    request: axum::extract::Request,
+    next: middleware::Next,
+) -> Response {
+    if let Err(err) = verify_ui_token(&state, request.headers()) {
+        return err.into_response();
+    }
+    next.run(request).await
 }
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {

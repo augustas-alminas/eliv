@@ -45,6 +45,7 @@ pub const SCRUBBED_SESSION_ENV_VARS: &[&str] = &[
     "ELIV_DELEGATION_DEPTH",
     "ELIV_LAUNCH_PROMPT",
     "ELIV_SHUTDOWN_TOKEN",
+    "ELIV_UI_TOKEN",
     // Strip inherited NO_COLOR so interactive TUIs (notably Claude Code) keep full color;
     // explicit `[profiles.<name>.env]` NO_COLOR overrides are still applied afterwards.
     "NO_COLOR",
@@ -575,6 +576,7 @@ mod tests {
             "ANTIGRAVITY_TRAJECTORY_ID",
             "ELIV_DELEGATION_DEPTH",
             "ELIV_SHUTDOWN_TOKEN",
+            "ELIV_UI_TOKEN",
             "NO_COLOR",
         ] {
             assert!(

@@ -246,6 +246,148 @@ CREATE TABLE IF NOT EXISTS session_titles (
 );
 "#;
 
+/// Workflow engine tables: API backends, reusable templates, custom tools, per-project bindings,
+/// trigger dedup cursors, durable runs, per-node step checkpoints, and human approval gates.
+const MIGRATION_V4: &str = r#"
+CREATE TABLE IF NOT EXISTS api_backends (
+    id                    TEXT PRIMARY KEY,
+    name                  TEXT NOT NULL UNIQUE,
+    kind                  TEXT NOT NULL,
+    base_url              TEXT,
+    secret_ref            TEXT,
+    default_model         TEXT,
+    models_json           TEXT NOT NULL DEFAULT '[]',
+    max_concurrent        INTEGER NOT NULL DEFAULT 2,
+    daily_spend_cap_cents INTEGER,
+    pricing_json          TEXT NOT NULL DEFAULT '{}',
+    created_at            INTEGER NOT NULL,
+    updated_at            INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS workflow_templates (
+    id             TEXT PRIMARY KEY,
+    slug           TEXT NOT NULL UNIQUE,
+    name           TEXT NOT NULL,
+    description    TEXT NOT NULL DEFAULT '',
+    graph_json     TEXT NOT NULL,
+    schema_version INTEGER NOT NULL DEFAULT 1,
+    builtin        INTEGER NOT NULL DEFAULT 0,
+    created_at     INTEGER NOT NULL,
+    updated_at     INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS workflow_tools (
+    id          TEXT PRIMARY KEY,
+    name        TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    read_only   INTEGER NOT NULL DEFAULT 1,
+    config_json TEXT NOT NULL,
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS project_workflows (
+    id             TEXT PRIMARY KEY,
+    project_id     TEXT REFERENCES projects(id) ON DELETE CASCADE,
+    template_id    TEXT NOT NULL REFERENCES workflow_templates(id) ON DELETE CASCADE,
+    name           TEXT NOT NULL,
+    enabled        INTEGER NOT NULL DEFAULT 0,
+    pinned_action  INTEGER NOT NULL DEFAULT 0,
+    agent_callable INTEGER NOT NULL DEFAULT 0,
+    params_json    TEXT NOT NULL DEFAULT '{}',
+    autonomy_json  TEXT NOT NULL DEFAULT '{}',
+    created_at     INTEGER NOT NULL,
+    updated_at     INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_project_workflows_project
+    ON project_workflows(project_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_project_workflows_template
+    ON project_workflows(template_id);
+
+CREATE TABLE IF NOT EXISTS trigger_cursors (
+    binding_id   TEXT NOT NULL REFERENCES project_workflows(id) ON DELETE CASCADE,
+    dedup_key    TEXT NOT NULL,
+    state        TEXT NOT NULL,
+    payload_json TEXT,
+    seen_at      INTEGER NOT NULL,
+    PRIMARY KEY (binding_id, dedup_key)
+);
+
+CREATE TABLE IF NOT EXISTS workflow_runs (
+    id                  TEXT PRIMARY KEY,
+    binding_id          TEXT REFERENCES project_workflows(id) ON DELETE SET NULL,
+    template_id         TEXT NOT NULL,
+    project_id          TEXT REFERENCES projects(id) ON DELETE SET NULL,
+    trigger_kind        TEXT NOT NULL,
+    trigger_summary     TEXT NOT NULL DEFAULT '',
+    trigger_payload     TEXT NOT NULL DEFAULT '{}',
+    attachments_json    TEXT NOT NULL DEFAULT '[]',
+    handoff_session_id  TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+    dry_run             INTEGER NOT NULL DEFAULT 0,
+    status              TEXT NOT NULL,
+    error_message       TEXT,
+    graph_snapshot      TEXT NOT NULL,
+    total_input_tokens  INTEGER NOT NULL DEFAULT 0,
+    total_output_tokens INTEGER NOT NULL DEFAULT 0,
+    est_cost_cents      INTEGER NOT NULL DEFAULT 0,
+    started_at          INTEGER NOT NULL,
+    finished_at         INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_workflow_runs_status
+    ON workflow_runs(status, started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_workflow_runs_project
+    ON workflow_runs(project_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_workflow_runs_binding
+    ON workflow_runs(binding_id, started_at DESC);
+
+CREATE TABLE IF NOT EXISTS workflow_run_steps (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id         TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
+    node_id        TEXT NOT NULL,
+    node_kind      TEXT NOT NULL,
+    attempt        INTEGER NOT NULL DEFAULT 1,
+    status         TEXT NOT NULL,
+    selected_ports TEXT NOT NULL DEFAULT '[]',
+    input_json     TEXT,
+    output_json    TEXT,
+    trace_json     TEXT,
+    session_id     TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+    turns_used     INTEGER NOT NULL DEFAULT 0,
+    input_tokens   INTEGER NOT NULL DEFAULT 0,
+    output_tokens  INTEGER NOT NULL DEFAULT 0,
+    est_cost_cents INTEGER NOT NULL DEFAULT 0,
+    error_message  TEXT,
+    started_at     INTEGER,
+    finished_at    INTEGER,
+    UNIQUE(run_id, node_id, attempt)
+);
+
+CREATE INDEX IF NOT EXISTS idx_workflow_run_steps_run
+    ON workflow_run_steps(run_id, id ASC);
+
+CREATE TABLE IF NOT EXISTS workflow_approvals (
+    id             TEXT PRIMARY KEY,
+    run_id         TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
+    step_id        INTEGER NOT NULL REFERENCES workflow_run_steps(id) ON DELETE CASCADE,
+    node_id        TEXT NOT NULL,
+    title          TEXT NOT NULL,
+    action_kind    TEXT NOT NULL,
+    preview_json   TEXT NOT NULL,
+    status         TEXT NOT NULL DEFAULT 'pending',
+    edited_payload TEXT,
+    created_at     INTEGER NOT NULL,
+    decided_at     INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_workflow_approvals_status
+    ON workflow_approvals(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_workflow_approvals_run
+    ON workflow_approvals(run_id);
+"#;
+
 /// One `session_titles` row: how the current title was produced and the backing file/DB cursor last checked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SessionTitleMeta {
@@ -353,6 +495,13 @@ impl Db {
                 params![now_ms()],
             )?;
         }
+        if current_version < 4 {
+            conn.execute_batch(MIGRATION_V4)?;
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (4, ?1)",
+                params![now_ms()],
+            )?;
+        }
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -377,7 +526,7 @@ impl Db {
              SET status = 'error',
                  error_message = COALESCE(error_message, 'Daemon restarted while run was active'),
                  updated_at = ?1
-             WHERE kind = 'delegated' AND status IN ('starting', 'working', 'waiting')",
+             WHERE kind IN ('delegated', 'workflow') AND status IN ('starting', 'working', 'waiting')",
             params![ts],
         )?;
         conn.execute(
@@ -385,6 +534,24 @@ impl Db {
              SET state = 'failed',
                  finished_at = COALESCE(finished_at, ?1)
              WHERE state IN ('queued', 'running')",
+            params![ts],
+        )?;
+        // Mid-flight workflow runs and steps reconcile to failed; waiting_approval runs, steps,
+        // and pending approval gates intentionally survive daemon restarts intact.
+        conn.execute(
+            "UPDATE workflow_runs
+             SET status = 'failed',
+                 error_message = COALESCE(error_message, 'Daemon restarted while workflow run was active'),
+                 finished_at = COALESCE(finished_at, ?1)
+             WHERE status IN ('queued', 'running')",
+            params![ts],
+        )?;
+        conn.execute(
+            "UPDATE workflow_run_steps
+             SET status = 'failed',
+                 error_message = COALESCE(error_message, 'Daemon restarted while step was running'),
+                 finished_at = COALESCE(finished_at, ?1)
+             WHERE status = 'running'",
             params![ts],
         )?;
         // Only live PTY sessions carry an unread "Done" badge; clear stale flags on boot.
@@ -2367,7 +2534,7 @@ mod tests {
             .lock()
             .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0))
             .expect("schema version");
-        assert_eq!(ver, 3);
+        assert!(ver >= 3);
 
         let project = db.upsert_project("p1", "Demo", "/tmp/demo", None).expect("project");
         let created = db
@@ -2461,6 +2628,57 @@ mod tests {
         // 7. Deleting session cascades to session_titles.
         db.delete_session("s-title").expect("delete");
         assert!(db.get_session_title_meta("s-title").expect("after del").is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn migrates_v3_to_v4_and_creates_workflow_tables() {
+        let dir = std::env::temp_dir().join(format!(
+            "eliv-mig-v4-{}",
+            ulid::Ulid::new().to_string().to_lowercase()
+        ));
+        let path = dir.join("eliv.db");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        {
+            let conn = Connection::open(&path).expect("raw open");
+            conn.execute_batch(MIGRATION_V1).expect("v1");
+            conn.execute_batch(MIGRATION_V2).expect("v2");
+            conn.execute_batch(MIGRATION_V3).expect("v3");
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (3, 100)",
+                [],
+            )
+            .expect("v3 mark");
+        }
+        let db = Db::open(&path).expect("upgrade to v4");
+        let ver: i64 = db
+            .lock()
+            .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0))
+            .expect("schema version");
+        assert_eq!(ver, 4);
+
+        for table in [
+            "api_backends",
+            "workflow_templates",
+            "workflow_tools",
+            "project_workflows",
+            "trigger_cursors",
+            "workflow_runs",
+            "workflow_run_steps",
+            "workflow_approvals",
+        ] {
+            let exists: Option<String> = db
+                .lock()
+                .query_row(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                    params![table],
+                    |r| r.get(0),
+                )
+                .optional()
+                .expect("query sqlite_master");
+            assert_eq!(exists.as_deref(), Some(table), "missing migrated table {table}");
+        }
 
         let _ = std::fs::remove_dir_all(&dir);
     }

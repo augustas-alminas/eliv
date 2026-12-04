@@ -397,7 +397,22 @@ pub struct AppState {
     pub started_at: Instant,
     pub eliv_url: String,
     pub shutdown_token: Option<String>,
+    /// Per-launch capability token required for privileged UI mutations (workflows, secrets, approvals).
+    /// Scrubbed from every spawned PTY (`ELIV_UI_TOKEN`) and delivered to `eliv-desktop` over its IPC boundary.
+    pub ui_token: String,
+    /// True when `ELIV_UI_TOKEN` was provided by a parent launcher (`eliv-desktop`), so the daemon never prints it to logs.
+    pub ui_token_from_env: bool,
+    /// Named credential manager backed by OS credential storage (`keyring` in production, in-memory in tests).
+    pub secrets: crate::secrets::SecretManager,
     pub shutdown_notify: Arc<Notify>,
+}
+
+fn generate_ui_token() -> String {
+    format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    )
 }
 
 impl AppState {
@@ -416,6 +431,13 @@ impl AppState {
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
+        let env_ui_token = std::env::var("ELIV_UI_TOKEN")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let ui_token_from_env = env_ui_token.is_some();
+        let ui_token = env_ui_token.unwrap_or_else(generate_ui_token);
+        let secrets = crate::secrets::SecretManager::new_keyring();
         let session_work = db.list_session_work().unwrap_or_default();
         let compactions = db.list_session_compactions().unwrap_or_default();
         let session_attention = db.list_session_attention().unwrap_or_default();
@@ -452,8 +474,18 @@ impl AppState {
             started_at: Instant::now(),
             eliv_url,
             shutdown_token,
+            ui_token,
+            ui_token_from_env,
+            secrets,
             shutdown_notify: Arc::new(Notify::new()),
         }
+    }
+
+    /// Replaces the secret manager (used by tests to swap in an in-memory store).
+    #[cfg(test)]
+    pub fn with_memory_secrets(mut self) -> Self {
+        self.secrets = crate::secrets::SecretManager::new_memory();
+        self
     }
 
     /// Returns every active profile stored in SQLite, keyed by profile name.

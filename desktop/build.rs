@@ -5,6 +5,7 @@ fn main() {
                 "check_update",
                 "download_update",
                 "apply_update",
+                "get_ui_token",
             ]),
         ),
     )

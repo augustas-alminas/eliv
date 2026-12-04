@@ -5,6 +5,7 @@ members = [
   "crates/eliv-providers",
   "crates/eliv-pty",
   "crates/eliv-delegate",
+  "crates/eliv-workflow",
   "crates/eliv-server",
   "crates/eliv-cli",
 ]
@@ -23,6 +24,7 @@ bytes = "1"
 clap = { version = "4", features = ["derive", "env"] }
 dirs = "6"
 futures-util = "0.3"
+keyring = "4.2"
 mime_guess = "2"
 notify = "8"
 portable-pty = "0.9"
@@ -45,4 +47,5 @@ eliv-core = { path = "crates/eliv-core" }
 eliv-providers = { path = "crates/eliv-providers" }
 eliv-pty = { path = "crates/eliv-pty" }
 eliv-delegate = { path = "crates/eliv-delegate" }
+eliv-workflow = { path = "crates/eliv-workflow" }
 eliv-server = { path = "crates/eliv-server" }

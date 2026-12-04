@@ -2,6 +2,7 @@
 
 mod daemon;
 mod file_drop;
+mod ui_token;
 mod updater;
 mod user_path;
 
@@ -209,10 +210,12 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             updater::check_update,
             updater::download_update,
-            updater::apply_update
+            updater::apply_update,
+            ui_token::get_ui_token
         ])
         .setup(move |app| {
             app.add_capability(updater::updater_capability(&daemon_origin, MAIN_WINDOW_LABEL))?;
+            app.add_capability(ui_token::ui_token_capability(&daemon_origin, MAIN_WINDOW_LABEL))?;
             ensure_windows_aumid_registered(&notif_data_dir, &app.config().identifier);
             let focus_handle = app.handle().clone();
             let _ = app.notification().on_action(move |_performed| {

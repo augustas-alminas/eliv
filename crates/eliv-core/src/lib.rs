@@ -13,6 +13,7 @@ pub mod search;
 pub mod titles;
 pub mod transcript;
 pub mod types;
+pub mod workflows;
 pub mod workspace;
 
 pub use config::ElivConfig;
@@ -30,3 +31,13 @@ pub use transcript::{
     CompactionTail, TranscriptBlock, TranscriptDocument, TranscriptItem, TranscriptRole, compaction_tail,
 };
 pub use types::*;
+pub use workflows::{
+    ApiBackendKind, ApiBackendPatch, ApiBackendRecord, DecideWorkflowApproval, FinishWorkflowRunStep,
+    ModelPricing, NewApiBackend, NewProjectWorkflow, NewWorkflowApproval, NewWorkflowRun,
+    NewWorkflowRunStep, NewWorkflowTemplate, NewWorkflowTool, ProjectWorkflowPatch,
+    ProjectWorkflowRecord, SecretMetadata, SecretRef, SecretScrubber, TriggerCursorRecord,
+    TriggerCursorState, UpsertTriggerCursor, WorkflowApprovalRecord, WorkflowApprovalStatus, WorkflowRunListQuery,
+    WorkflowRunRecord, WorkflowRunStatus, WorkflowRunStepRecord, WorkflowStepStatus,
+    WorkflowTemplatePatch, WorkflowTemplateRecord, WorkflowToolKind, WorkflowToolPatch,
+    WorkflowToolRecord, WorkflowTriggerKind,
+};

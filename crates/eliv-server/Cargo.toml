@@ -14,14 +14,21 @@ eliv-core.workspace = true
 eliv-delegate.workspace = true
 eliv-providers.workspace = true
 eliv-pty.workspace = true
+eliv-workflow.workspace = true
 futures-util.workspace = true
+keyring.workspace = true
 mime_guess.workspace = true
 notify.workspace = true
 rfd.workspace = true
 rust-embed.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
 tokio.workspace = true
 tower-http.workspace = true
 tracing.workspace = true
 ulid.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
