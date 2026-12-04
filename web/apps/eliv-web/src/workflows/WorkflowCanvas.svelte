@@ -18,10 +18,12 @@
     type WorkflowGraph,
     type WorkflowRunStepRecord,
   } from '$core';
-  import type { CanvasControl, WireDragState } from './canvas-control.svelte';
+  import type { CanvasControl, MeasuredNodeSize, WireDragState } from './canvas-control.svelte';
   import CanvasHud from './CanvasHud.svelte';
   import CanvasNodeCard from './CanvasNodeCard.svelte';
   import CanvasSelectionBar from './CanvasSelectionBar.svelte';
+
+  const DRAG_MIME = 'application/x-eliv-node-kind';
 
   let {
     graph,
@@ -36,6 +38,7 @@
     onEnterSubgraph,
     onJumpBreadcrumb,
     onRequestAddNode,
+    onDropNodeKind,
     onDropEmptyWire,
   }: {
     graph: WorkflowGraph;
@@ -50,75 +53,123 @@
     onEnterSubgraph?: (nodeId: string) => void;
     onJumpBreadcrumb?: (depth: number) => void;
     onRequestAddNode?: (worldPos: CanvasPoint) => void;
+    onDropNodeKind?: (kind: string, worldPos: CanvasPoint) => void;
     onDropEmptyWire?: (drag: WireDragState) => void;
   } = $props();
 
   let hostEl = $state<HTMLDivElement | null>(null);
-  let stageWidth = $state(960);
-  let stageHeight = $state(600);
+  let dragOverCanvas = $state(false);
   let socketOffsets = $state.raw<ReadonlyMap<string, CanvasPoint>>(new Map());
+  let nodeSizes = $state.raw<ReadonlyMap<string, MeasuredNodeSize>>(new Map());
   let lastAutoFitKey = $state<string>('');
 
   function emitChange(next: WorkflowGraph): void {
     if (!readOnly) onChange?.(next);
   }
 
-  function measureSockets(): void {
+  function capturePointer(pointerId: number): void {
+    try {
+      hostEl?.setPointerCapture(pointerId);
+    } catch {
+      // Ignore synthetic events without an active pointer.
+    }
+  }
+
+  function releasePointer(pointerId: number): void {
+    try {
+      if (hostEl?.hasPointerCapture(pointerId) === true) hostEl.releasePointerCapture(pointerId);
+    } catch {
+      // Ignore already-released pointers.
+    }
+  }
+
+  function measureLayout(): void {
     if (hostEl === null) return;
     const hostRect = hostEl.getBoundingClientRect();
     if (hostRect.width > 0 && hostRect.height > 0) {
-      stageWidth = hostRect.width;
-      stageHeight = hostRect.height;
+      ctrl.stageWidth = hostRect.width;
+      ctrl.stageHeight = hostRect.height;
     }
     const zoom = ctrl.viewport.zoom;
-    const next = new Map<string, CanvasPoint>();
+    const nextOffsets = new Map<string, CanvasPoint>();
+    const nextSizes = new Map<string, MeasuredNodeSize>();
     const nodeEls = hostEl.querySelectorAll<HTMLElement>('[data-node-id]');
     for (const nodeEl of nodeEls) {
+      const nid = nodeEl.dataset['nodeId'];
       const nodeRect = nodeEl.getBoundingClientRect();
+      if (nid !== undefined) {
+        nextSizes.set(nid, { width: nodeRect.width / zoom, height: nodeRect.height / zoom });
+      }
       const buttons = nodeEl.querySelectorAll<HTMLElement>('[data-socket-key]');
       for (const btn of buttons) {
         const key = btn.dataset['socketKey'];
         if (key === undefined) continue;
         const r = btn.getBoundingClientRect();
-        next.set(key, {
+        nextOffsets.set(key, {
           x: (r.left + r.width / 2 - nodeRect.left) / zoom,
           y: (r.top + r.height / 2 - nodeRect.top) / zoom,
         });
       }
     }
-    socketOffsets = next;
+    socketOffsets = nextOffsets;
+    nodeSizes = nextSizes;
   }
+
+  /** Structural signature excluding node (x, y) so 120Hz node dragging causes zero DOM reflows. */
+  const structureSig = $derived.by(() => {
+    const nPart = graph.nodes
+      .map((n) => {
+        const outs = Array.isArray(n.config['outputs']) ? n.config['outputs'].length : 0;
+        const branches = Array.isArray(n.config['branches']) ? n.config['branches'].length : 0;
+        return `${n.id}:${n.collapsed ? '1' : '0'}:${String(n.ui.width ?? 0)}:${String(outs)}:${String(branches)}`;
+      })
+      .join('|');
+    const ePart = graph.edges.map((e) => `${e.to}:${e.to_port}`).join('|');
+    return `${nPart}||${ePart}||${String(catalog?.nodes.length ?? 0)}`;
+  });
 
   $effect(() => {
     const el = hostEl;
     if (el === null) return;
+    const onWheel = (e: WheelEvent): void => {
+      ctrl.onWheel(e, el.getBoundingClientRect());
+    };
+    const onWindowBlur = (): void => ctrl.cancelInteractions();
+    el.addEventListener('wheel', onWheel, { passive: false });
+    globalThis.addEventListener('blur', onWindowBlur);
     const ro = new ResizeObserver(() => {
-      stageWidth = el.clientWidth;
-      stageHeight = el.clientHeight;
-      measureSockets();
+      ctrl.stageWidth = el.clientWidth;
+      ctrl.stageHeight = el.clientHeight;
+      measureLayout();
     });
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      globalThis.removeEventListener('blur', onWindowBlur);
+      ro.disconnect();
+    };
   });
 
   $effect(() => {
-    const key = `${graph.id}:${String(ctrl.subgraphStack.length)}:${String(graph.nodes.length)}`;
-    if (hostEl !== null && graph.nodes.length > 0 && key !== lastAutoFitKey && !lastAutoFitKey.startsWith(`${graph.id}:${String(ctrl.subgraphStack.length)}:`)) {
-      lastAutoFitKey = key;
-      const w = hostEl.clientWidth;
-      const h = hostEl.clientHeight;
-      untrack(() => {
-        ctrl.fitToStage(graph, w, h);
+    void structureSig;
+    const raf = requestAnimationFrame(() => measureLayout());
+    return () => cancelAnimationFrame(raf);
+  });
+
+  $effect(() => {
+    const fitKey = `${graph.id}:${String(ctrl.subgraphStack.length)}`;
+    let raf: number | null = null;
+    if (hostEl !== null && graph.nodes.length > 0 && fitKey !== lastAutoFitKey) {
+      lastAutoFitKey = fitKey;
+      const el = hostEl;
+      raf = requestAnimationFrame(() => {
+        measureLayout();
+        untrack(() => ctrl.fitToStage(graph, el.clientWidth, el.clientHeight, nodeSizes));
       });
     }
-  });
-
-  $effect(() => {
-    void graph.nodes;
-    void graph.edges;
-    void catalog;
-    const raf = requestAnimationFrame(() => measureSockets());
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      if (raf !== null) cancelAnimationFrame(raf);
+    };
   });
 
   function resolveSocketPos(nodeId: string, side: 'in' | 'out', portId: string): CanvasPoint | null {
@@ -126,9 +177,7 @@
     if (node === undefined) return null;
     if (!node.collapsed) {
       const offset = socketOffsets.get(`${nodeId}:${side}:${portId}`);
-      if (offset !== undefined) {
-        return { x: node.ui.x + offset.x, y: node.ui.y + offset.y };
-      }
+      if (offset !== undefined) return { x: node.ui.x + offset.x, y: node.ui.y + offset.y };
     }
     if (side === 'out') {
       const outs = resolveNodeOutputs(node, catalog);
@@ -161,7 +210,9 @@
       const src = graph.nodes.find((n) => n.id === edge.from);
       const srcOuts = src === undefined ? [] : resolveNodeOutputs(src, catalog);
       const outPort = srcOuts.find((p) => p.id === edge.from_port);
-      const typeId = outPort?.type_id ?? (edge.kind === 'flow' ? 'flow' : edge.kind === 'tool' ? 'tool' : edge.kind === 'skill' ? 'skill' : 'json');
+      const typeId =
+        outPort?.type_id ??
+        (edge.kind === 'flow' ? 'flow' : edge.kind === 'tool' ? 'tool' : edge.kind === 'skill' ? 'skill' : 'json');
       const tone = src !== undefined && isBranchFlowPort(src.kind, typeId) ? portSemanticTone(edge.from_port, typeId) : null;
       const srcStep = stepByNodeId.get(edge.from);
       const chosen = srcStep !== undefined && srcStep.selected_ports.includes(edge.from_port);
@@ -185,12 +236,15 @@
   const selectedEdgeModel = $derived(renderedEdges.find((e) => e.selected) ?? null);
   const gridMinor = $derived(Math.max(8, 20 * ctrl.viewport.zoom));
   const gridMajor = $derived(gridMinor * 5);
+  const wireEndPoint = $derived(ctrl.wireDrag?.snapTarget?.worldPos ?? ctrl.wireDrag?.cursorWorld ?? null);
 
   function onStagePointerDown(event: PointerEvent): void {
     if (hostEl === null) return;
-    if (event.button === 1 || (event.button === 0 && (event.altKey || ctrl.toolMode === 'pan'))) {
+    if (event.button === 1 || (event.button === 0 && (event.altKey || ctrl.spacePanHeld || ctrl.toolMode === 'pan'))) {
+      capturePointer(event.pointerId);
       ctrl.startPan(event);
     } else if (event.button === 0) {
+      capturePointer(event.pointerId);
       if (event.shiftKey && !readOnly) {
         ctrl.startMarquee(event, hostEl.getBoundingClientRect());
       } else {
@@ -207,18 +261,24 @@
       return;
     }
     const rect = hostEl.getBoundingClientRect();
-    const world = screenToWorld({ x: event.clientX - rect.left, y: event.clientY - rect.top }, ctrl.viewport);
-    onRequestAddNode?.(world);
+    onRequestAddNode?.(screenToWorld({ x: event.clientX - rect.left, y: event.clientY - rect.top }, ctrl.viewport));
+  }
+
+  function isEditableTarget(target: EventTarget | null): boolean {
+    return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
   }
 
   function onStageKeyDown(event: KeyboardEvent): void {
-    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) {
+    if (isEditableTarget(event.target)) return;
+    if (event.code === 'Space' && !event.repeat) {
+      event.preventDefault();
+      ctrl.spacePanHeld = true;
       return;
     }
     const mod = event.ctrlKey || event.metaKey;
     const k = event.key.toLowerCase();
     if (k === 'f' && !mod) {
-      ctrl.fitToStage(graph, stageWidth, stageHeight);
+      ctrl.fitToStage(graph, ctrl.stageWidth, ctrl.stageHeight, nodeSizes);
       return;
     }
     if (k === 'm' && !mod) {
@@ -252,7 +312,7 @@
       ctrl.groupSelection(graph, emitChange);
     } else if (event.shiftKey && k === 'a') {
       event.preventDefault();
-      onRequestAddNode?.(screenToWorld({ x: stageWidth / 2, y: stageHeight / 2 }, ctrl.viewport));
+      onRequestAddNode?.(ctrl.viewportSpawnPoint(graph));
     }
   }
 
@@ -283,24 +343,54 @@
   aria-label={readOnly ? 'Workflow run graph' : 'Workflow studio canvas'}
   style:background-size={`${String(gridMajor)}px ${String(gridMajor)}px, ${String(gridMajor)}px ${String(gridMajor)}px, ${String(gridMinor)}px ${String(gridMinor)}px, ${String(gridMinor)}px ${String(gridMinor)}px`}
   style:background-position={`${String(ctrl.viewport.panX)}px ${String(ctrl.viewport.panY)}px`}
-  data-tool={ctrl.toolMode}
+  data-tool={ctrl.spacePanHeld ? 'pan' : ctrl.toolMode}
   data-panning={ctrl.isPanning ? '' : undefined}
   data-wiring={ctrl.wireDrag !== null ? '' : undefined}
   data-wires-hidden={!ctrl.showWires ? '' : undefined}
+  data-drop-active={dragOverCanvas ? '' : undefined}
   onpointerdown={onStagePointerDown}
-  onpointermove={(e) => hostEl && ctrl.onPointerMove(e, hostEl.getBoundingClientRect(), graph, emitChange)}
-  onpointerup={() => ctrl.onPointerUp(graph, catalog, readOnly ? undefined : onDropEmptyWire)}
+  onpointermove={(e) => hostEl && ctrl.onPointerMove(e, hostEl.getBoundingClientRect(), graph, socketOffsets, catalog, emitChange)}
+  onpointerup={(e) => {
+    releasePointer(e.pointerId);
+    ctrl.onPointerUp(graph, catalog, emitChange, readOnly ? undefined : onDropEmptyWire);
+  }}
+  onpointercancel={(e) => {
+    releasePointer(e.pointerId);
+    ctrl.cancelInteractions();
+  }}
+  ondragover={(e) => {
+    if (readOnly) return;
+    if (e.dataTransfer?.types.includes(DRAG_MIME) === true) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      dragOverCanvas = true;
+    }
+  }}
+  ondragleave={() => (dragOverCanvas = false)}
+  ondrop={(e) => {
+    dragOverCanvas = false;
+    if (readOnly || hostEl === null) return;
+    const kind = e.dataTransfer?.getData(DRAG_MIME) ?? '';
+    if (kind === '') return;
+    e.preventDefault();
+    const rect = hostEl.getBoundingClientRect();
+    const world = screenToWorld({ x: e.clientX - rect.left, y: e.clientY - rect.top }, ctrl.viewport);
+    onDropNodeKind?.(kind, world);
+  }}
   ondblclick={onStageDoubleClick}
-  onwheel={(e) => hostEl && ctrl.onWheel(e, hostEl.getBoundingClientRect())}
   onkeydown={onStageKeyDown}
+  onkeyup={(e) => {
+    if (e.code === 'Space') ctrl.spacePanHeld = false;
+  }}
 >
   <CanvasHud
     {graph}
     {ctrl}
     {readOnly}
-    {stageWidth}
-    {stageHeight}
+    stageWidth={ctrl.stageWidth}
+    stageHeight={ctrl.stageHeight}
     rootName={rootName || graph.name}
+    onFit={() => ctrl.fitToStage(graph, ctrl.stageWidth, ctrl.stageHeight, nodeSizes)}
     {onJumpBreadcrumb}
   />
 
@@ -309,7 +399,7 @@
       {graph}
       {catalog}
       {ctrl}
-      {stageWidth}
+      stageWidth={ctrl.stageWidth}
       onChange={emitChange}
       {onOpenInfo}
       {onEnterSubgraph}
@@ -336,7 +426,15 @@
           class="eliv-wf-group-head"
           onpointerdown={(e) => {
             e.stopPropagation();
-            if (hostEl !== null) ctrl.startGroupDrag(e, hostEl.getBoundingClientRect(), graph, group.id, readOnly);
+            if (ctrl.spacePanHeld) {
+              capturePointer(e.pointerId);
+              ctrl.startPan(e);
+              return;
+            }
+            if (hostEl !== null) {
+              capturePointer(e.pointerId);
+              ctrl.startGroupDrag(e, hostEl.getBoundingClientRect(), graph, group.id, readOnly);
+            }
           }}
         >
           <span class="eliv-wf-group-lead">
@@ -352,7 +450,10 @@
             title="Drag to resize container"
             onpointerdown={(e) => {
               e.stopPropagation();
-              if (hostEl !== null) ctrl.startResize(e, hostEl.getBoundingClientRect(), 'group', group.id, group.width, group.height);
+              if (hostEl !== null) {
+                capturePointer(e.pointerId);
+                ctrl.startResize(e, hostEl.getBoundingClientRect(), 'group', group.id, group.width, group.height);
+              }
             }}
           >⌟</div>
         {/if}
@@ -406,13 +507,16 @@
           />
         </g>
       {/each}
-      {#if ctrl.wireDrag !== null}
+      {#if ctrl.wireDrag !== null && wireEndPoint !== null}
         <path
-          d={cubicBezierPath(ctrl.wireDrag.startWorld, ctrl.wireDrag.cursorWorld)}
+          d={cubicBezierPath(
+            ctrl.wireDrag.side === 'from_output' ? ctrl.wireDrag.startWorld : wireEndPoint,
+            ctrl.wireDrag.side === 'from_output' ? wireEndPoint : ctrl.wireDrag.startWorld,
+          )}
           fill="none"
-          stroke={portColorVar(ctrl.wireDrag.typeId)}
-          stroke-width="2.4"
-          stroke-dasharray="6 4"
+          stroke={ctrl.wireDrag.snapTarget !== null ? 'var(--vl-ok-dot)' : portColorVar(ctrl.wireDrag.typeId)}
+          stroke-width={ctrl.wireDrag.snapTarget !== null ? 3 : 2.4}
+          stroke-dasharray={ctrl.wireDrag.snapTarget !== null ? undefined : '6 4'}
         />
       {/if}
     </svg>
@@ -430,11 +534,22 @@
         stepRecord={stepByNodeId.get(node.id) ?? null}
         onPointerDownNode={(e) => {
           e.stopPropagation();
+          if (ctrl.spacePanHeld) {
+            capturePointer(e.pointerId);
+            ctrl.startPan(e);
+            return;
+          }
           if (readOnly) ctrl.selectSingleNode(node.id, false);
-          else if (hostEl !== null) ctrl.startNodeDrag(e, hostEl.getBoundingClientRect(), graph, node.id, false);
+          else if (hostEl !== null) {
+            capturePointer(e.pointerId);
+            ctrl.startNodeDrag(e, hostEl.getBoundingClientRect(), graph, node.id, false);
+          }
         }}
         onStartResize={(e, w, h) => {
-          if (hostEl !== null) ctrl.startResize(e, hostEl.getBoundingClientRect(), 'node', node.id, w, h);
+          if (hostEl !== null) {
+            capturePointer(e.pointerId);
+            ctrl.startResize(e, hostEl.getBoundingClientRect(), 'node', node.id, w, h);
+          }
         }}
         onToggleCollapse={() => {
           emitChange({
@@ -463,6 +578,7 @@
         }}
         onStartWire={(side, portId, typeId, e) => {
           if (hostEl === null) return;
+          capturePointer(e.pointerId);
           const rect = hostEl.getBoundingClientRect();
           const btnRect = (e.currentTarget as HTMLElement).getBoundingClientRect();
           const startWorld = screenToWorld(
@@ -471,7 +587,6 @@
           );
           ctrl.startWireDrag(side, node.id, portId, typeId, startWorld);
         }}
-        onDropWire={(side, portId) => ctrl.completeWireDrop(side, node.id, portId, graph, catalog, emitChange)}
         onHoverSocket={handleHoverSocket}
         onEnterSubgraph={() => onEnterSubgraph?.(node.id)}
       />

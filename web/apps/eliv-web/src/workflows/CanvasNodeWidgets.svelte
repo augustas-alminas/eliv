@@ -23,7 +23,6 @@
     onConfigChange,
     onOpenBigEditor,
     onStartWire,
-    onDropWire,
     onHoverSocket,
   }: {
     node: GraphNode;
@@ -36,7 +35,6 @@
     onConfigChange: (key: string, value: unknown) => void;
     onOpenBigEditor?: ((key: string, label: string, mono: boolean) => void) | undefined;
     onStartWire: (event: PointerEvent, portId: string, typeId: string) => void;
-    onDropWire: (portId: string) => void;
     onHoverSocket: (el: HTMLElement | null, label: string, typeId: string) => void;
   } = $props();
 
@@ -126,6 +124,7 @@
   {#if port !== undefined && port.mode === 'widget_or_wire'}
     {@const edge = incomingEdge(port.id)}
     {@const compat = isCompat(port.type_id)}
+    {@const snapped = wireDrag?.snapTarget?.nodeId === node.id && wireDrag.snapTarget.side === 'input' && wireDrag.snapTarget.portId === port.id}
     {@const color = portColorVar(port.type_id)}
     <button
       type="button"
@@ -137,6 +136,7 @@
       data-connected={edge !== undefined ? '' : undefined}
       data-compat={compat === true ? '' : undefined}
       data-incompat={compat === false ? '' : undefined}
+      data-snapped={snapped ? '' : undefined}
       style:top={topOffset}
       style:border-color={color}
       style:background={edge !== undefined ? color : 'var(--vl-surface)'}
@@ -147,11 +147,6 @@
         if (readOnly) return;
         e.stopPropagation();
         onStartWire(e, port.id, port.type_id);
-      }}
-      onpointerup={(e) => {
-        if (readOnly) return;
-        e.stopPropagation();
-        onDropWire(port.id);
       }}
     ></button>
   {/if}

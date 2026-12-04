@@ -4,7 +4,9 @@
     canConnectTypes,
     filterCatalogForConnection,
     portColorVar,
+    type InputSpec,
     type NodeDescriptor,
+    type OutputSpec,
     type WorkflowCatalogSnapshot,
   } from '$core';
   import type { WireDragState } from './canvas-control.svelte';
@@ -40,19 +42,34 @@
 
   const activeFilter = $derived(showAllOverride ? null : connectionFilter);
 
+  function matchedAutoInput(desc: NodeDescriptor): InputSpec | null {
+    if (activeFilter === null || activeFilter.side !== 'from_output') return null;
+    const wire = desc.inputs.find((i) => i.mode === 'wire_only' && canConnectTypes(activeFilter.typeId, i.type_id, catalog));
+    if (wire !== undefined) return wire;
+    return desc.inputs.find((i) => i.mode !== 'policy_static' && canConnectTypes(activeFilter.typeId, i.type_id, catalog)) ?? null;
+  }
+
+  function matchedAutoOutput(desc: NodeDescriptor): OutputSpec | null {
+    if (activeFilter === null || activeFilter.side !== 'from_input') return null;
+    return desc.outputs.find((o) => canConnectTypes(o.type_id, activeFilter.typeId, catalog)) ?? null;
+  }
+
   const baseNodes = $derived.by((): readonly NodeDescriptor[] => {
     if (catalog === null) return [];
     if (activeFilter !== null) {
-      return filterCatalogForConnection(catalog, activeFilter.side, activeFilter.typeId);
+      const compat = filterCatalogForConnection(catalog, activeFilter.side, activeFilter.typeId);
+      return compat.toSorted((a, b) => {
+        const aWire = matchedAutoInput(a)?.mode === 'wire_only' ? 1 : 0;
+        const bWire = matchedAutoInput(b)?.mode === 'wire_only' ? 1 : 0;
+        return bWire - aWire;
+      });
     }
     return catalog.nodes.filter((n) => n.kind !== 'subgraph.input' && n.kind !== 'subgraph.output');
   });
 
   const categories = $derived.by(() => {
     const counts = new Map<string, number>([['All', baseNodes.length]]);
-    for (const n of baseNodes) {
-      counts.set(n.category, (counts.get(n.category) ?? 0) + 1);
-    }
+    for (const n of baseNodes) counts.set(n.category, (counts.get(n.category) ?? 0) + 1);
     return [...counts.entries()].map(([name, count]) => ({ name, count }));
   });
 
@@ -71,15 +88,13 @@
 
   const focusedNode = $derived(filteredNodes.find((n) => n.kind === focusedKind) ?? filteredNodes[0] ?? null);
 
-  function autoPortMatch(desc: NodeDescriptor, side: 'in' | 'out', typeId: string): boolean {
-    if (activeFilter === null) return false;
-    if (activeFilter.side === 'from_output' && side === 'in') {
-      return canConnectTypes(activeFilter.typeId, typeId, catalog);
+  function previewInputs(desc: NodeDescriptor): readonly InputSpec[] {
+    const list = desc.inputs.filter((i) => i.mode === 'wire_only').slice(0, 4);
+    const auto = matchedAutoInput(desc);
+    if (auto !== null && !list.some((i) => i.id === auto.id)) {
+      return [...list, auto];
     }
-    if (activeFilter.side === 'from_input' && side === 'out') {
-      return canConnectTypes(typeId, activeFilter.typeId, catalog);
-    }
-    return false;
+    return list;
   }
 
   function onKeyDown(event: KeyboardEvent): void {
@@ -187,30 +202,32 @@
 
         <div class="eliv-wf-browser-preview">
           {#if focusedNode !== null}
-            {@const wireIns = focusedNode.inputs.filter((i) => i.mode === 'wire_only').slice(0, 4)}
+            {@const autoIn = matchedAutoInput(focusedNode)}
+            {@const autoOut = matchedAutoOutput(focusedNode)}
+            {@const ins = previewInputs(focusedNode)}
             {@const outs = focusedNode.outputs.slice(0, 4)}
             <div class="eliv-wf-mini-stage">
               <div class="eliv-wf-mini-node">
                 <div class="eliv-wf-mini-head">{focusedNode.label}</div>
                 <div class="eliv-wf-mini-ports">
                   <div class="eliv-wf-mini-col">
-                    {#each wireIns as inp (inp.id)}
-                      {@const auto = autoPortMatch(focusedNode, 'in', inp.type_id)}
+                    {#each ins as inp (inp.id)}
+                      {@const auto = autoIn?.id === inp.id}
                       <span class="eliv-wf-mini-port" data-auto={auto ? '' : undefined}>
                         <span
                           class="eliv-wf-mini-dot"
                           style:border-color={auto ? 'var(--vl-ok-dot)' : portColorVar(inp.type_id)}
                           style:background={auto ? 'var(--vl-ok-dot)' : undefined}
                         ></span>
-                        <span>{inp.label}</span>
+                        <span>{inp.label}{auto ? ' ←' : ''}</span>
                       </span>
                     {/each}
                   </div>
                   <div class="eliv-wf-mini-col" data-out="">
                     {#each outs as out (out.id)}
-                      {@const auto = autoPortMatch(focusedNode, 'out', out.type_id)}
+                      {@const auto = autoOut?.id === out.id}
                       <span class="eliv-wf-mini-port" data-auto={auto ? '' : undefined}>
-                        <span>{out.label}</span>
+                        <span>{auto ? '→ ' : ''}{out.label}</span>
                         <span
                           class="eliv-wf-mini-dot"
                           style:border-color={auto ? 'var(--vl-ok-dot)' : portColorVar(out.type_id)}

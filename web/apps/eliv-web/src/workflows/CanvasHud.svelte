@@ -10,6 +10,7 @@
     stageWidth,
     stageHeight,
     rootName,
+    onFit,
     onJumpBreadcrumb,
   }: {
     graph: WorkflowGraph;
@@ -18,6 +19,7 @@
     stageWidth: number;
     stageHeight: number;
     rootName: string;
+    onFit?: (() => void) | undefined;
     onJumpBreadcrumb?: ((depth: number) => void) | undefined;
   } = $props();
 
@@ -198,7 +200,7 @@
       type="button"
       class="eliv-wf-cc-btn"
       title="Fit graph (F)"
-      onclick={() => ctrl.fitToStage(graph, stageWidth, stageHeight)}
+      onclick={() => (onFit !== undefined ? onFit() : ctrl.fitToStage(graph, stageWidth, stageHeight))}
     >Fit</button>
     <button
       type="button"

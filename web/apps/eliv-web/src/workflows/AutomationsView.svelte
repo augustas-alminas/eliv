@@ -144,31 +144,31 @@
       {/if}
     </div>
   </div>
-</div>
 
-<Dialog bind:open={ctrl.createOpen} title="New workflow binding">
-  <div class="eliv-wf-dialog-form">
-    <Field label="Name">
-      {#snippet children(wiring)}
-        <Input {wiring} bind:value={ctrl.newName} placeholder="e.g. Watch eliv PRs" />
-      {/snippet}
-    </Field>
-    <Field label="Template">
-      {#snippet children(wiring)}
-        <Select {wiring} value={ctrl.newTemplateId} options={templateOptions} onchange={(v) => (ctrl.newTemplateId = v)} />
-      {/snippet}
-    </Field>
-    <Field label="Project">
-      {#snippet children(wiring)}
-        <Select {wiring} value={ctrl.newProjectId} options={projectOptions} onchange={(v) => (ctrl.newProjectId = v)} />
-      {/snippet}
-    </Field>
-    <Switch label="Enable background trigger immediately" bind:checked={ctrl.newEnabled} />
-    <Switch label="Pin as quick project action" bind:checked={ctrl.newPinned} />
-    <Switch label="Agent callable (eliv workflow run)" bind:checked={ctrl.newAgentCallable} />
-  </div>
-  {#snippet foot()}
-    <Button variant="secondary" onclick={() => (ctrl.createOpen = false)}>Cancel</Button>
-    <Button variant="primary" busy={ctrl.saving} onclick={() => void ctrl.create(store, toaster)}>Create</Button>
-  {/snippet}
-</Dialog>
+  <Dialog bind:open={ctrl.createOpen} title="New workflow binding">
+    <div class="eliv-wf-dialog-form">
+      <Field label="Name">
+        {#snippet children(wiring)}
+          <Input {wiring} bind:value={ctrl.newName} placeholder="e.g. Watch eliv PRs" />
+        {/snippet}
+      </Field>
+      <Field label="Template">
+        {#snippet children(wiring)}
+          <Select {wiring} value={ctrl.newTemplateId} options={templateOptions} onchange={(v) => (ctrl.newTemplateId = v)} />
+        {/snippet}
+      </Field>
+      <Field label="Project">
+        {#snippet children(wiring)}
+          <Select {wiring} value={ctrl.newProjectId} options={projectOptions} onchange={(v) => (ctrl.newProjectId = v)} />
+        {/snippet}
+      </Field>
+      <Switch label="Enable background trigger immediately" bind:checked={ctrl.newEnabled} />
+      <Switch label="Pin as quick project action" bind:checked={ctrl.newPinned} />
+      <Switch label="Agent callable (eliv workflow run)" bind:checked={ctrl.newAgentCallable} />
+    </div>
+    {#snippet foot()}
+      <Button variant="secondary" onclick={() => (ctrl.createOpen = false)}>Cancel</Button>
+      <Button variant="primary" busy={ctrl.saving} onclick={() => void ctrl.create(store, toaster)}>Create</Button>
+    {/snippet}
+  </Dialog>
+</div>

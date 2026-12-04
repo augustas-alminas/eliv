@@ -2,7 +2,6 @@
 import {
   copyGraphSelection,
   deleteSelectionFromGraph,
-  fitGraphToViewport,
   GraphHistory,
   groupSelectionIntoContainer,
   INITIAL_VIEWPORT,
@@ -32,18 +31,28 @@ import {
   collectNodeOrigins,
   patchNodeConfigInGraph,
   resizeEntityInGraph,
-  resolveWireDropConnection,
   togglePinOnSelection,
   translateOriginsInGraph,
   type CanvasDragState,
   type CanvasResizeState,
-  type HoveredSocketTip,
-  type WireDragState,
 } from './canvas-mutations';
+import {
+  computeSpawnPoint,
+  computeWheelViewport,
+  finalizeWireDrag,
+  findMagneticSocketTarget,
+  fitMeasuredGraphToViewport,
+  type HoveredSocketTip,
+  type MeasuredNodeSize,
+  type WireDragState,
+} from './canvas-viewport-math';
 
-export type { HoveredSocketTip, WireDragState };
+export type { HoveredSocketTip, MeasuredNodeSize, WireDragState };
 
-type GraphSink = (next: WorkflowGraph) => void;
+type Graph = WorkflowGraph;
+type Catalog = WorkflowCatalogSnapshot | null;
+type Offsets = ReadonlyMap<string, CanvasPoint>;
+type GraphSink = (next: Graph) => void;
 
 export class CanvasControl {
   viewport = $state<CanvasViewport>(INITIAL_VIEWPORT);
@@ -52,6 +61,7 @@ export class CanvasControl {
   selectedEdges = $state<ReadonlySet<string>>(new Set());
   snapToGrid = $state(true);
   toolMode = $state<'select' | 'pan'>('select');
+  spacePanHeld = $state(false);
   showMinimap = $state(true);
   showWires = $state(true);
   isPanning = $state(false);
@@ -63,9 +73,11 @@ export class CanvasControl {
   subgraphStack = $state<readonly string[]>([]);
   clipboard = $state.raw<GraphClipboard | null>(null);
   statusMessage = $state<string | null>(null);
+  stageWidth = $state(960);
+  stageHeight = $state(600);
   readonly history = new GraphHistory(50);
 
-  #panStart: { readonly screen: CanvasPoint; readonly orig: CanvasViewport } | null = null;
+  #lastPanScreen: CanvasPoint | null = null;
   #dragMove: CanvasDragState | null = null;
   #resizeMove: CanvasResizeState | null = null;
   #marqueeStart: CanvasPoint | null = null;
@@ -111,8 +123,13 @@ export class CanvasControl {
     this.selectedEdges = new Set([id]);
   }
 
-  fitToStage(graph: WorkflowGraph, width: number, height: number): void {
-    if (width >= 40 && height >= 40) this.viewport = fitGraphToViewport(graph.nodes, graph.groups, width, height);
+  fitToStage(
+    graph: WorkflowGraph,
+    w: number,
+    h: number,
+    sizes: ReadonlyMap<string, MeasuredNodeSize> = new Map(),
+  ): void {
+    if (w >= 40 && h >= 40) this.viewport = fitMeasuredGraphToViewport(graph, sizes, w, h);
   }
 
   zoomStep(factor: number, width: number, height: number): void {
@@ -131,19 +148,27 @@ export class CanvasControl {
     };
   }
 
-  onWheel(event: WheelEvent, hostRect: DOMRect): void {
-    event.preventDefault();
-    const anchor = { x: event.clientX - hostRect.left, y: event.clientY - hostRect.top };
-    this.viewport = zoomViewportAt(this.viewport, anchor, event.deltaY < 0 ? 1.1 : 1 / 1.1);
+  viewportSpawnPoint(graph: WorkflowGraph): CanvasPoint {
+    return computeSpawnPoint(this.viewport, this.stageWidth, this.stageHeight, graph);
   }
 
-  startPan(event: PointerEvent): void {
-    this.isPanning = true;
-    this.#panStart = { screen: { x: event.clientX, y: event.clientY }, orig: this.viewport };
+  onWheel(event: WheelEvent, hostRect: DOMRect): void {
+    event.preventDefault();
+    this.viewport = computeWheelViewport(event, hostRect, this.viewport, zoomViewportAt);
   }
 
   #world(e: PointerEvent, r: DOMRect): CanvasPoint {
     return screenToWorld({ x: e.clientX - r.left, y: e.clientY - r.top }, this.viewport);
+  }
+
+  #commit(graph: WorkflowGraph, next: WorkflowGraph, onChange: GraphSink): void {
+    this.history.push(graph);
+    onChange(next);
+  }
+
+  startPan(event: PointerEvent): void {
+    this.isPanning = true;
+    this.#lastPanScreen = { x: event.clientX, y: event.clientY };
   }
 
   startMarquee(event: PointerEvent, hostRect: DOMRect): void {
@@ -152,42 +177,25 @@ export class CanvasControl {
     this.marquee = { x: world.x, y: world.y, width: 0, height: 0 };
   }
 
-  startNodeDrag(event: PointerEvent, hostRect: DOMRect, graph: WorkflowGraph, nodeId: string, readOnly: boolean): void {
+  startNodeDrag(e: PointerEvent, r: DOMRect, graph: Graph, nodeId: string, readOnly: boolean): void {
     if (readOnly) return;
-    if (!this.selectedNodes.has(nodeId)) this.selectSingleNode(nodeId, event.shiftKey);
+    if (!this.selectedNodes.has(nodeId)) this.selectSingleNode(nodeId, e.shiftKey);
     const nodeOrigins = collectNodeOrigins(graph, this.selectedNodes);
-    if (nodeOrigins.size === 0) return;
-    this.#dragMove = {
-      startWorld: this.#world(event, hostRect),
-      nodeOrigins,
-      groupOrigins: new Map(),
-      snapshotPushed: false,
-    };
+    if (nodeOrigins.size > 0) {
+      this.#dragMove = { startWorld: this.#world(e, r), nodeOrigins, groupOrigins: new Map(), snapshotPushed: false };
+    }
   }
 
-  startGroupDrag(
-    event: PointerEvent,
-    hostRect: DOMRect,
-    graph: WorkflowGraph,
-    groupId: string,
-    readOnly: boolean,
-  ): void {
+  startGroupDrag(e: PointerEvent, r: DOMRect, graph: Graph, groupId: string, readOnly: boolean): void {
     if (readOnly) return;
     const origins = collectGroupDragOrigins(graph, groupId);
     if (origins === null) return;
     this.selectGroup(groupId);
-    this.#dragMove = { startWorld: this.#world(event, hostRect), ...origins, snapshotPushed: false };
+    this.#dragMove = { startWorld: this.#world(e, r), ...origins, snapshotPushed: false };
   }
 
-  startResize(
-    event: PointerEvent,
-    hostRect: DOMRect,
-    kind: 'node' | 'group',
-    id: string,
-    origW: number,
-    origH: number,
-  ): void {
-    this.#resizeMove = { kind, id, startWorld: this.#world(event, hostRect), origW, origH, snapshotPushed: false };
+  startResize(e: PointerEvent, r: DOMRect, kind: 'node' | 'group', id: string, origW: number, origH: number): void {
+    this.#resizeMove = { kind, id, startWorld: this.#world(e, r), origW, origH, snapshotPushed: false };
   }
 
   startWireDrag(
@@ -195,30 +203,13 @@ export class CanvasControl {
     nodeId: string,
     portId: string,
     typeId: string,
-    startWorld: CanvasPoint,
+    start: CanvasPoint,
   ): void {
     this.hoveredSocket = null;
-    this.wireDrag = { side, nodeId, portId, typeId, startWorld, cursorWorld: startWorld };
+    this.wireDrag = { side, nodeId, portId, typeId, startWorld: start, cursorWorld: start, snapTarget: null };
   }
 
-  onPointerMove(event: PointerEvent, hostRect: DOMRect, graph: WorkflowGraph, onChange: GraphSink): void {
-    if (this.#panStart !== null) {
-      this.viewport = {
-        ...this.#panStart.orig,
-        panX: this.#panStart.orig.panX + (event.clientX - this.#panStart.screen.x),
-        panY: this.#panStart.orig.panY + (event.clientY - this.#panStart.screen.y),
-      };
-      return;
-    }
-    const world = screenToWorld({ x: event.clientX - hostRect.left, y: event.clientY - hostRect.top }, this.viewport);
-    if (this.wireDrag !== null) {
-      this.wireDrag = { ...this.wireDrag, cursorWorld: world };
-      return;
-    }
-    if (this.#marqueeStart !== null) {
-      this.marquee = normalizeRect(this.#marqueeStart, world);
-      return;
-    }
+  #applyTransformMove(world: CanvasPoint, graph: Graph, onChange: GraphSink): void {
     if (this.#resizeMove !== null) {
       const r = this.#resizeMove;
       if (!r.snapshotPushed) {
@@ -228,132 +219,140 @@ export class CanvasControl {
       onChange(
         resizeEntityInGraph(graph, r.kind, r.id, r.origW, r.origH, world.x - r.startWorld.x, world.y - r.startWorld.y),
       );
-      return;
-    }
-    if (this.#dragMove !== null) {
+    } else if (this.#dragMove !== null) {
       const d = this.#dragMove;
       if (!d.snapshotPushed) {
         this.history.push(graph);
         this.#dragMove = { ...d, snapshotPushed: true };
       }
-      onChange(
-        translateOriginsInGraph(
-          graph,
-          d.nodeOrigins,
-          d.groupOrigins,
-          world.x - d.startWorld.x,
-          world.y - d.startWorld.y,
-          this.snapToGrid,
-        ),
-      );
+      const dx = world.x - d.startWorld.x;
+      const dy = world.y - d.startWorld.y;
+      onChange(translateOriginsInGraph(graph, d.nodeOrigins, d.groupOrigins, dx, dy, this.snapToGrid));
     }
   }
 
-  onPointerUp(
-    graph: WorkflowGraph,
-    catalog: WorkflowCatalogSnapshot | null,
-    onDropEmptyWire?: (drag: WireDragState) => void,
+  onPointerMove(
+    e: PointerEvent,
+    r: DOMRect,
+    graph: Graph,
+    offsets: Offsets,
+    catalog: Catalog,
+    onChange: GraphSink,
   ): void {
+    if (this.#lastPanScreen !== null) {
+      const dx = e.clientX - this.#lastPanScreen.x;
+      const dy = e.clientY - this.#lastPanScreen.y;
+      this.#lastPanScreen = { x: e.clientX, y: e.clientY };
+      this.viewport = { ...this.viewport, panX: this.viewport.panX + dx, panY: this.viewport.panY + dy };
+      return;
+    }
+    const world = this.#world(e, r);
+    if (this.wireDrag !== null) {
+      const radius = 28 / Math.max(0.35, this.viewport.zoom);
+      const snapTarget = findMagneticSocketTarget(this.wireDrag, world, radius, graph, offsets, catalog);
+      this.wireDrag = { ...this.wireDrag, cursorWorld: world, snapTarget };
+      return;
+    }
+    if (this.#marqueeStart !== null) {
+      this.marquee = normalizeRect(this.#marqueeStart, world);
+      return;
+    }
+    this.#applyTransformMove(world, graph, onChange);
+  }
+
+  #clearActivePointers(): void {
     this.isPanning = false;
-    this.#panStart = null;
+    this.#lastPanScreen = null;
     this.#dragMove = null;
     this.#resizeMove = null;
+  }
+
+  cancelInteractions(): void {
+    this.#clearActivePointers();
+    this.spacePanHeld = false;
+    this.#marqueeStart = null;
+    this.marquee = null;
+    this.wireDrag = null;
+  }
+
+  onPointerUp(graph: Graph, catalog: Catalog, onChange: GraphSink, onDropWire?: (drag: WireDragState) => void): void {
+    this.#clearActivePointers();
     if (this.#marqueeStart !== null && this.marquee !== null) {
+      this.clearSelection();
       this.selectedNodes = collectMarqueeNodeIds(graph, this.marquee, catalog);
-      this.selectedGroups = new Set();
-      this.selectedEdges = new Set();
       this.#marqueeStart = null;
       this.marquee = null;
     }
     if (this.wireDrag !== null) {
-      const pending = this.wireDrag;
+      const res = finalizeWireDrag(this.wireDrag, this.viewport.zoom, graph, catalog);
       this.wireDrag = null;
-      onDropEmptyWire?.(pending);
+      if (res.graph !== undefined) {
+        this.statusMessage = null;
+        this.#commit(graph, res.graph, onChange);
+      } else if (res.error !== undefined) {
+        this.statusMessage = res.error;
+      } else if (res.openPicker !== undefined) {
+        onDropWire?.(res.openPicker);
+      }
     }
-  }
-
-  completeWireDrop(
-    targetSide: 'input' | 'output',
-    targetNodeId: string,
-    targetPortId: string,
-    graph: WorkflowGraph,
-    catalog: WorkflowCatalogSnapshot | null,
-    onChange: GraphSink,
-  ): void {
-    const drag = this.wireDrag;
-    this.wireDrag = null;
-    if (drag === null) return;
-    const res = resolveWireDropConnection(drag, targetSide, targetNodeId, targetPortId, graph, catalog);
-    if (res.error !== null) {
-      this.statusMessage = res.error;
-      return;
-    }
-    this.history.push(graph);
-    this.statusMessage = null;
-    onChange(res.graph);
   }
 
   addNode(
-    graph: WorkflowGraph,
+    graph: Graph,
     desc: NodeDescriptor,
-    worldPos: CanvasPoint,
+    pos: CanvasPoint,
     onChange: GraphSink,
-    pendingWire: WireDragState | null = null,
-    catalog: WorkflowCatalogSnapshot | null = null,
+    wire: WireDragState | null = null,
+    catalog: Catalog = null,
   ): GraphNode {
-    this.history.push(graph);
-    const res = buildAddedNodeGraph(graph, desc, worldPos, this.snapToGrid, pendingWire, catalog);
-    onChange(res.graph);
+    const res = buildAddedNodeGraph(graph, desc, pos, this.snapToGrid, wire, catalog);
+    this.#commit(graph, res.graph, onChange);
     this.selectSingleNode(res.node.id, false);
     return res.node;
   }
 
   updateNodeConfig(graph: WorkflowGraph, nodeId: string, key: string, value: unknown, onChange: GraphSink): void {
-    this.history.push(graph);
-    onChange(patchNodeConfigInGraph(graph, nodeId, key, value));
+    this.#commit(graph, patchNodeConfigInGraph(graph, nodeId, key, value), onChange);
   }
 
   addDynamicBranch(graph: WorkflowGraph, nodeId: string, onChange: GraphSink): void {
     const next = appendDynamicBranchInGraph(graph, nodeId);
-    if (next === null) return;
-    this.history.push(graph);
-    onChange(next);
+    if (next !== null) this.#commit(graph, next, onChange);
   }
 
   disconnectEdge(graph: WorkflowGraph, edgeId: string, onChange: GraphSink): void {
-    this.history.push(graph);
-    onChange({ ...graph, edges: graph.edges.filter((e) => e.id !== edgeId) });
+    this.#commit(graph, { ...graph, edges: graph.edges.filter((e) => e.id !== edgeId) }, onChange);
     this.clearSelection();
   }
 
   deleteSelection(graph: WorkflowGraph, onChange: GraphSink): void {
     if (!this.hasSelection) return;
-    this.history.push(graph);
-    onChange(deleteSelectionFromGraph(graph, this.selectedNodes, this.selectedGroups, this.selectedEdges));
+    this.#commit(
+      graph,
+      deleteSelectionFromGraph(graph, this.selectedNodes, this.selectedGroups, this.selectedEdges),
+      onChange,
+    );
     this.clearSelection();
   }
 
   applyState(graph: WorkflowGraph, state: NodeState, onChange: GraphSink): void {
-    if (this.selectedNodes.size === 0 && this.selectedGroups.size === 0) return;
-    this.history.push(graph);
-    onChange(setSelectionNodeState(graph, this.selectedNodes, this.selectedGroups, state));
+    if (this.selectedNodes.size > 0 || this.selectedGroups.size > 0) {
+      this.#commit(graph, setSelectionNodeState(graph, this.selectedNodes, this.selectedGroups, state), onChange);
+    }
   }
 
   applyColor(graph: WorkflowGraph, color: string | null, onChange: GraphSink): void {
-    this.history.push(graph);
-    onChange(applyColorToSelection(graph, this.selectedNodes, this.selectedGroups, color));
+    this.#commit(graph, applyColorToSelection(graph, this.selectedNodes, this.selectedGroups, color), onChange);
   }
 
   togglePin(graph: WorkflowGraph, onChange: GraphSink): void {
-    this.history.push(graph);
-    onChange(togglePinOnSelection(graph, this.selectedNodes, this.selectedGroups));
+    this.#commit(graph, togglePinOnSelection(graph, this.selectedNodes, this.selectedGroups), onChange);
   }
 
   groupSelection(graph: WorkflowGraph, onChange: GraphSink): void {
     const res = groupSelectionIntoContainer(graph, this.selectedNodes);
     if (res.groupId === null) return;
-    this.history.push(graph);
-    onChange(res.graph);
+    this.#commit(graph, res.graph, onChange);
     this.selectGroup(res.groupId);
   }
 
@@ -363,16 +362,14 @@ export class CanvasControl {
       this.statusMessage = 'Select at least 2 nodes to convert into a subgraph';
       return;
     }
-    this.history.push(graph);
     this.statusMessage = null;
-    onChange(res.graph);
+    this.#commit(graph, res.graph, onChange);
     this.selectSingleNode(res.subgraphNodeId, false);
   }
 
   unpackSelectedSubgraph(graph: WorkflowGraph, onChange: GraphSink): void {
     if (this.primaryNodeId === null) return;
-    this.history.push(graph);
-    onChange(unpackSubgraphNode(graph, this.primaryNodeId));
+    this.#commit(graph, unpackSubgraphNode(graph, this.primaryNodeId), onChange);
     this.clearSelection();
   }
 
@@ -382,9 +379,8 @@ export class CanvasControl {
 
   pasteSelection(graph: WorkflowGraph, onChange: GraphSink): void {
     if (this.clipboard === null) return;
-    this.history.push(graph);
     const res = pasteGraphClipboard(graph, this.clipboard, 40);
-    onChange(res.graph);
+    this.#commit(graph, res.graph, onChange);
     this.selectedNodes = new Set(res.pastedIds);
   }
 

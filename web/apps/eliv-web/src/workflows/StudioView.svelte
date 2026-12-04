@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { Button, Dialog, Empty, Notice, Select, Tag, Textarea, useToaster } from 'veil-ui';
-  import { resolveNodeOutputs, useWorkbench, type CanvasPoint } from '$core';
+  import { untrack } from 'svelte';
+  import { Button, Dialog, Empty, Notice, Tag, Textarea, useToaster } from 'veil-ui';
+  import { findNodeDescriptor, resolveNodeOutputs, useWorkbench, type CanvasPoint } from '$core';
   import BigTextModal from './BigTextModal.svelte';
   import NodeBrowserDrawer from './NodeBrowserDrawer.svelte';
   import { StudioControl } from './studio-control.svelte';
@@ -12,6 +13,7 @@
   const ctrl = new StudioControl();
 
   let spawnPos = $state<CanvasPoint>({ x: 260, y: 200 });
+  let lastInsertSeq = $state(0);
   let bigEditor = $state<{
     readonly nodeId: string;
     readonly key: string;
@@ -23,17 +25,30 @@
     ctrl.loadTemplate(store, store.workflows.selectedTemplateId);
   });
 
+  $effect(() => {
+    const req = store.workflows.studioInsertRequest;
+    if (req === null || req.seq === lastInsertSeq) return;
+    lastInsertSeq = req.seq;
+    const g = untrack(() => ctrl.activeGraph);
+    const desc = findNodeDescriptor(store.workflows.catalog, req.kind);
+    if (g === null || desc === undefined) return;
+    untrack(() => {
+      const pos = ctrl.canvas.viewportSpawnPoint(g);
+      const created = ctrl.canvas.addNode(g, desc, pos, (next) => ctrl.updateActiveGraph(next));
+      ctrl.canvas.selectSingleNode(created.id, false);
+    });
+  });
+
   const activeGraph = $derived(ctrl.activeGraph);
+  const currentTemplate = $derived(
+    ctrl.loadedTemplateId === null
+      ? null
+      : (store.workflows.templates.find((t) => t.id === ctrl.loadedTemplateId) ?? null),
+  );
   const selectedNode = $derived(
     activeGraph === null || ctrl.canvas.primaryNodeId === null
       ? null
       : (activeGraph.nodes.find((n) => n.id === ctrl.canvas.primaryNodeId) ?? null),
-  );
-  const templateOptions = $derived(
-    store.workflows.templates.map((t) => ({
-      value: t.id,
-      label: t.builtin ? `${t.name} (Starter)` : t.name,
-    })),
   );
   const wireSourceLabel = $derived.by(() => {
     if (activeGraph === null || ctrl.pendingWire === null) return '';
@@ -65,6 +80,13 @@
     return vars.slice(0, 14);
   });
 
+  function renameTemplate(nextName: string): void {
+    const clean = nextName.trim();
+    if (ctrl.graph === null || clean === '' || clean === ctrl.graph.name) return;
+    ctrl.graph = { ...ctrl.graph, name: clean };
+    ctrl.dirty = true;
+  }
+
   function applyBigEditor(nextText: string): void {
     if (bigEditor === null || activeGraph === null) return;
     if (bigEditor.isJson) {
@@ -89,35 +111,40 @@
 <div class="eliv-wf-stage">
   <header class="eliv-wf-studio-bar">
     <div class="eliv-wf-row">
-      {#if templateOptions.length > 0}
-        <Select
-          label="Template"
-          value={ctrl.loadedTemplateId ?? ''}
-          options={templateOptions}
-          fit
-          onchange={(id) => {
-            store.workflows.selectedTemplateId = id;
-            ctrl.loadedTemplateId = null;
-            ctrl.loadTemplate(store, id);
-          }}
+      {#if ctrl.graph !== null}
+        <input
+          class="eliv-wf-title-input"
+          aria-label="Template name"
+          value={ctrl.graph.name}
+          onchange={(e) => renameTemplate(e.currentTarget.value)}
         />
       {/if}
-      <Button variant="secondary" size="sm" icon="plus" onclick={() => void ctrl.createBlank(store, toaster)}>
-        New
+      {#if currentTemplate?.builtin === true}<Tag face="mono">starter</Tag>{/if}
+      {#if ctrl.dirty}<Tag face="mono">unsaved</Tag>{/if}
+      <div class="eliv-wf-bar-sep"></div>
+      <Button
+        variant={store.workflows.studioRailTab === 'nodes' ? 'secondary' : 'ghost'}
+        size="sm"
+        icon="box"
+        onclick={() => {
+          store.workflows.studioRailTab = store.workflows.studioRailTab === 'nodes' ? 'templates' : 'nodes';
+        }}
+      >
+        Nodes
       </Button>
       <Button
-        variant="secondary"
+        variant="ghost"
         size="sm"
         icon="plus"
         onclick={() => {
+          if (activeGraph === null) return;
           ctrl.pendingWire = null;
-          spawnPos = { x: 260, y: 200 };
+          spawnPos = ctrl.canvas.viewportSpawnPoint(activeGraph);
           ctrl.browserOpen = true;
         }}
       >
-        Add node
+        Quick add
       </Button>
-      {#if ctrl.dirty}<Tag face="mono">unsaved</Tag>{/if}
     </div>
 
     <div class="eliv-wf-row">
@@ -178,8 +205,8 @@
   <div class="eliv-wf-studio-body">
     {#if activeGraph === null}
       <div class="eliv-wf-scroll">
-        <Empty icon="layers" title="No template loaded">
-          Create a new template or select a starter template above.
+        <Empty icon="layers" title="No template selected">
+          Pick a template or create a new one from the left sidebar.
         </Empty>
       </div>
     {:else}
@@ -206,6 +233,12 @@
           spawnPos = pos;
           ctrl.browserOpen = true;
         }}
+        onDropNodeKind={(kind, worldPos) => {
+          const desc = findNodeDescriptor(store.workflows.catalog, kind);
+          if (desc === undefined) return;
+          const created = ctrl.canvas.addNode(activeGraph, desc, worldPos, (next) => ctrl.updateActiveGraph(next));
+          ctrl.canvas.selectSingleNode(created.id, false);
+        }}
         onDropEmptyWire={(drag) => {
           ctrl.pendingWire = drag;
           spawnPos = drag.cursorWorld;
@@ -226,44 +259,44 @@
       {/if}
     {/if}
   </div>
+
+  <NodeBrowserDrawer
+    bind:open={ctrl.browserOpen}
+    catalog={store.workflows.catalog}
+    connectionFilter={ctrl.pendingWire}
+    sourceNodeLabel={wireSourceLabel}
+    onPick={(desc) => {
+      if (activeGraph === null) return;
+      const pos = ctrl.pendingWire?.cursorWorld ?? spawnPos;
+      const created = ctrl.canvas.addNode(
+        activeGraph,
+        desc,
+        pos,
+        (next) => ctrl.updateActiveGraph(next),
+        ctrl.pendingWire,
+        store.workflows.catalog,
+      );
+      ctrl.pendingWire = null;
+      ctrl.canvas.selectSingleNode(created.id, false);
+      ctrl.inspectorOpen = true;
+    }}
+  />
+
+  <BigTextModal
+    open={bigEditor !== null}
+    title={bigEditor?.label ?? 'Edit text'}
+    subtitle={bigEditor === null ? '' : `${bigEditor.nodeId} · ${bigEditor.key}`}
+    value={bigEditorValue}
+    variables={bigEditorVariables}
+    onApply={applyBigEditor}
+    onClose={() => (bigEditor = null)}
+  />
+
+  <Dialog bind:open={ctrl.importOpen} title="Import workflow JSON">
+    <Textarea label="Workflow JSON" bind:value={ctrl.importText} rows={12} placeholder="Paste exported workflow JSON…" />
+    {#snippet foot()}
+      <Button variant="secondary" onclick={() => (ctrl.importOpen = false)}>Cancel</Button>
+      <Button variant="primary" onclick={() => void ctrl.importJson(store, toaster)}>Import</Button>
+    {/snippet}
+  </Dialog>
 </div>
-
-<NodeBrowserDrawer
-  bind:open={ctrl.browserOpen}
-  catalog={store.workflows.catalog}
-  connectionFilter={ctrl.pendingWire}
-  sourceNodeLabel={wireSourceLabel}
-  onPick={(desc) => {
-    if (activeGraph === null) return;
-    const pos = ctrl.pendingWire?.cursorWorld ?? spawnPos;
-    const created = ctrl.canvas.addNode(
-      activeGraph,
-      desc,
-      pos,
-      (next) => ctrl.updateActiveGraph(next),
-      ctrl.pendingWire,
-      store.workflows.catalog,
-    );
-    ctrl.pendingWire = null;
-    ctrl.canvas.selectSingleNode(created.id, false);
-    ctrl.inspectorOpen = true;
-  }}
-/>
-
-<BigTextModal
-  open={bigEditor !== null}
-  title={bigEditor?.label ?? 'Edit text'}
-  subtitle={bigEditor === null ? '' : `${bigEditor.nodeId} · ${bigEditor.key}`}
-  value={bigEditorValue}
-  variables={bigEditorVariables}
-  onApply={applyBigEditor}
-  onClose={() => (bigEditor = null)}
-/>
-
-<Dialog bind:open={ctrl.importOpen} title="Import workflow JSON">
-  <Textarea label="Workflow JSON" bind:value={ctrl.importText} rows={12} placeholder="Paste exported workflow JSON…" />
-  {#snippet foot()}
-    <Button variant="secondary" onclick={() => (ctrl.importOpen = false)}>Cancel</Button>
-    <Button variant="primary" onclick={() => void ctrl.importJson(store, toaster)}>Import</Button>
-  {/snippet}
-</Dialog>

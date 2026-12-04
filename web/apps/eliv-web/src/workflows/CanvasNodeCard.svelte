@@ -2,7 +2,6 @@
   import { Icon } from 'veil-ui';
   import {
     canConnectTypes,
-    DEFAULT_NODE_WIDTH,
     findTypeDescriptor,
     isBranchFlowPort,
     normalizeNodeColorKey,
@@ -38,7 +37,6 @@
     onOpenBigEditor,
     onOpenInspector,
     onStartWire,
-    onDropWire,
     onHoverSocket,
     onEnterSubgraph,
   }: {
@@ -61,7 +59,6 @@
     onOpenBigEditor?: ((key: string, label: string, mono: boolean) => void) | undefined;
     onOpenInspector?: (() => void) | undefined;
     onStartWire: (side: 'from_output' | 'from_input', portId: string, typeId: string, event: PointerEvent) => void;
-    onDropWire: (side: 'input' | 'output', portId: string) => void;
     onHoverSocket: (el: HTMLElement | null, side: 'input' | 'output', label: string, typeId: string) => void;
     onEnterSubgraph?: (() => void) | undefined;
   } = $props();
@@ -72,7 +69,7 @@
   const inputs = $derived(resolveNodeInputs(node, catalog));
   const topInputs = $derived(inputs.filter((i) => i.mode === 'wire_only'));
   const outputs = $derived(resolveNodeOutputs(node, catalog));
-  const width = $derived(node.ui.width ?? (node.kind === 'agent' ? 276 : DEFAULT_NODE_WIDTH));
+  const width = $derived(node.ui.width ?? (node.kind === 'agent' ? 292 : 268));
   const colorKey = $derived(normalizeNodeColorKey(node.color));
 
   $effect(() => {
@@ -195,6 +192,7 @@
               {@const connected = isInputConnected(inp.id)}
               {@const color = portColorVar(inp.type_id)}
               {@const compat = socketCompat('input', inp.type_id)}
+              {@const snapped = wireDrag?.snapTarget?.nodeId === node.id && wireDrag.snapTarget.side === 'input' && wireDrag.snapTarget.portId === inp.id}
               <div class="eliv-wf-port-row">
                 <button
                   type="button"
@@ -205,6 +203,7 @@
                   data-connected={connected ? '' : undefined}
                   data-compat={compat === true ? '' : undefined}
                   data-incompat={compat === false ? '' : undefined}
+                  data-snapped={snapped ? '' : undefined}
                   style:border-color={color}
                   style:background={connected ? color : 'var(--vl-surface)'}
                   aria-label={`Input ${inp.label}`}
@@ -214,11 +213,6 @@
                     if (readOnly) return;
                     e.stopPropagation();
                     onStartWire('from_input', inp.id, inp.type_id, e);
-                  }}
-                  onpointerup={(e) => {
-                    if (readOnly) return;
-                    e.stopPropagation();
-                    onDropWire('input', inp.id);
                   }}
                 ></button>
                 <span class="eliv-wf-port-label">{inp.label}</span>
@@ -235,6 +229,7 @@
               {@const tone = branchPill ? portSemanticTone(out.id, out.type_id) : null}
               {@const color = portColorVar(out.type_id, tone)}
               {@const compat = socketCompat('output', out.type_id)}
+              {@const snapped = wireDrag?.snapTarget?.nodeId === node.id && wireDrag.snapTarget.side === 'output' && wireDrag.snapTarget.portId === out.id}
               <div class="eliv-wf-port-row">
                 {#if branchPill}
                   <span class="eliv-wf-port-pill" data-tone={tone ?? 'accent'}>{out.label}</span>
@@ -250,6 +245,7 @@
                   data-connected={connected ? '' : undefined}
                   data-compat={compat === true ? '' : undefined}
                   data-incompat={compat === false ? '' : undefined}
+                  data-snapped={snapped ? '' : undefined}
                   style:border-color={color}
                   style:background={connected ? color : 'var(--vl-surface)'}
                   aria-label={`Output ${out.label}`}
@@ -259,11 +255,6 @@
                     if (readOnly) return;
                     e.stopPropagation();
                     onStartWire('from_output', out.id, out.type_id, e);
-                  }}
-                  onpointerup={(e) => {
-                    if (readOnly) return;
-                    e.stopPropagation();
-                    onDropWire('output', out.id);
                   }}
                 ></button>
               </div>
@@ -298,7 +289,6 @@
       {onConfigChange}
       {onOpenBigEditor}
       onStartWire={(e, portId, typeId) => onStartWire('from_input', portId, typeId, e)}
-      onDropWire={(portId) => onDropWire('input', portId)}
       onHoverSocket={(el, label, typeId) => onHoverSocket(el, 'input', label, typeId)}
     />
 

@@ -48,6 +48,8 @@ export class WorkflowsStore {
   activeRunDetail = $state.raw<WorkflowRunDetail | null>(null);
 
   section = $state<WorkflowsSection>('actions');
+  studioRailTab = $state<'templates' | 'nodes' | 'runs'>('templates');
+  studioInsertRequest = $state<{ readonly kind: string; readonly seq: number } | null>(null);
   selectedRunId = $state<string | null>(null);
   selectedTemplateId = $state<string | null>(null);
   selectedActionId = $state<string | null>(null);
@@ -61,6 +63,7 @@ export class WorkflowsStore {
     readonly seq: number;
   } | null>(null);
   #notifSeq = 0;
+  #insertSeq = 0;
 
   constructor(baseUrl?: string) {
     captureUrlUiToken();
@@ -149,6 +152,11 @@ export class WorkflowsStore {
 
   openApprovalDrawer(approvalId: string): void {
     this.activeApprovalId = approvalId;
+  }
+
+  requestStudioInsertNode(kind: string): void {
+    this.#insertSeq += 1;
+    this.studioInsertRequest = { kind, seq: this.#insertSeq };
   }
 
   closeApprovalDrawer(): void {

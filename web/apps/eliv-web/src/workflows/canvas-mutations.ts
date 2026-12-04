@@ -17,22 +17,7 @@ import {
   type WorkflowCatalogSnapshot,
   type WorkflowGraph,
 } from '$core';
-export interface WireDragState {
-  readonly side: 'from_output' | 'from_input';
-  readonly nodeId: string;
-  readonly portId: string;
-  readonly typeId: string;
-  readonly startWorld: CanvasPoint;
-  readonly cursorWorld: CanvasPoint;
-}
-
-export interface HoveredSocketTip {
-  readonly side: 'input' | 'output';
-  readonly label: string;
-  readonly typeId: string;
-  readonly screenX: number;
-  readonly screenY: number;
-}
+import type { WireDragState } from './canvas-viewport-math';
 
 export interface CanvasDragState {
   readonly startWorld: CanvasPoint;
@@ -48,23 +33,6 @@ export interface CanvasResizeState {
   readonly origW: number;
   readonly origH: number;
   readonly snapshotPushed: boolean;
-}
-
-export function resolveWireDropConnection(
-  drag: WireDragState,
-  targetSide: 'input' | 'output',
-  targetNodeId: string,
-  targetPortId: string,
-  graph: WorkflowGraph,
-  catalog: WorkflowCatalogSnapshot | null,
-): { readonly graph: WorkflowGraph; readonly error: string | null } {
-  if (drag.side === 'from_output' && targetSide === 'input') {
-    return connectGraphPorts(graph, drag.nodeId, drag.portId, targetNodeId, targetPortId, catalog);
-  }
-  if (drag.side === 'from_input' && targetSide === 'output') {
-    return connectGraphPorts(graph, targetNodeId, targetPortId, drag.nodeId, drag.portId, catalog);
-  }
-  return { graph, error: 'Connect an output port to an input port' };
 }
 
 export function buildAddedNodeGraph(

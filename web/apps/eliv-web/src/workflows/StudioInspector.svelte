@@ -291,11 +291,10 @@
       </div>
     {/if}
   </div>
+  <Dialog bind:open={rawOpen} title={`Node JSON — ${node.id}`}>
+    <pre class="eliv-wf-pre">{JSON.stringify(node, null, 2)}</pre>
+    {#snippet foot()}
+      <Button variant="primary" onclick={() => (rawOpen = false)}>Close</Button>
+    {/snippet}
+  </Dialog>
 </aside>
-
-<Dialog bind:open={rawOpen} title={`Node JSON — ${node.id}`}>
-  <pre class="eliv-wf-pre">{JSON.stringify(node, null, 2)}</pre>
-  {#snippet foot()}
-    <Button variant="primary" onclick={() => (rawOpen = false)}>Close</Button>
-  {/snippet}
-</Dialog>

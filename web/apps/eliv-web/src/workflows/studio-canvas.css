@@ -43,6 +43,9 @@
 .eliv-wf-canvas-host[data-wiring] {
   cursor: crosshair;
 }
+.eliv-wf-canvas-host[data-drop-active] {
+  box-shadow: inset 0 0 0 2px var(--vl-accent-edge);
+}
 
 .eliv-wf-world {
   position: absolute;
@@ -51,6 +54,7 @@
   width: 1px;
   height: 1px;
   transform-origin: 0 0;
+  will-change: transform;
 }
 
 /* ── Wires & Sockets Layer ─────────────────────────────────────────────── */
@@ -598,6 +602,20 @@
   cursor: crosshair;
   padding: 0;
   z-index: 12;
+}
+
+.eliv-wf-socket::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+.eliv-wf-socket[data-snapped] {
+  border-color: var(--vl-ok-dot) !important;
+  background: var(--vl-ok-dot) !important;
+  box-shadow: 0 0 0 6px color-mix(in oklab, var(--vl-ok-dot) 42%, transparent);
+  transform: translateY(-50%) scale(1.45) !important;
+  opacity: 1 !important;
 }
 
 .eliv-wf-socket[data-side='input'] {
