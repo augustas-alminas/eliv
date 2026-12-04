@@ -653,7 +653,7 @@ impl AppState {
             .insert(session_id.to_string(), (mode, since));
     }
 
-    /// Consumes a fresh (< 2s) mode-switch handoff timestamp matching `mode`, returning `None` otherwise.
+    /// Consumes an in-flight mode-switch handoff timestamp matching `mode`, returning `None` otherwise.
     pub fn take_changes_mode_refresh(
         &self,
         session_id: &str,
@@ -677,6 +677,18 @@ impl AppState {
         }
     }
 
+    /// Clears a mode-switch handoff entry once its background refresh finishes, so later `GET /changes` calls
+    /// after subsequent file edits never reuse a finished probe.
+    fn clear_changes_mode_refresh_if(&self, session_id: &str, since: Instant) {
+        let mut map = self
+            .changes_mode_refreshes
+            .lock()
+            .expect("changes mode refreshes mutex poisoned");
+        if map.get(session_id).is_some_and(|&(_, recorded)| recorded == since) {
+            map.remove(session_id);
+        }
+    }
+
     /// Drops in-memory git summary/probe metadata for a deleted session.
     pub fn clear_session_git_caches(&self, session_id: &str) {
         self.changes_mode_refreshes
@@ -694,11 +706,28 @@ impl AppState {
     }
 
     async fn refresh_git_once(self: &Arc<Self>, session_id: &str, _cwd: &str, since: Instant) {
+        struct ClearModeRefresh<'a> {
+            state: &'a AppState,
+            session_id: &'a str,
+            since: Instant,
+        }
+        impl Drop for ClearModeRefresh<'_> {
+            fn drop(&mut self) {
+                self.state
+                    .clear_changes_mode_refresh_if(self.session_id, self.since);
+            }
+        }
+        let _clear_handoff = ClearModeRefresh {
+            state: self,
+            session_id,
+            since,
+        };
         let Ok(Some(session)) = self.db.get_session(session_id) else {
             return;
         };
         let mode = self.effective_changes_mode(&session.id, &session.project_id);
         let changes = crate::git_probes::session_changes(self, &session, mode, since).await;
+        self.clear_changes_mode_refresh_if(session_id, since);
         // Re-check effective mode after the async probe so a superseded mode never overwrites a newer switch.
         if self.effective_changes_mode(&session.id, &session.project_id) != mode {
             return;

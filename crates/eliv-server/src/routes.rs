@@ -4377,7 +4377,8 @@ mod tests {
         assert_eq!(remembered.mode, "branch");
         assert_eq!((remembered.total_files, remembered.total_insertions), (2, 4));
 
-        // 4. Switching back to "working" restores Working counts (+1).
+        // 4. Switching back to "working" restores Working counts (+1), and a file edit right after the
+        // background refresh finishes is immediately visible to GET /changes (no stale mode-switch handoff).
         let Json(sui) = crate::preferences::patch_session_ui_state(
             State(Arc::clone(&state)),
             Path("s-single".to_string()),
@@ -4398,6 +4399,16 @@ mod tests {
             ),
             (Some(1), Some(1), Some(0))
         );
+        std::fs::remove_file(repo.join("untracked.txt")).unwrap();
+        let Json(after_delete) = get_session_changes(
+            State(Arc::clone(&state)),
+            Path("s-single".to_string()),
+            Query(ChangesQuery::default()),
+        )
+        .await
+        .expect("fresh single changes after delete");
+        assert_eq!(after_delete.mode, "working");
+        assert_eq!((after_delete.total_files, after_delete.total_insertions), (0, 0));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
