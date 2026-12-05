@@ -372,7 +372,7 @@ export class WorkbenchStore {
     this.view = 'terminal';
     if (this.activeSheet === 'rail') this.activeSheet = null;
     this.unread.clear(id);
-    this.activity.bindSession(id);
+    this.activity.bindSession(id, this.sessionUi[id]?.changesMode);
     if (mode !== undefined) this.patchSessionUiState(id, { mode });
   }
   #patchActive(patch: uiState.SessionUiPatch): void {

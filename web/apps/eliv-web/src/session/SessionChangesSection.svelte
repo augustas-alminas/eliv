@@ -57,8 +57,7 @@
   });
 
   function switchMode(mode: DiffMode): void {
-    if (mode === activity.mode && report !== null) return;
-    void activity.loadChanges(sessionId, mode);
+    void activity.setMode(sessionId, mode);
   }
 
   function toggleRepoCollapsed(key: string): void {

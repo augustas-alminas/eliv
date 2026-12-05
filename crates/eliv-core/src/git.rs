@@ -36,6 +36,14 @@ impl DiffMode {
             _ => Self::Working,
         }
     }
+
+    pub fn parse_strict(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "working" => Some(Self::Working),
+            "branch" => Some(Self::Branch),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]

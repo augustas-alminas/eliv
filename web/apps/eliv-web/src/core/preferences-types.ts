@@ -69,6 +69,7 @@ export interface SessionUiServerState {
   readonly preview_width?: number | null;
   readonly tree_root?: string | null;
   readonly mode?: 'terminal' | 'transcript' | null;
+  readonly changes_mode?: 'working' | 'branch' | null;
   readonly active_tab_id?: string | null;
   readonly open_tabs?: readonly WorkspaceTab[];
   readonly touched_at: number;
@@ -80,6 +81,7 @@ export interface SessionUiServerPatch {
   readonly preview_width?: number | null;
   readonly tree_root?: string | null;
   readonly mode?: 'terminal' | 'transcript' | null;
+  readonly changes_mode?: 'working' | 'branch' | null;
   readonly active_tab_id?: string | null;
   readonly open_tabs?: readonly WorkspaceTab[];
 }
