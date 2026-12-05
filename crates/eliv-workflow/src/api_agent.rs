@@ -1495,7 +1495,7 @@ mod tests {
         // 1. Spend cap already exceeded -> fails BEFORE making any HTTP call.
         let capped_env = DirectApiAgentEnv {
             client: client.clone(),
-            backend: test_backend(ApiBackendKind::OpenaiCompatible, "http://spark.local:8000".into(), Some(500)),
+            backend: test_backend(ApiBackendKind::OpenaiCompatible, "http://127.0.0.1:8000".into(), Some(500)),
             api_key: None,
             workspace: None,
             saved_tools: vec![],
@@ -1509,7 +1509,7 @@ mod tests {
         // 2. Uncapped run -> model calls mutating custom tool -> pauses cleanly in WaitingApproval!
         let uncapped_env = DirectApiAgentEnv {
             client,
-            backend: test_backend(ApiBackendKind::OpenaiCompatible, "http://spark.local:8000".into(), Some(0)),
+            backend: test_backend(ApiBackendKind::OpenaiCompatible, "http://127.0.0.1:8000".into(), Some(0)),
             api_key: None,
             workspace: None,
             saved_tools: vec![],

@@ -982,12 +982,12 @@ mod tests {
             &json!({
                 "body": "{{agent_review.needs_changes.summary}}",
                 "comments": "{{agent_review.needs_changes.comments}}",
-                "header": "Bearer {{secret.spark_token}}"
+                "header": "Bearer {{secret.local_api_token}}"
             }),
             &ctx,
         );
         assert_eq!(rendered_val["body"], json!("Two issues found"));
         assert_eq!(rendered_val["comments"], json!([{"path": "src/lib.rs", "line": 10}]));
-        assert_eq!(rendered_val["header"], json!("Bearer {{secret.spark_token}}"));
+        assert_eq!(rendered_val["header"], json!("Bearer {{secret.local_api_token}}"));
     }
 }

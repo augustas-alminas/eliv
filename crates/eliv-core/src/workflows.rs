@@ -2100,9 +2100,9 @@ mod tests {
     #[test]
     fn extract_placeholders_and_scrub_secrets_from_text_and_json() {
         let names = extract_secret_placeholders(
-            "Authorization: Bearer {{secret.spark_token}} X-Key: {{secret.anthropic_api_key}} {{secret.spark_token}}",
+            "Authorization: Bearer {{secret.local_api_token}} X-Key: {{secret.anthropic_api_key}} {{secret.local_api_token}}",
         );
-        assert_eq!(names, vec!["anthropic_api_key", "spark_token"]);
+        assert_eq!(names, vec!["anthropic_api_key", "local_api_token"]);
 
         let mut scrubber = SecretScrubber::new();
         scrubber.add_secret("sk-ant-super-secret-token");
@@ -2154,7 +2154,7 @@ mod tests {
         assert!(
             db.create_api_backend(NewApiBackend {
                 id: "bad-2".to_string(),
-                name: "spark-no-url".to_string(),
+                name: "local-no-url".to_string(),
                 kind: ApiBackendKind::OpenaiCompatible,
                 base_url: None,
                 secret_ref: None,
@@ -2169,11 +2169,11 @@ mod tests {
 
         let backend = db
             .create_api_backend(NewApiBackend {
-                id: "spark-1".to_string(),
-                name: "spark-local".to_string(),
+                id: "local-1".to_string(),
+                name: "local-llm".to_string(),
                 kind: ApiBackendKind::OpenaiCompatible,
-                base_url: Some("http://spark.local:8000/".to_string()),
-                secret_ref: Some("{{secret.spark_token}}".to_string()),
+                base_url: Some("http://127.0.0.1:8000/".to_string()),
+                secret_ref: Some("{{secret.local_api_token}}".to_string()),
                 default_model: Some("qwen3-coder".to_string()),
                 models: vec!["qwen3-coder".to_string()],
                 max_concurrent: 1,
@@ -2181,7 +2181,7 @@ mod tests {
                 pricing: BTreeMap::new(),
             })
             .unwrap();
-        assert_eq!(backend.base_url.as_deref(), Some("http://spark.local:8000"));
+        assert_eq!(backend.base_url.as_deref(), Some("http://127.0.0.1:8000"));
         assert_eq!(db.list_api_backends().unwrap().len(), 1);
 
         // Template, tool, binding, cursor

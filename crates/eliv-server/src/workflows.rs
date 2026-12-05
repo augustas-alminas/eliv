@@ -1223,9 +1223,9 @@ mod tests {
                 Method::POST,
                 "/api/api-backends",
                 Some(json!({
-                    "name": "spark",
+                    "name": "local-llm",
                     "kind": "openai_compatible",
-                    "base_url": "http://spark.local:8000",
+                    "base_url": "http://127.0.0.1:8000",
                     "default_model": "qwen3-coder"
                 })),
             ),
@@ -1271,9 +1271,9 @@ mod tests {
             .clone()
             .oneshot(req_builder(
                 Method::PUT,
-                "/api/secrets/spark_key",
+                "/api/secrets/local_api_key",
                 Some(&token),
-                Some(json!({ "value": "secret-spark-value-9999" })),
+                Some(json!({ "value": "secret-local-value-9999" })),
             ))
             .await
             .unwrap();
@@ -1282,8 +1282,8 @@ mod tests {
             .await
             .unwrap();
         let secret_text = String::from_utf8_lossy(&secret_bytes);
-        assert!(secret_text.contains("spark_key"));
-        assert!(!secret_text.contains("secret-spark-value-9999"));
+        assert!(secret_text.contains("local_api_key"));
+        assert!(!secret_text.contains("secret-local-value-9999"));
 
         let post_backend = app
             .clone()
@@ -1292,10 +1292,10 @@ mod tests {
                 "/api/api-backends",
                 Some(&token),
                 Some(json!({
-                    "name": "spark-local",
+                    "name": "local-llm",
                     "kind": "openai_compatible",
-                    "base_url": "http://spark.local:8000",
-                    "secret_ref": "{{secret.spark_key}}",
+                    "base_url": "http://127.0.0.1:8000",
+                    "secret_ref": "{{secret.local_api_key}}",
                     "default_model": "qwen3-coder-32b",
                     "models": ["qwen3-coder-32b", "qwen2.5-vl-72b"]
                 })),

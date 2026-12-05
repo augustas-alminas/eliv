@@ -1,4 +1,4 @@
-//! Official Direct API HTTP clients for Spark (OpenAI-compatible), Anthropic Messages API,
+//! Official Direct API HTTP clients for OpenAI-compatible local/remote endpoints, Anthropic Messages API,
 //! and Google Gemini API.
 //!
 //! Strictly uses paid/local direct API keys (`{{secret.NAME}}` / `env:VAR`), never replays
@@ -333,7 +333,7 @@ async fn send_json_request(
 }
 
 // ---------------------------------------------------------------------------
-// OpenAI-compatible (Spark) serialization & parsing
+// OpenAI-compatible serialization & parsing
 // ---------------------------------------------------------------------------
 
 fn openai_completions_url(base: &str) -> String {
@@ -897,7 +897,7 @@ fn image_mime_for_path(path: &Path) -> Option<&'static str> {
 }
 
 /// Estimates cost in whole cents from token usage and optional per-model pricing overrides.
-/// Local `openai_compatible` backends (e.g. Spark) default to `0` cents unless pricing is configured.
+/// Local `openai_compatible` backends default to `0` cents unless pricing is configured.
 pub fn estimate_cost_cents(
     kind: ApiBackendKind,
     model: &str,
@@ -990,8 +990,8 @@ mod tests {
         let cap_clone = Arc::clone(&captured);
         let client = DirectApiClient::from_transport(mock_transport(
             move |url, headers, body| {
-                assert_eq!(url, "http://spark.local:8000/v1/chat/completions");
-                assert_eq!(header_val(headers, "authorization"), Some("Bearer spark-tok-12345"));
+                assert_eq!(url, "http://127.0.0.1:8000/v1/chat/completions");
+                assert_eq!(header_val(headers, "authorization"), Some("Bearer local-tok-12345"));
                 cap_clone.lock().unwrap().push(body.clone());
                 Ok((
                     200,
@@ -1018,14 +1018,14 @@ mod tests {
             },
         ));
         let mut scrubber = SecretScrubber::new();
-        scrubber.add_secret("spark-tok-12345");
+        scrubber.add_secret("local-tok-12345");
 
         let resp = client
             .chat(
                 &ApiClientConfig {
                     kind: ApiBackendKind::OpenaiCompatible,
-                    base_url: Some("http://spark.local:8000/v1".into()),
-                    api_key: Some("spark-tok-12345".into()),
+                    base_url: Some("http://127.0.0.1:8000/v1".into()),
+                    api_key: Some("local-tok-12345".into()),
                     timeout_secs: 10,
                 },
                 &ApiChatRequest {
