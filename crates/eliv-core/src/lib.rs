@@ -1,3 +1,4 @@
+pub mod attachments;
 pub mod config;
 pub mod db;
 pub mod drafts;
@@ -15,6 +16,7 @@ pub mod transcript;
 pub mod types;
 pub mod workspace;
 
+pub use attachments::AttachmentRecord;
 pub use config::ElivConfig;
 pub use db::{Db, SessionTitleMeta, TitleApplyResult};
 pub use drafts::{DraftPatch, DraftRecord, NewDraft};
