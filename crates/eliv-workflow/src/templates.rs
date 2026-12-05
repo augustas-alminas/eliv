@@ -49,11 +49,12 @@ fn edge(id: &str, kind: EdgeKind, from: &str, from_port: &str, to: &str, to_port
     }
 }
 
-/// Returns the 4 built-in starter templates.
+/// Returns the 5 built-in starter templates.
 pub fn builtin_templates() -> Vec<BuiltinTemplateSpec> {
     vec![
         triage_screenshots_template(),
         pr_review_gate_template(),
+        pr_batch_digest_template(),
         test_failure_triage_template(),
         daily_agenda_template(),
     ]
@@ -73,7 +74,7 @@ fn triage_screenshots_template() -> BuiltinTemplateSpec {
             width: 630.0,
             height: 490.0,
             tone: Some("accent".to_string()),
-            color: Some("#6366f1".to_string()),
+            color: None,
             state: NodeState::Normal,
             pinned: false,
             bypassed: false,
@@ -92,12 +93,11 @@ fn triage_screenshots_template() -> BuiltinTemplateSpec {
             ),
             node(
                 "tool_fs",
-                "tool.builtin",
-                "Workspace FS",
+                "eliv.workspace.files",
+                "Workspace Files",
                 360.0,
                 40.0,
                 json!({
-                    "tool": "fs.workspace",
                     "max_file_bytes": 65536
                 }),
             ),
@@ -213,16 +213,16 @@ fn pr_review_gate_template() -> BuiltinTemplateSpec {
         nodes: vec![
             node(
                 "trig_pr",
-                "trigger.github_pr",
-                "Watch GitHub PRs",
+                "github.trigger.pr_event",
+                "GitHub PR Event",
                 60.0,
                 200.0,
                 json!({
                     "repo": "",
+                    "actions": "opened,synchronize,reopened",
                     "base_branch": "",
                     "ignore_drafts": true,
-                    "poll_interval_secs": 120,
-                    "wake_burst_cap": 3
+                    "secret_ref": "{{secret.GITHUB_WEBHOOK_SECRET}}"
                 }),
             ),
             node(
@@ -243,23 +243,21 @@ fn pr_review_gate_template() -> BuiltinTemplateSpec {
             ),
             node(
                 "tool_gh",
-                "tool.builtin",
+                "github.pr.read",
                 "GitHub PR Read",
                 640.0,
                 40.0,
                 json!({
-                    "tool": "gh.pr.read",
                     "max_file_bytes": 65536
                 }),
             ),
             node(
                 "tool_fs",
-                "tool.builtin",
-                "Workspace FS",
+                "eliv.workspace.files",
+                "Workspace Files",
                 640.0,
                 380.0,
                 json!({
-                    "tool": "fs.workspace",
                     "max_file_bytes": 65536
                 }),
             ),
@@ -313,12 +311,12 @@ fn pr_review_gate_template() -> BuiltinTemplateSpec {
             ),
             node(
                 "gh_approve",
-                "action.github_pr",
+                "github.pr.review",
                 "Post Approval",
                 1300.0,
                 60.0,
                 json!({
-                    "operation": "approve",
+                    "verdict": "approve",
                     "repo": "{{trig_pr.payload.repo}}",
                     "pr_number": "{{trig_pr.number}}",
                     "body": "{{agent_review.result.body}}",
@@ -327,12 +325,12 @@ fn pr_review_gate_template() -> BuiltinTemplateSpec {
             ),
             node(
                 "gh_changes",
-                "action.github_pr",
+                "github.pr.review",
                 "Post Change Request",
                 1300.0,
                 220.0,
                 json!({
-                    "operation": "request_changes",
+                    "verdict": "request_changes",
                     "repo": "{{trig_pr.payload.repo}}",
                     "pr_number": "{{trig_pr.number}}",
                     "body": "{{agent_review.result.body}}",
@@ -380,7 +378,122 @@ fn pr_review_gate_template() -> BuiltinTemplateSpec {
         id: "builtin-pr-review-gate",
         slug: "pr-review-gate",
         name: "PR Review Gate",
-        description: "Watch GitHub PRs via gh GraphQL, filter docs-only PRs deterministically, review diffs with an AI agent, and gate GitHub posts behind 1-click approval.",
+        description: "Receive single GitHub PR webhook events, filter docs-only PRs deterministically, review diffs with an AI agent, and gate GitHub reviews behind 1-click approval.",
+        graph,
+    }
+}
+
+fn pr_batch_digest_template() -> BuiltinTemplateSpec {
+    let graph = WorkflowGraph {
+        schema_version: WORKFLOW_SCHEMA_VERSION,
+        id: "builtin-pr-batch-digest".to_string(),
+        name: "PR Batch Digest (Scheduled)".to_string(),
+        description: "Poll open GitHub PRs on a schedule, baseline-seed existing PRs on first run, summarize newly opened or updated PRs, and post a digest.".to_string(),
+        groups: vec![],
+        nodes: vec![
+            node(
+                "trig_sched",
+                "trigger.schedule",
+                "Every 30 Minutes",
+                60.0,
+                180.0,
+                json!({
+                    "cron": "*/30 * * * *",
+                    "catch_up_latest": false
+                }),
+            ),
+            node(
+                "list_prs",
+                "github.pr.list",
+                "List GitHub PRs",
+                340.0,
+                180.0,
+                json!({
+                    "repo": "",
+                    "base_branch": "",
+                    "ignore_drafts": true,
+                    "limit": 20
+                }),
+            ),
+            node(
+                "dedup_prs",
+                "logic.dedup",
+                "Unseen PRs",
+                640.0,
+                180.0,
+                json!({
+                    "key_path": "dedup_key",
+                    "namespace": "open_prs",
+                    "seed_first_run": true,
+                    "max_per_run": 5
+                }),
+            ),
+            node(
+                "tool_gh",
+                "github.pr.read",
+                "GitHub PR Read",
+                640.0,
+                400.0,
+                json!({ "max_file_bytes": 65536 }),
+            ),
+            node(
+                "agent_digest",
+                "agent",
+                "Batch PR Summarizer",
+                940.0,
+                180.0,
+                json!({
+                    "runner": "direct_api",
+                    "backend": "",
+                    "model": "",
+                    "context_mode": "workspace",
+                    "instructions": "Summarize these newly opened or updated pull requests ({{dedup_prs.count}} total):\n\n{{dedup_prs.items}}\n\nHighlight risk areas and suggested review order.",
+                    "outputs": [
+                        {
+                            "port": "ready",
+                            "label": "Digest Ready",
+                            "schema": {
+                                "type": "object",
+                                "required": ["title", "digest"],
+                                "properties": {
+                                    "title": { "type": "string" },
+                                    "digest": { "type": "string" }
+                                }
+                            }
+                        }
+                    ],
+                    "max_turns": 10,
+                    "timeout_secs": 180
+                }),
+            ),
+            node(
+                "notify_digest",
+                "notify.eliv",
+                "Post PR Digest",
+                1260.0,
+                180.0,
+                json!({
+                    "title": "{{agent_digest.result.title}}",
+                    "message": "{{agent_digest.result.digest}}",
+                    "tone": "info"
+                }),
+            ),
+        ],
+        edges: vec![
+            edge("e1", EdgeKind::Flow, "trig_sched", "out", "list_prs", "in"),
+            edge("e2", EdgeKind::Flow, "list_prs", "out", "dedup_prs", "in"),
+            edge("e3", EdgeKind::Data, "list_prs", "prs", "dedup_prs", "items"),
+            edge("e4", EdgeKind::Flow, "dedup_prs", "new_items", "agent_digest", "entry"),
+            edge("e5", EdgeKind::Tool, "tool_gh", "tool", "agent_digest", "tools"),
+            edge("e6", EdgeKind::Flow, "agent_digest", "ready", "notify_digest", "in"),
+        ],
+    };
+
+    BuiltinTemplateSpec {
+        id: "builtin-pr-batch-digest",
+        slug: "pr-batch-digest",
+        name: "PR Batch Digest (Scheduled)",
+        description: "Scheduled N-PR pipeline: list open PRs via gh GraphQL, deduplicate with first-run baseline seeding, and summarize unseen PRs.",
         graph,
     }
 }
@@ -431,19 +544,19 @@ fn test_failure_triage_template() -> BuiltinTemplateSpec {
             ),
             node(
                 "tool_fs",
-                "tool.builtin",
-                "Workspace FS",
+                "eliv.workspace.files",
+                "Workspace Files",
                 680.0,
                 340.0,
-                json!({ "tool": "fs.workspace", "max_file_bytes": 65536 }),
+                json!({ "max_file_bytes": 65536 }),
             ),
             node(
                 "tool_git",
-                "tool.builtin",
+                "git.read",
                 "Git Read",
                 680.0,
                 480.0,
-                json!({ "tool": "git.read", "max_file_bytes": 65536 }),
+                json!({ "max_file_bytes": 65536 }),
             ),
             node(
                 "agent_triage",
@@ -550,19 +663,19 @@ fn daily_agenda_template() -> BuiltinTemplateSpec {
             ),
             node(
                 "tool_git",
-                "tool.builtin",
+                "git.read",
                 "Git Read",
                 360.0,
                 60.0,
-                json!({ "tool": "git.read", "max_file_bytes": 65536 }),
+                json!({ "max_file_bytes": 65536 }),
             ),
             node(
                 "tool_gh",
-                "tool.builtin",
+                "github.pr.read",
                 "GitHub PR Read",
                 360.0,
                 320.0,
-                json!({ "tool": "gh.pr.read", "max_file_bytes": 65536 }),
+                json!({ "max_file_bytes": 65536 }),
             ),
             node(
                 "agent_agenda",
@@ -636,7 +749,7 @@ mod tests {
         let types = TypeRegistry::with_builtins();
         let nodes = NodeRegistry::with_builtins();
         let templates = builtin_templates();
-        assert_eq!(templates.len(), 4);
+        assert_eq!(templates.len(), 5);
 
         for tpl in templates {
             let issues = validate_graph(&tpl.graph, &types, &nodes);

@@ -7,15 +7,15 @@
 //! - Dry-run side-effect interception and branch/failure simulation
 //! - Per-backend concurrency semaphores and configurable (`0` = unlimited) caps
 
-use crate::catalog::{NodeRegistry, SideEffectLevel};
-use crate::expr::{eval_bool, render_template, render_value_templates};
+use crate::catalog::{NodeRegistry, NodeRole, SideEffectLevel};
+use crate::expr::{eval_bool, lookup_path, render_template, render_value_templates};
 use crate::ir::{EdgeKind, GraphEdge, GraphNode, NodeGroup, NodeState, SubgraphBody, WorkflowGraph};
 use crate::types::{TYPE_FLOW, TypeRegistry};
 use crate::validate::{ValidationIssue, validate_graph};
 use eliv_core::db::Db;
 use eliv_core::workflows::{
-    FinishWorkflowRunStep, NewWorkflowApproval, NewWorkflowRunStep, WorkflowRunStatus,
-    WorkflowRunStepRecord, WorkflowStepStatus,
+    FinishWorkflowRunStep, NewWorkflowApproval, NewWorkflowRunStep, TriggerCursorState,
+    UpsertTriggerCursor, WorkflowRunStatus, WorkflowRunStepRecord, WorkflowStepStatus,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -199,16 +199,42 @@ pub trait RunCheckpointStore: Send + Sync {
         output_tokens: i64,
         est_cost_cents: i64,
     ) -> Result<(), String>;
+
+    /// Loads `(already_seeded, seen_keys)` for a `logic.dedup` namespace.
+    fn load_dedup_state(&self, _namespace: &str) -> Result<(bool, BTreeSet<String>), String> {
+        Ok((false, BTreeSet::new()))
+    }
+
+    /// Persists newly observed keys and marks the namespace baseline as seeded.
+    fn save_dedup_keys(
+        &self,
+        _namespace: &str,
+        _keys: &[(String, TriggerCursorState)],
+    ) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// Production SQLite-backed checkpoint store.
 pub struct DbCheckpointStore<'a> {
     db: &'a Db,
+    binding_id: Option<String>,
+    template_id: Option<String>,
 }
 
 impl<'a> DbCheckpointStore<'a> {
     pub fn new(db: &'a Db) -> Self {
-        Self { db }
+        Self {
+            db,
+            binding_id: None,
+            template_id: None,
+        }
+    }
+
+    pub fn with_scope(mut self, binding_id: Option<String>, template_id: Option<String>) -> Self {
+        self.binding_id = binding_id;
+        self.template_id = template_id;
+        self
     }
 }
 
@@ -263,6 +289,98 @@ impl RunCheckpointStore for DbCheckpointStore<'_> {
             .add_workflow_run_usage(run_id, input_tokens, output_tokens, est_cost_cents)
             .map_err(|e| e.to_string())
     }
+
+    fn load_dedup_state(&self, namespace: &str) -> Result<(bool, BTreeSet<String>), String> {
+        if let Some(ref bid) = self.binding_id {
+            let prefix = format!("dedup:{namespace}:");
+            let sentinel = format!("{prefix}__seeded__");
+            let cursors = self
+                .db
+                .list_trigger_cursors(bid)
+                .map_err(|e| e.to_string())?;
+            let mut seeded = false;
+            let mut keys = BTreeSet::new();
+            for c in cursors {
+                if c.dedup_key == sentinel {
+                    seeded = true;
+                } else if let Some(rest) = c.dedup_key.strip_prefix(&prefix) {
+                    seeded = true;
+                    keys.insert(rest.to_string());
+                }
+            }
+            return Ok((seeded, keys));
+        }
+
+        let kv_key = format!(
+            "wf_dedup:{}:{namespace}",
+            self.template_id.as_deref().unwrap_or("adhoc")
+        );
+        let Some(val) = self
+            .db
+            .get_workflow_kv_json(&kv_key)
+            .map_err(|e| e.to_string())?
+        else {
+            return Ok((false, BTreeSet::new()));
+        };
+        let seeded = val.get("seeded").and_then(Value::as_bool).unwrap_or(false);
+        let keys = val
+            .get("keys")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok((seeded, keys))
+    }
+
+    fn save_dedup_keys(
+        &self,
+        namespace: &str,
+        keys: &[(String, TriggerCursorState)],
+    ) -> Result<(), String> {
+        if let Some(ref bid) = self.binding_id {
+            let prefix = format!("dedup:{namespace}:");
+            self.db
+                .upsert_trigger_cursor(UpsertTriggerCursor {
+                    binding_id: bid.clone(),
+                    dedup_key: format!("{prefix}__seeded__"),
+                    state: TriggerCursorState::Ignored,
+                    payload: Some(json!({ "seeded": true })),
+                })
+                .map_err(|e| e.to_string())?;
+            for (k, state) in keys {
+                self.db
+                    .upsert_trigger_cursor(UpsertTriggerCursor {
+                        binding_id: bid.clone(),
+                        dedup_key: format!("{prefix}{k}"),
+                        state: *state,
+                        payload: None,
+                    })
+                    .map_err(|e| e.to_string())?;
+            }
+            return Ok(());
+        }
+
+        let kv_key = format!(
+            "wf_dedup:{}:{namespace}",
+            self.template_id.as_deref().unwrap_or("adhoc")
+        );
+        let (_, mut existing) = self.load_dedup_state(namespace)?;
+        for (k, _) in keys {
+            existing.insert(k.clone());
+        }
+        let mut list: Vec<String> = existing.into_iter().collect();
+        if list.len() > 2000 {
+            let drain = list.len() - 2000;
+            list.drain(..drain);
+        }
+        self.db
+            .set_workflow_kv_json(&kv_key, &json!({ "seeded": true, "keys": list }))
+            .map_err(|e| e.to_string())
+    }
 }
 
 /// In-memory checkpoint store for fast unit tests.
@@ -273,6 +391,7 @@ pub struct MemoryCheckpointStore {
     pub approvals: Mutex<Vec<NewWorkflowApproval>>,
     pub run_status: Mutex<BTreeMap<String, (WorkflowRunStatus, Option<String>)>>,
     pub run_usage: Mutex<BTreeMap<String, (i64, i64, i64)>>,
+    pub dedup_state: Mutex<BTreeMap<String, (bool, BTreeSet<String>)>>,
 }
 
 impl RunCheckpointStore for MemoryCheckpointStore {
@@ -364,6 +483,30 @@ impl RunCheckpointStore for MemoryCheckpointStore {
         entry.0 += input_tokens;
         entry.1 += output_tokens;
         entry.2 += est_cost_cents;
+        Ok(())
+    }
+
+    fn load_dedup_state(&self, namespace: &str) -> Result<(bool, BTreeSet<String>), String> {
+        let guard = self.dedup_state.lock().expect("dedup mutex");
+        Ok(guard
+            .get(namespace)
+            .cloned()
+            .unwrap_or_else(|| (false, BTreeSet::new())))
+    }
+
+    fn save_dedup_keys(
+        &self,
+        namespace: &str,
+        keys: &[(String, TriggerCursorState)],
+    ) -> Result<(), String> {
+        let mut guard = self.dedup_state.lock().expect("dedup mutex");
+        let entry = guard
+            .entry(namespace.to_string())
+            .or_insert_with(|| (false, BTreeSet::new()));
+        entry.0 = true;
+        for (k, _) in keys {
+            entry.1.insert(k.clone());
+        }
         Ok(())
     }
 }
@@ -486,7 +629,11 @@ impl WorkflowEngine {
                 };
 
                 // Capability declaration nodes never execute as runtime steps; they feed wired agents.
-                if matches!(node.kind.as_str(), "tool.builtin" | "tool.custom" | "skill.card") {
+                if self
+                    .nodes
+                    .get(&node.kind)
+                    .is_some_and(|d| d.role == NodeRole::Tool)
+                {
                     continue;
                 }
 
@@ -690,6 +837,7 @@ impl WorkflowEngine {
                         &ctx_val,
                         options,
                         runner,
+                        store,
                     )
                     .await?
                 };
@@ -823,9 +971,10 @@ impl WorkflowEngine {
         ctx_val: &Value,
         options: &RunOptions,
         runner: &dyn StepRunner,
+        store: Option<&dyn RunCheckpointStore>,
     ) -> Result<StepOutcome, EngineError> {
         match node.kind.as_str() {
-            k if k.starts_with("trigger.") => {
+            k if is_trigger_kind(k) => {
                 let mut out = match trigger_payload.clone() {
                     Value::Object(map) => map,
                     other => {
@@ -908,6 +1057,243 @@ impl WorkflowEngine {
                 Ok(StepOutcome::ok(
                     vec!["out".to_string()],
                     json!({ "text": rendered_text, "json": rendered_json }),
+                ))
+            }
+            "logic.dedup" => {
+                let items = resolved_inputs
+                    .get("items")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                if items.is_empty() {
+                    return Ok(StepOutcome::ok(
+                        vec!["empty".to_string()],
+                        json!({ "items": [], "count": 0, "seeded": false, "skipped_burst": 0 }),
+                    ));
+                }
+                let key_path = resolved_inputs
+                    .get("key_path")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("dedup_key");
+                let namespace = resolved_inputs
+                    .get("namespace")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&node.id);
+                let seed_first_run = node
+                    .config
+                    .get("seed_first_run")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                let max_per_run = node
+                    .config
+                    .get("max_per_run")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(5) as usize;
+
+                let (already_seeded, mut seen) = if let Some(st) = store {
+                    st.load_dedup_state(namespace).map_err(EngineError::Store)?
+                } else {
+                    (false, BTreeSet::new())
+                };
+
+                let keyed: Vec<(String, Value)> = items
+                    .into_iter()
+                    .map(|item| (extract_dedup_key(&item, key_path), item))
+                    .collect();
+
+                if seed_first_run && !already_seeded {
+                    let seed_records: Vec<(String, TriggerCursorState)> = keyed
+                        .iter()
+                        .map(|(k, _)| (k.clone(), TriggerCursorState::Ignored))
+                        .collect();
+                    if !options.dry_run
+                        && let Some(st) = store
+                    {
+                        st.save_dedup_keys(namespace, &seed_records)
+                            .map_err(EngineError::Store)?;
+                    }
+                    return Ok(StepOutcome::ok(
+                        vec!["empty".to_string()],
+                        json!({
+                            "items": [],
+                            "count": 0,
+                            "seeded": true,
+                            "seeded_count": seed_records.len(),
+                            "skipped_burst": 0,
+                        }),
+                    ));
+                }
+
+                let mut emit = Vec::new();
+                let mut skipped_burst = 0usize;
+                let mut to_save = Vec::new();
+                for (k, item) in keyed {
+                    if !seen.insert(k.clone()) {
+                        continue;
+                    }
+                    if max_per_run == 0 || emit.len() < max_per_run {
+                        emit.push(item);
+                        to_save.push((k, TriggerCursorState::Fired));
+                    } else {
+                        skipped_burst += 1;
+                        to_save.push((k, TriggerCursorState::SkippedBurst));
+                    }
+                }
+                if !options.dry_run
+                    && let Some(st) = store
+                {
+                    st.save_dedup_keys(namespace, &to_save)
+                        .map_err(EngineError::Store)?;
+                }
+                let port = if emit.is_empty() { "empty" } else { "new_items" };
+                let count = emit.len();
+                Ok(StepOutcome::ok(
+                    vec![port.to_string()],
+                    json!({
+                        "items": emit,
+                        "count": count,
+                        "seeded": false,
+                        "skipped_burst": skipped_burst,
+                    }),
+                ))
+            }
+            "logic.for_each" => {
+                let items = resolved_inputs
+                    .get("items")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                if items.is_empty() {
+                    return Ok(StepOutcome::ok(
+                        vec!["empty".to_string()],
+                        json!({ "results": [], "count": 0, "failed_count": 0 }),
+                    ));
+                }
+                let max_items = node
+                    .config
+                    .get("max_items")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(10) as usize;
+                let continue_on_error = resolved_inputs
+                    .get("continue_on_error")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                let capped: Vec<Value> = if max_items > 0 {
+                    items.into_iter().take(max_items).collect()
+                } else {
+                    items
+                };
+
+                let Some(body) = node.subgraph.as_deref() else {
+                    let count = capped.len();
+                    let first = capped.first().cloned().unwrap_or(Value::Null);
+                    return Ok(StepOutcome::ok(
+                        vec!["done".to_string()],
+                        json!({
+                            "results": capped,
+                            "items": capped,
+                            "first": first,
+                            "count": count,
+                            "failed_count": 0,
+                        }),
+                    ));
+                };
+
+                let mut results = Vec::with_capacity(capped.len());
+                let mut failed_count = 0usize;
+                for (idx, item) in capped.into_iter().enumerate() {
+                    let mut sub_inputs = BTreeMap::new();
+                    sub_inputs.insert("item".to_string(), item.clone());
+                    sub_inputs.insert("index".to_string(), json!(idx));
+                    if let Some(obj) = item.as_object() {
+                        for p in &body.inputs {
+                            if let Some(v) = obj.get(&p.id) {
+                                sub_inputs.insert(p.id.clone(), v.clone());
+                            }
+                        }
+                    }
+                    let mut iter_trigger = match trigger_payload.clone() {
+                        Value::Object(m) => m,
+                        _ => Map::new(),
+                    };
+                    if let Some(obj) = item.as_object() {
+                        for (k, v) in obj {
+                            iter_trigger.insert(k.clone(), v.clone());
+                        }
+                    }
+                    iter_trigger.insert("item".to_string(), item.clone());
+                    iter_trigger.insert("index".to_string(), json!(idx));
+                    let iter_trigger_val = Value::Object(iter_trigger);
+
+                    let empty_cp = BTreeMap::new();
+                    let inner = self
+                        .execute_layer(
+                            run_id,
+                            &body.groups,
+                            &body.nodes,
+                            &body.edges,
+                            &iter_trigger_val,
+                            Some(sub_inputs),
+                            options,
+                            runner,
+                            None,
+                            &empty_cp,
+                        )
+                        .await?;
+                    match inner.status {
+                        WorkflowRunStatus::Succeeded => {
+                            let mut out_obj = Map::new();
+                            for (k, v) in inner.subgraph_output_values {
+                                out_obj.insert(k, v);
+                            }
+                            results.push(json!({
+                                "index": idx,
+                                "ok": true,
+                                "output": Value::Object(out_obj),
+                            }));
+                        }
+                        WorkflowRunStatus::WaitingApproval => {
+                            return Ok(StepOutcome::WaitingApproval {
+                                title: format!("{} (item #{})", node.label, idx + 1),
+                                action_kind: "for_each_gate".to_string(),
+                                preview: json!({
+                                    "index": idx,
+                                    "item": item,
+                                    "pending_node": inner.pending_approval_node,
+                                }),
+                            });
+                        }
+                        _ => {
+                            failed_count += 1;
+                            let err = inner
+                                .error_message
+                                .unwrap_or_else(|| "For Each item failed".to_string());
+                            results.push(json!({
+                                "index": idx,
+                                "ok": false,
+                                "error": err,
+                            }));
+                            if !continue_on_error {
+                                return Ok(StepOutcome::Failed {
+                                    error: format!("For Each failed on item #{}: {err}", idx + 1),
+                                    trace: Some(json!({ "results": results })),
+                                });
+                            }
+                        }
+                    }
+                }
+                let count = results.len();
+                Ok(StepOutcome::ok(
+                    vec!["done".to_string()],
+                    json!({
+                        "results": results,
+                        "count": count,
+                        "failed_count": failed_count,
+                    }),
                 ))
             }
             "gate.approval" => {
@@ -1254,6 +1640,15 @@ fn effective_require_approval(node: &GraphNode, is_mutating: bool, options: &Run
 
 fn approval_action_kind(node: &GraphNode, inputs: &Value) -> String {
     match node.kind.as_str() {
+        "github.pr.review" => {
+            let verdict = inputs
+                .get("verdict")
+                .and_then(Value::as_str)
+                .unwrap_or("comment");
+            format!("github_pr_review_{verdict}")
+        }
+        "github.pr.comment" => "github_pr_comment".to_string(),
+        "github.pr.label" => "github_pr_label".to_string(),
         "action.github_pr" => {
             let op = inputs
                 .get("operation")
@@ -1264,6 +1659,32 @@ fn approval_action_kind(node: &GraphNode, inputs: &Value) -> String {
         "action.http" => "http".to_string(),
         "action.command" => "command".to_string(),
         other => other.to_string(),
+    }
+}
+
+fn is_trigger_kind(kind: &str) -> bool {
+    kind.starts_with("trigger.") || kind.contains(".trigger.")
+}
+
+fn extract_dedup_key(item: &Value, key_path: &str) -> String {
+    let parts: Vec<String> = key_path
+        .split(',')
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .filter_map(|p| {
+            let v = lookup_path(item, p)?;
+            match v {
+                Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
+                Value::Number(n) => Some(n.to_string()),
+                Value::Bool(b) => Some(b.to_string()),
+                _ => None,
+            }
+        })
+        .collect();
+    if parts.is_empty() {
+        item.to_string()
+    } else {
+        parts.join(":")
     }
 }
 
@@ -1644,11 +2065,148 @@ mod tests {
     #[tokio::test]
     async fn backend_limiter_treats_zero_as_unlimited_and_caps_positive_concurrency() {
         let limiter = BackendLimiter::new();
-        assert!(limiter.acquire("spark", 0).await.is_none());
-        let p1 = limiter.acquire("spark", 1).await;
+        assert!(limiter.acquire("local-llm", 0).await.is_none());
+        let p1 = limiter.acquire("local-llm", 1).await;
         assert!(p1.is_some());
         drop(p1);
-        let p2 = limiter.acquire("spark", 1).await;
+        let p2 = limiter.acquire("local-llm", 1).await;
         assert!(p2.is_some());
+    }
+
+    #[tokio::test]
+    async fn logic_dedup_baseline_seeds_first_run_and_emits_only_unseen_next_run() {
+        let engine = WorkflowEngine::with_builtins();
+        let store = MemoryCheckpointStore::default();
+        let runner = MockRunner::new();
+
+        let graph = WorkflowGraph {
+            schema_version: 1,
+            id: "dedup-test".into(),
+            name: "Dedup Test".into(),
+            description: String::new(),
+            groups: vec![],
+            nodes: vec![
+                node("trig", "trigger.schedule", json!({})),
+                node(
+                    "dedup",
+                    "logic.dedup",
+                    json!({
+                        "key_path": "number,head_sha",
+                        "seed_first_run": true,
+                        "max_per_run": 2
+                    }),
+                ),
+                node("notify", "notify.eliv", json!({ "title": "New PRs" })),
+            ],
+            edges: vec![
+                GraphEdge { id: "e1".into(), kind: EdgeKind::Flow, from: "trig".into(), from_port: "out".into(), to: "dedup".into(), to_port: "in".into() },
+                GraphEdge { id: "e2".into(), kind: EdgeKind::Data, from: "trig".into(), from_port: "payload".into(), to: "dedup".into(), to_port: "items".into() },
+                GraphEdge { id: "e3".into(), kind: EdgeKind::Flow, from: "dedup".into(), from_port: "new_items".into(), to: "notify".into(), to_port: "in".into() },
+            ],
+        };
+
+        // Run 1: existing PRs #1 and #2 are baseline-seeded; downstream notify is skipped!
+        let r1 = engine
+            .run_or_resume(
+                "run-d1",
+                &graph,
+                json!([
+                    { "number": 1, "head_sha": "aaa" },
+                    { "number": 2, "head_sha": "bbb" }
+                ]),
+                &RunOptions::default(),
+                &runner,
+                &store,
+            )
+            .await
+            .unwrap();
+        assert_eq!(r1.status, WorkflowRunStatus::Succeeded);
+        assert_eq!(r1.node_outputs["dedup"]["seeded"], json!(true));
+        assert_eq!(r1.node_outputs["dedup"]["count"], json!(0));
+        assert!(runner.recorded_calls().is_empty());
+
+        // Run 2: PR #1 unchanged, PR #2 updated SHA, PR #3 new -> emits [#2, #3], calls notify!
+        let r2 = engine
+            .run_or_resume(
+                "run-d2",
+                &graph,
+                json!([
+                    { "number": 1, "head_sha": "aaa" },
+                    { "number": 2, "head_sha": "bbb2" },
+                    { "number": 3, "head_sha": "ccc" }
+                ]),
+                &RunOptions::default(),
+                &runner,
+                &store,
+            )
+            .await
+            .unwrap();
+        assert_eq!(r2.status, WorkflowRunStatus::Succeeded);
+        assert_eq!(r2.node_outputs["dedup"]["seeded"], json!(false));
+        assert_eq!(r2.node_outputs["dedup"]["count"], json!(2));
+        assert_eq!(runner.recorded_calls(), vec!["notify"]);
+    }
+
+    #[tokio::test]
+    async fn logic_for_each_iterates_embedded_subgraph_per_item() {
+        let engine = WorkflowEngine::with_builtins();
+        let store = MemoryCheckpointStore::default();
+        let runner = MockRunner::new();
+
+        let sub = SubgraphBody {
+            inputs: vec![
+                SubgraphPort { id: "in".into(), label: "In".into(), type_id: "flow".into() },
+                SubgraphPort { id: "item".into(), label: "Item".into(), type_id: "json".into() },
+            ],
+            outputs: vec![
+                SubgraphPort { id: "out".into(), label: "Out".into(), type_id: "flow".into() },
+                SubgraphPort { id: "summary".into(), label: "Summary".into(), type_id: "text".into() },
+            ],
+            groups: vec![],
+            nodes: vec![
+                node("si", "subgraph.input", json!({})),
+                node("tx", "logic.transform", json!({ "template": "PR #{{trigger.number}}" })),
+                node("so", "subgraph.output", json!({})),
+            ],
+            edges: vec![
+                GraphEdge { id: "s1".into(), kind: EdgeKind::Flow, from: "si".into(), from_port: "in".into(), to: "tx".into(), to_port: "in".into() },
+                GraphEdge { id: "s2".into(), kind: EdgeKind::Flow, from: "tx".into(), from_port: "out".into(), to: "so".into(), to_port: "out".into() },
+                GraphEdge { id: "s3".into(), kind: EdgeKind::Data, from: "tx".into(), from_port: "text".into(), to: "so".into(), to_port: "summary".into() },
+            ],
+        };
+        let mut fe = node("loop_prs", "logic.for_each", json!({ "max_items": 5 }));
+        fe.subgraph = Some(Box::new(sub));
+
+        let graph = WorkflowGraph {
+            schema_version: 1,
+            id: "foreach-test".into(),
+            name: "ForEach Test".into(),
+            description: String::new(),
+            groups: vec![],
+            nodes: vec![
+                node("trig", "trigger.action", json!({})),
+                fe,
+            ],
+            edges: vec![
+                GraphEdge { id: "e1".into(), kind: EdgeKind::Flow, from: "trig".into(), from_port: "out".into(), to: "loop_prs".into(), to_port: "in".into() },
+                GraphEdge { id: "e2".into(), kind: EdgeKind::Data, from: "trig".into(), from_port: "payload".into(), to: "loop_prs".into(), to_port: "items".into() },
+            ],
+        };
+
+        let res = engine
+            .run_or_resume(
+                "run-fe1",
+                &graph,
+                json!([{ "number": 10 }, { "number": 11 }]),
+                &RunOptions::default(),
+                &runner,
+                &store,
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status, WorkflowRunStatus::Succeeded);
+        assert_eq!(res.node_outputs["loop_prs"]["count"], json!(2));
+        assert_eq!(res.node_outputs["loop_prs"]["results"][0]["output"]["summary"], json!("PR #10"));
+        assert_eq!(res.node_outputs["loop_prs"]["results"][1]["output"]["summary"], json!("PR #11"));
     }
 }

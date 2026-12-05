@@ -12,15 +12,15 @@ use eliv_core::types::HarnessKind;
 use eliv_core::workflows::{
     ApiBackendKind, ApiBackendPatch, ApiBackendRecord, ModelPricing, NewApiBackend,
     NewProjectWorkflow, NewWorkflowTemplate, NewWorkflowTool, ProjectWorkflowPatch,
-    ProjectWorkflowRecord, WorkflowApprovalRecord, WorkflowApprovalStatus, WorkflowRunListQuery,
-    WorkflowRunRecord, WorkflowRunStatus, WorkflowRunStepRecord, WorkflowTemplatePatch,
-    WorkflowTemplateRecord, WorkflowToolKind, WorkflowToolPatch, WorkflowToolRecord,
-    WorkflowTriggerKind,
+    ProjectWorkflowRecord, SecretScrubber, TriggerCursorState, UpsertTriggerCursor,
+    WorkflowApprovalRecord, WorkflowApprovalStatus, WorkflowRunListQuery, WorkflowRunRecord,
+    WorkflowRunStatus, WorkflowRunStepRecord, WorkflowTemplatePatch, WorkflowTemplateRecord,
+    WorkflowToolKind, WorkflowToolPatch, WorkflowToolRecord, WorkflowTriggerKind,
 };
 use eliv_workflow::{
-    EnumOption, NodeRegistry, TYPE_ELIV_HARNESS, TYPE_ELIV_MODEL, TYPE_ELIV_PROFILE,
-    TYPE_ELIV_PROJECT, TypeRegistry, ValidationIssue, WorkflowCatalogSnapshot, WorkflowGraph,
-    validate_graph,
+    EnumOption, NodeRegistry, ParsedGithubPrEvent, TYPE_ELIV_HARNESS, TYPE_ELIV_MODEL,
+    TYPE_ELIV_PROFILE, TYPE_ELIV_PROJECT, TypeRegistry, ValidationIssue, WorkflowCatalogSnapshot,
+    WorkflowGraph, validate_graph, verify_hmac_sha256_header,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -930,6 +930,236 @@ pub(crate) async fn get_workflow_status(
     }))
 }
 
+const MAX_WEBHOOK_BODY_BYTES: usize = 1024 * 1024;
+
+/// Local HMAC-SHA256 authenticated webhook receiver (`POST /api/webhooks/{binding_id}`)
+/// supporting both `github.trigger.pr_event` (e.g. via `gh webhook forward`) and generic
+/// `trigger.webhook` automations.
+pub(crate) async fn receive_workflow_webhook(
+    State(state): State<Arc<AppState>>,
+    Path(binding_id): Path<String>,
+    headers: axum::http::HeaderMap,
+    body: axum::body::Bytes,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    if body.len() > MAX_WEBHOOK_BODY_BYTES {
+        return Err(ApiError::bad_request("Webhook body exceeds 1 MiB limit"));
+    }
+
+    let binding = state
+        .db
+        .get_project_workflow(&binding_id)
+        .map_err(map_core_err)?
+        .ok_or_else(|| ApiError::not_found(format!("Workflow binding '{binding_id}' not found")))?;
+    if !binding.enabled {
+        return Err(ApiError::forbidden("Workflow binding is disabled"));
+    }
+
+    let tpl = state
+        .db
+        .get_workflow_template(&binding.template_id)
+        .map_err(map_core_err)?
+        .ok_or_else(|| ApiError::not_found("Workflow template not found"))?;
+    let graph = WorkflowGraph::from_json_str(&tpl.graph_json)
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let trigger_node = graph
+        .nodes
+        .iter()
+        .find(|n| matches!(n.kind.as_str(), "github.trigger.pr_event" | "trigger.webhook"))
+        .ok_or_else(|| {
+            ApiError::forbidden("Workflow binding template does not declare a webhook trigger node")
+        })?;
+
+    let param_str = |key: &str| -> Option<String> {
+        binding
+            .params
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                trigger_node
+                    .config
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            })
+            .map(str::to_string)
+    };
+    let param_bool = |key: &str| -> Option<bool> {
+        binding
+            .params
+            .get(key)
+            .and_then(Value::as_bool)
+            .or_else(|| trigger_node.config.get(key).and_then(Value::as_bool))
+    };
+
+    let secret_ref = param_str("secret_ref").ok_or_else(|| {
+        ApiError::forbidden("Webhook trigger requires a configured HMAC secret_ref")
+    })?;
+    let secrets = state.secrets.clone();
+    let secret_ref_task = secret_ref.clone();
+    let secret_value = tokio::task::spawn_blocking(move || {
+        let mut scrubber = SecretScrubber::new();
+        secrets.resolve_ref(&secret_ref_task, &mut scrubber)
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("Secret lookup failed: {e}")))?
+    .map_err(|_| ApiError::forbidden("Webhook HMAC secret could not be resolved"))?;
+
+    let sig_header_name = param_str("signature_header")
+        .unwrap_or_else(|| "X-Hub-Signature-256".to_string());
+    let sig_value = headers
+        .get(sig_header_name.as_str())
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if !verify_hmac_sha256_header(secret_value.as_bytes(), &body, sig_value) {
+        return Err(ApiError::unauthorized("Invalid or missing webhook HMAC signature"));
+    }
+
+    let json_body: Value = serde_json::from_slice(&body)
+        .map_err(|e| ApiError::bad_request(format!("Webhook body must be valid JSON: {e}")))?;
+
+    let dedup_header_name =
+        param_str("dedup_header").unwrap_or_else(|| "X-GitHub-Delivery".to_string());
+    let delivery_id = headers
+        .get(dedup_header_name.as_str())
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    if let Some(ref did) = delivery_id {
+        let cursor_key = format!("wh:{did}");
+        if state
+            .db
+            .get_trigger_cursor(&binding.id, &cursor_key)
+            .map_err(map_core_err)?
+            .is_some()
+        {
+            return Ok((
+                StatusCode::OK,
+                Json(serde_json::json!({
+                    "status": "duplicate",
+                    "delivery_id": did,
+                })),
+            ));
+        }
+    }
+
+    let (trigger_summary, trigger_payload) = if trigger_node.kind == "github.trigger.pr_event" {
+        let gh_event = headers
+            .get("x-github-event")
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .unwrap_or("");
+        if gh_event.eq_ignore_ascii_case("ping") {
+            return Ok((StatusCode::OK, Json(serde_json::json!({ "status": "pong" }))));
+        }
+        if !gh_event.eq_ignore_ascii_case("pull_request") {
+            return Ok((
+                StatusCode::OK,
+                Json(serde_json::json!({
+                    "status": "ignored",
+                    "reason": "unsupported_event",
+                    "event": gh_event,
+                })),
+            ));
+        }
+        let mut ev = ParsedGithubPrEvent::from_webhook_json(&json_body)
+            .map_err(ApiError::bad_request)?;
+        let repo_filter = param_str("repo");
+        let actions_csv = param_str("actions");
+        let ignore_drafts = param_bool("ignore_drafts").unwrap_or(true);
+        let base_branch = param_str("base_branch");
+        if let Some(reason) = ev.check_filters(
+            repo_filter.as_deref(),
+            actions_csv.as_deref(),
+            ignore_drafts,
+            base_branch.as_deref(),
+        ) {
+            return Ok((
+                StatusCode::OK,
+                Json(serde_json::json!({
+                    "status": "filtered",
+                    "reason": reason,
+                })),
+            ));
+        }
+        if ev.files.is_empty() && !ev.repo.is_empty() && !cfg!(test) {
+            let repo_c = ev.repo.clone();
+            let pr_num = ev.number;
+            if let Ok(Some(files)) = tokio::task::spawn_blocking(move || {
+                crate::workflow_triggers::fetch_single_pr_files(&repo_c, pr_num)
+            })
+            .await
+            {
+                ev.files = files;
+            }
+        }
+        let summary = format!("PR #{}: {} ({})", ev.number, ev.title, ev.action);
+        (summary, ev.into_trigger_payload())
+    } else {
+        let mut safe_headers = serde_json::Map::new();
+        let sig_lower = sig_header_name.to_ascii_lowercase();
+        for (name, value) in &headers {
+            let key = name.as_str().to_ascii_lowercase();
+            if matches!(
+                key.as_str(),
+                "authorization" | "cookie" | "x-eliv-ui-token"
+            ) || key == sig_lower
+            {
+                continue;
+            }
+            if let Ok(s) = value.to_str() {
+                safe_headers.insert(key, Value::String(s.to_string()));
+            }
+        }
+        (
+            format!("{} (webhook)", binding.name),
+            serde_json::json!({
+                "headers": Value::Object(safe_headers),
+                "payload": json_body,
+            }),
+        )
+    };
+
+    if let Some(ref did) = delivery_id {
+        let _ = state.db.upsert_trigger_cursor(UpsertTriggerCursor {
+            binding_id: binding.id.clone(),
+            dedup_key: format!("wh:{did}"),
+            state: TriggerCursorState::Fired,
+            payload: Some(serde_json::json!({ "summary": trigger_summary })),
+        });
+    }
+
+    let run = state
+        .workflows
+        .start_run(
+            Arc::clone(&state),
+            StartRunRequest {
+                template_id: None,
+                binding_id: Some(binding.id.clone()),
+                project_id: binding.project_id.clone(),
+                trigger_kind: Some(WorkflowTriggerKind::Webhook),
+                trigger_summary: Some(trigger_summary),
+                trigger_payload,
+                attachments: vec![],
+                dry_run: false,
+                simulations: BTreeMap::new(),
+                wait: false,
+            },
+        )
+        .await?;
+
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(serde_json::json!({
+            "status": "triggered",
+            "run_id": run.id,
+        })),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1538,5 +1768,172 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&data_dir);
+    }
+
+    #[tokio::test]
+    async fn webhook_endpoint_verifies_hmac_dedups_and_triggers_github_pr_event() {
+        let state = test_state();
+        let token = state.ui_token.clone();
+        let app = router(Arc::clone(&state), None);
+        let secret = "super-secret-webhook-key";
+        state
+            .secrets
+            .set_secret(&state.db, "GITHUB_WEBHOOK_SECRET", secret)
+            .unwrap();
+
+        let graph = json!({
+            "schema_version": 1,
+            "id": "wh-pr-test",
+            "name": "Webhook PR Test",
+            "nodes": [
+                {
+                    "id": "trig",
+                    "kind": "github.trigger.pr_event",
+                    "label": "PR Event",
+                    "config": {
+                        "repo": "owner/eliv",
+                        "actions": "opened,synchronize",
+                        "ignore_drafts": true,
+                        "secret_ref": "{{secret.GITHUB_WEBHOOK_SECRET}}"
+                    }
+                },
+                {
+                    "id": "n1",
+                    "kind": "notify.eliv",
+                    "label": "Notify",
+                    "config": { "title": "PR #{{trig.number}}", "message": "{{trig.title}}", "tone": "info" }
+                }
+            ],
+            "edges": [
+                { "id": "e1", "kind": "flow", "from": "trig", "from_port": "out", "to": "n1", "to_port": "in" }
+            ]
+        });
+        let tpl_resp = app
+            .clone()
+            .oneshot(req_builder(
+                Method::POST,
+                "/api/workflows/templates",
+                Some(&token),
+                Some(json!({ "id": "tpl-wh-pr", "name": "Webhook PR Test", "graph": graph })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(tpl_resp.status(), StatusCode::CREATED);
+
+        let bind_resp = app
+            .clone()
+            .oneshot(req_builder(
+                Method::POST,
+                "/api/workflows/bindings",
+                Some(&token),
+                Some(json!({
+                    "id": "bind-wh-1",
+                    "template_id": "tpl-wh-pr",
+                    "name": "PR Webhook",
+                    "enabled": true
+                })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(bind_resp.status(), StatusCode::CREATED);
+
+        let payload_bytes = serde_json::to_vec(&json!({
+            "action": "opened",
+            "repository": { "full_name": "owner/eliv" },
+            "files": ["crates/eliv-server/src/lib.rs"],
+            "pull_request": {
+                "number": 77,
+                "title": "Add webhook receiver",
+                "html_url": "https://github.com/owner/eliv/pull/77",
+                "draft": false,
+                "head": { "sha": "deadbeef", "ref": "feat/wh" },
+                "base": { "ref": "main" },
+                "user": { "login": "alice" }
+            }
+        }))
+        .unwrap();
+
+        let make_wh_req = |sig: &str, event: &str, delivery: &str, body: Vec<u8>| {
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/webhooks/bind-wh-1")
+                .header("host", "127.0.0.1:7420")
+                .header("content-type", "application/json")
+                .header("x-hub-signature-256", sig)
+                .header("x-github-event", event)
+                .header("x-github-delivery", delivery)
+                .body(Body::from(body))
+                .unwrap()
+        };
+
+        // 1. Bad signature -> 401 Unauthorized
+        let bad = app
+            .clone()
+            .oneshot(make_wh_req(
+                "sha256=0000000000000000000000000000000000000000000000000000000000000000",
+                "pull_request",
+                "del-bad",
+                payload_bytes.clone(),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(bad.status(), StatusCode::UNAUTHORIZED);
+
+        // 2. Valid HMAC ping -> 200 pong
+        let ping_body = b"{\"zen\":\"keep it simple\"}".to_vec();
+        let ping_sig = format!(
+            "sha256={}",
+            eliv_workflow::hex_encode(&eliv_workflow::hmac_sha256(secret.as_bytes(), &ping_body))
+        );
+        let pong = app
+            .clone()
+            .oneshot(make_wh_req(&ping_sig, "ping", "del-ping", ping_body))
+            .await
+            .unwrap();
+        assert_eq!(pong.status(), StatusCode::OK);
+
+        // 3. Valid pull_request delivery -> 202 Accepted + triggers run
+        let valid_sig = format!(
+            "sha256={}",
+            eliv_workflow::hex_encode(&eliv_workflow::hmac_sha256(
+                secret.as_bytes(),
+                &payload_bytes
+            ))
+        );
+        let ok = app
+            .clone()
+            .oneshot(make_wh_req(
+                &valid_sig,
+                "pull_request",
+                "del-77",
+                payload_bytes.clone(),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(ok.status(), StatusCode::ACCEPTED);
+        let ok_json: Value = serde_json::from_slice(
+            &axum::body::to_bytes(ok.into_body(), 16 * 1024).await.unwrap(),
+        )
+        .unwrap();
+        let run_id = ok_json["run_id"].as_str().unwrap().to_string();
+        assert!(state.db.get_workflow_run(&run_id).unwrap().is_some());
+
+        // 4. Duplicate delivery ID -> 200 duplicate (idempotent!)
+        let dup = app
+            .clone()
+            .oneshot(make_wh_req(
+                &valid_sig,
+                "pull_request",
+                "del-77",
+                payload_bytes,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(dup.status(), StatusCode::OK);
+        let dup_json: Value = serde_json::from_slice(
+            &axum::body::to_bytes(dup.into_body(), 16 * 1024).await.unwrap(),
+        )
+        .unwrap();
+        assert_eq!(dup_json["status"], json!("duplicate"));
     }
 }

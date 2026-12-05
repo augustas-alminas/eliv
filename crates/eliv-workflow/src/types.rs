@@ -25,6 +25,7 @@ pub const TYPE_ELIV_PROJECT: &str = "eliv.project";
 pub const TYPE_ELIV_PROFILE: &str = "eliv.profile";
 
 pub const TYPE_GITHUB_PR_OP: &str = "github.pr_operation";
+pub const TYPE_GITHUB_REVIEW_VERDICT: &str = "github.review_verdict";
 pub const TYPE_HTTP_METHOD: &str = "http.method";
 pub const TYPE_NOTIFY_TONE: &str = "notify.tone";
 pub const TYPE_AGENT_RUNNER: &str = "agent.runner";
@@ -250,6 +251,20 @@ impl TypeRegistry {
                         EnumOption::simple("approve", "Approve (LGTM)"),
                         EnumOption::simple("request_changes", "Request Changes"),
                         EnumOption::simple("label", "Add Label"),
+                    ],
+                },
+                color_hint: "warn".to_string(),
+                shape_hint: SocketShape::Pill,
+                coerces_to: vec![TYPE_TEXT.to_string()],
+            },
+            TypeDescriptor {
+                id: TYPE_GITHUB_REVIEW_VERDICT.to_string(),
+                label: "GitHub Review Verdict".to_string(),
+                kind: TypeKind::StaticEnum {
+                    options: vec![
+                        EnumOption::simple("comment", "Comment"),
+                        EnumOption::simple("approve", "Approve (LGTM)"),
+                        EnumOption::simple("request_changes", "Request Changes"),
                     ],
                 },
                 color_hint: "warn".to_string(),

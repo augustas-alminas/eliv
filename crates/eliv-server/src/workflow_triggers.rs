@@ -114,11 +114,12 @@ async fn tick_enabled_bindings(state: &Arc<AppState>, last_polled: &mut HashMap<
         let Ok(graph) = WorkflowGraph::from_json_str(&tpl.graph_json) else {
             continue;
         };
-        let Some(trigger_node) = graph
-            .nodes
-            .iter()
-            .find(|n| n.kind.starts_with("trigger.") && n.kind != "trigger.action")
-        else {
+        let Some(trigger_node) = graph.nodes.iter().find(|n| {
+            matches!(
+                n.kind.as_str(),
+                "trigger.schedule" | "trigger.github_pr" | "trigger.poll_command"
+            )
+        }) else {
             continue;
         };
 
@@ -245,10 +246,11 @@ async fn process_github_pr_binding(
     let burst_cap = effective_u64(binding, trigger_node, "wake_burst_cap").unwrap_or(3) as usize;
 
     let repo_for_task = repo.clone();
-    let fetched = tokio::task::spawn_blocking(move || fetch_open_prs_with_files(&repo_for_task))
-        .await
-        .ok()
-        .flatten();
+    let fetched =
+        tokio::task::spawn_blocking(move || fetch_open_prs_with_files(&repo_for_task, 20))
+            .await
+            .ok()
+            .flatten();
     let Some(prs) = fetched else {
         return;
     };
@@ -497,21 +499,22 @@ fn resolve_binding_github_slug(state: &AppState, binding: &ProjectWorkflowRecord
 }
 
 #[derive(Debug, Clone)]
-struct WatchedPr {
-    number: i64,
-    title: String,
-    url: String,
-    is_draft: bool,
-    head_ref_oid: String,
-    head_ref_name: String,
-    base_ref_name: String,
-    updated_at: String,
-    author: String,
-    files: Vec<String>,
+pub(crate) struct WatchedPr {
+    pub number: i64,
+    pub title: String,
+    pub url: String,
+    pub is_draft: bool,
+    pub head_ref_oid: String,
+    pub head_ref_name: String,
+    pub base_ref_name: String,
+    pub updated_at: String,
+    pub author: String,
+    pub files: Vec<String>,
 }
 
-fn fetch_open_prs_with_files(repo_slug: &str) -> Option<Vec<WatchedPr>> {
+pub(crate) fn fetch_open_prs_with_files(repo_slug: &str, limit: usize) -> Option<Vec<WatchedPr>> {
     let (owner, name) = repo_slug.split_once('/')?;
+    let capped = limit.clamp(1, 50);
     let mut cmd = Command::new("gh");
     cmd.args([
         "api",
@@ -523,7 +526,7 @@ fn fetch_open_prs_with_files(repo_slug: &str) -> Option<Vec<WatchedPr>> {
         "-f",
         &format!("name={name}"),
         "-F",
-        "n=20",
+        &format!("n={capped}"),
     ])
     .env("GH_PROMPT_DISABLED", "1")
     .env("NO_COLOR", "1")
@@ -541,6 +544,42 @@ fn fetch_open_prs_with_files(repo_slug: &str) -> Option<Vec<WatchedPr>> {
 
     let out = run_command_timeout(cmd, POLL_CMD_TIMEOUT)?;
     parse_watch_prs_graphql(&out)
+}
+
+/// Best-effort fetch of changed file paths for a single GitHub PR via `gh pr view`.
+pub(crate) fn fetch_single_pr_files(repo_slug: &str, pr_number: u64) -> Option<Vec<String>> {
+    let pr_str = pr_number.to_string();
+    let mut cmd = Command::new("gh");
+    cmd.args([
+        "pr",
+        "view",
+        &pr_str,
+        "--repo",
+        repo_slug,
+        "--json",
+        "files",
+    ])
+    .env("GH_PROMPT_DISABLED", "1")
+    .env("NO_COLOR", "1")
+    .env_remove("ELIV_UI_TOKEN")
+    .env_remove("ELIV_SHUTDOWN_TOKEN")
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let out = run_command_timeout(cmd, POLL_CMD_TIMEOUT)?;
+    let parsed: Value = serde_json::from_slice(&out).ok()?;
+    let arr = parsed.get("files")?.as_array()?;
+    Some(
+        arr.iter()
+            .filter_map(|f| f.get("path").and_then(Value::as_str).map(str::to_string))
+            .collect(),
+    )
 }
 
 #[derive(Deserialize)]
@@ -686,13 +725,13 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         seed_builtin_templates(&db);
         let first = db.list_workflow_templates().unwrap();
-        assert_eq!(first.len(), 4);
+        assert_eq!(first.len(), 5);
         assert!(first.iter().all(|t| t.builtin));
 
         // Second call must not fail or duplicate.
         seed_builtin_templates(&db);
         let second = db.list_workflow_templates().unwrap();
-        assert_eq!(second.len(), 4);
+        assert_eq!(second.len(), 5);
     }
 
     #[test]

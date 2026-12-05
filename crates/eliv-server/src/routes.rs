@@ -124,6 +124,10 @@ pub fn router(state: Arc<AppState>, ui_dir: Option<PathBuf>) -> Router {
             "/api/workflows/approvals",
             get(crate::workflows::list_workflow_approvals),
         )
+        .route(
+            "/api/webhooks/{binding_id}",
+            post(crate::workflows::receive_workflow_webhook),
+        )
         .route("/api/health", get(health))
         .route("/api/internal/shutdown", post(internal_shutdown))
         .route("/api/bootstrap", get(bootstrap))
@@ -392,6 +396,12 @@ impl ApiError {
     pub(crate) fn bad_request(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::BAD_REQUEST,
+            message: msg.into(),
+        }
+    }
+    pub(crate) fn unauthorized(msg: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::UNAUTHORIZED,
             message: msg.into(),
         }
     }

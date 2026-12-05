@@ -419,7 +419,8 @@ impl WorkflowCoordinator {
             project_id: run.project_id.clone(),
             attachments: run.attachments.clone(),
         };
-        let store = DbCheckpointStore::new(&state.db);
+        let store = DbCheckpointStore::new(&state.db)
+            .with_scope(run.binding_id.clone(), Some(run.template_id.clone()));
         let res = engine
             .run_or_resume(
                 &run.id,
@@ -539,7 +540,30 @@ impl StepRunner for ServerStepRunner {
             match ctx.node_kind.as_str() {
                 "agent" => self.run_agent_step(&ctx).await,
                 "session.handoff" => self.run_session_handoff(&ctx).await,
-                "action.github_pr" => self.run_github_pr_action(&ctx).await,
+                "github.pr.list" => self.run_github_pr_list(&ctx).await,
+                "github.pr.review" => {
+                    let verdict = ctx
+                        .inputs
+                        .get("verdict")
+                        .and_then(Value::as_str)
+                        .unwrap_or("comment")
+                        .trim()
+                        .to_ascii_lowercase();
+                    self.run_github_pr_op(&ctx, &verdict).await
+                }
+                "github.pr.comment" => self.run_github_pr_op(&ctx, "comment").await,
+                "github.pr.label" => self.run_github_pr_op(&ctx, "add_label").await,
+                "action.github_pr" => {
+                    let op = ctx
+                        .inputs
+                        .get("operation")
+                        .and_then(Value::as_str)
+                        .unwrap_or("comment")
+                        .trim()
+                        .to_ascii_lowercase();
+                    let normalized = if op == "label" { "add_label" } else { op.as_str() };
+                    self.run_github_pr_op(&ctx, normalized).await
+                }
                 "action.command" => self.run_command_action(&ctx).await,
                 "action.http" => self.run_http_action(&ctx).await,
                 "notify.eliv" => self.run_notify_action(&ctx),
@@ -951,14 +975,106 @@ impl ServerStepRunner {
         }
     }
 
-    async fn run_github_pr_action(&self, ctx: &StepContext) -> StepOutcome {
-        let operation = ctx
+    async fn run_github_pr_list(&self, ctx: &StepContext) -> StepOutcome {
+        let repo = ctx
             .inputs
-            .get("operation")
+            .get("repo")
             .and_then(Value::as_str)
-            .unwrap_or("comment")
-            .trim()
-            .to_ascii_lowercase();
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| self.resolve_project_github_slug());
+        let Some(repo) = repo.filter(|r| !r.is_empty()) else {
+            return StepOutcome::ok(
+                vec!["error".to_string()],
+                json!({
+                    "prs": [],
+                    "count": 0,
+                    "error": "github.pr.list requires a target repository (`owner/repo`) or project with a GitHub remote"
+                }),
+            );
+        };
+        let base_branch = ctx
+            .inputs
+            .get("base_branch")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let ignore_drafts = ctx
+            .inputs
+            .get("ignore_drafts")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let limit = ctx
+            .inputs
+            .get("limit")
+            .and_then(Value::as_u64)
+            .unwrap_or(20)
+            .clamp(1, 50) as usize;
+
+        let repo_task = repo.clone();
+        let fetched = tokio::task::spawn_blocking(move || {
+            crate::workflow_triggers::fetch_open_prs_with_files(&repo_task, limit)
+        })
+        .await;
+
+        match fetched {
+            Ok(Some(prs)) => {
+                let items: Vec<Value> = prs
+                    .into_iter()
+                    .filter(|pr| !(ignore_drafts && pr.is_draft))
+                    .filter(|pr| {
+                        base_branch
+                            .as_deref()
+                            .is_none_or(|b| pr.base_ref_name.eq_ignore_ascii_case(b))
+                    })
+                    .map(|pr| {
+                        let dedup_key = format!("pr:{}#{}@{}", repo, pr.number, pr.head_ref_oid);
+                        json!({
+                            "dedup_key": dedup_key,
+                            "repo": repo,
+                            "number": pr.number,
+                            "title": pr.title,
+                            "url": pr.url,
+                            "is_draft": pr.is_draft,
+                            "head_sha": pr.head_ref_oid,
+                            "head_branch": pr.head_ref_name,
+                            "base_branch": pr.base_ref_name,
+                            "author": pr.author,
+                            "updated_at": pr.updated_at,
+                            "files": pr.files,
+                        })
+                    })
+                    .collect();
+                let count = items.len();
+                StepOutcome::ok(
+                    vec!["out".to_string()],
+                    json!({
+                        "repo": repo,
+                        "prs": items,
+                        "count": count,
+                    }),
+                )
+            }
+            Ok(None) => StepOutcome::ok(
+                vec!["error".to_string()],
+                json!({
+                    "repo": repo,
+                    "prs": [],
+                    "count": 0,
+                    "error": format!("Failed to fetch open PRs for '{repo}' via gh api graphql")
+                }),
+            ),
+            Err(join_err) => StepOutcome::Failed {
+                error: format!("GitHub PR list task failed: {join_err}"),
+                trace: None,
+            },
+        }
+    }
+
+    async fn run_github_pr_op(&self, ctx: &StepContext, operation: &str) -> StepOutcome {
+        let operation = operation.to_string();
         let repo = ctx
             .inputs
             .get("repo")

@@ -553,6 +553,7 @@ pub struct UpsertTriggerCursor {
 pub enum WorkflowTriggerKind {
     Action,
     Schedule,
+    Webhook,
     GithubPr,
     PollCommand,
     DryRun,
@@ -563,6 +564,7 @@ impl WorkflowTriggerKind {
         match self {
             Self::Action => "action",
             Self::Schedule => "schedule",
+            Self::Webhook => "webhook",
             Self::GithubPr => "github_pr",
             Self::PollCommand => "poll_command",
             Self::DryRun => "dry_run",
@@ -573,6 +575,7 @@ impl WorkflowTriggerKind {
         match value {
             "action" => Some(Self::Action),
             "schedule" => Some(Self::Schedule),
+            "webhook" => Some(Self::Webhook),
             "github_pr" => Some(Self::GithubPr),
             "poll_command" => Some(Self::PollCommand),
             "dry_run" => Some(Self::DryRun),
@@ -1696,6 +1699,33 @@ impl Db {
         )?;
         let rows = stmt.query_map(params![binding_id], map_cursor)?;
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+    }
+
+    /// Reads an arbitrary JSON blob from `kv_state` under a workflow-scoped key.
+    pub fn get_workflow_kv_json(&self, key: &str) -> Result<Option<Value>> {
+        let conn = self.lock();
+        let raw: Option<String> = conn
+            .query_row(
+                "SELECT value_json FROM kv_state WHERE key = ?1",
+                params![key],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(raw.and_then(|s| serde_json::from_str(&s).ok()))
+    }
+
+    /// Writes an arbitrary bounded JSON blob to `kv_state` under a workflow-scoped key.
+    pub fn set_workflow_kv_json(&self, key: &str, value: &Value) -> Result<()> {
+        let encoded = encode_bounded_json(value, MAX_STEP_PAYLOAD_BYTES, "Workflow KV state")?;
+        let ts = now_ms();
+        let conn = self.lock();
+        conn.execute(
+            "INSERT INTO kv_state (key, value_json, updated_at)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
+            params![key, encoded, ts],
+        )?;
+        Ok(())
     }
 
     // -- workflow_runs --

@@ -740,8 +740,13 @@ fn build_wired_tools(
         let kind = node.get("kind").and_then(Value::as_str).unwrap_or("");
         let cfg = node.get("config").unwrap_or(&Value::Null);
         match kind {
-            "tool.builtin" => {
-                let builtin_id = cfg.get("tool").and_then(Value::as_str).unwrap_or("");
+            "eliv.workspace.files" | "git.read" | "github.pr.read" | "tool.builtin" => {
+                let builtin_id = match kind {
+                    "eliv.workspace.files" => "fs.workspace",
+                    "git.read" => "git.read",
+                    "github.pr.read" => "gh.pr.read",
+                    _ => cfg.get("tool").and_then(Value::as_str).unwrap_or(""),
+                };
                 for spec in builtin_tool_specs(builtin_id) {
                     if seen.insert(spec.name.clone()) {
                         reg.insert(

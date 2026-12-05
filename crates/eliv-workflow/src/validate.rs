@@ -245,6 +245,18 @@ fn validate_layer(
                             format!("Subgraph node '{}' has no embedded subgraph body", node.id),
                         ));
                     }
+                } else if node.kind == "logic.for_each" {
+                    if let Some(body) = node.subgraph.as_deref() {
+                        validate_layer(
+                            &body.groups,
+                            &body.nodes,
+                            &body.edges,
+                            Some(body),
+                            types,
+                            registry,
+                            issues,
+                        );
+                    }
                 } else if node.kind == "subgraph.input" {
                     if let Some(body) = enclosing_subgraph {
                         for p in &body.inputs {

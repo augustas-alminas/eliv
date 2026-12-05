@@ -17,6 +17,7 @@ pub mod templates;
 pub mod tools;
 pub mod types;
 pub mod validate;
+pub mod webhook;
 
 pub use api_agent::{
     DirectApiAgentEnv, ExitPortSpec, SecretRenderer, parse_exit_ports, run_direct_api_agent,
@@ -31,7 +32,7 @@ pub use api_client::{
 };
 
 pub use catalog::{
-    DynamicPortsKind, InputMode, InputSpec, NodeDescriptor, NodeRegistry, OutputSpec,
+    DynamicPortsKind, InputMode, InputSpec, NodeDescriptor, NodeRegistry, NodeRole, OutputSpec,
     SideEffectLevel, WidgetKind, WorkflowCatalogSnapshot,
 };
 pub use engine::{
@@ -46,8 +47,12 @@ pub use ir::{
 };
 pub use types::{
     EnumOption, SocketShape, TYPE_BOOL, TYPE_ELIV_HARNESS, TYPE_ELIV_MODEL, TYPE_ELIV_PROFILE,
-    TYPE_ELIV_PROJECT, TYPE_FILES, TYPE_FLOW, TYPE_GITHUB_PR_OP, TYPE_HTTP_METHOD, TYPE_JSON,
-    TYPE_NUMBER, TYPE_SKILL, TYPE_TEXT, TYPE_TOOL, TypeDescriptor, TypeError, TypeKind,
-    TypeRegistry, validate_type_id,
+    TYPE_ELIV_PROJECT, TYPE_FILES, TYPE_FLOW, TYPE_GITHUB_PR_OP, TYPE_GITHUB_REVIEW_VERDICT,
+    TYPE_HTTP_METHOD, TYPE_JSON, TYPE_NUMBER, TYPE_SKILL, TYPE_TEXT, TYPE_TOOL, TypeDescriptor,
+    TypeError, TypeKind, TypeRegistry, validate_type_id,
 };
 pub use validate::{ValidationIssue, validate_graph};
+pub use webhook::{
+    ParsedGithubPrEvent, constant_time_eq, hex_encode, hmac_sha256, sha256,
+    verify_hmac_sha256_header,
+};
