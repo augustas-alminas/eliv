@@ -15,6 +15,7 @@ use eliv_core::attachments::{
 };
 use eliv_core::types::ServerEvent;
 use eliv_core::{AttachmentRecord, CoreError, DraftRecord};
+use eliv_providers::claude::ClaudeProvider;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::io::ErrorKind;
@@ -69,7 +70,8 @@ pub(crate) fn resume_folder(state: &AppState, session_id: &str, binary: &str) ->
     Some(dir)
 }
 
-/// Deletes the folder `attachments_id` in the background unless a draft or an unsettled session still reads it.
+/// Deletes the folder `attachments_id`, and the Claude settings that list it, in the background unless a draft or an
+/// unsettled session still reads it.
 pub(crate) fn release_folder(state: &AppState, attachments_id: &str) {
     match state.db.attachments_in_use(attachments_id) {
         Ok(false) => {}
@@ -80,7 +82,8 @@ pub(crate) fn release_folder(state: &AppState, attachments_id: &str) {
         }
     }
     if let Some(dir) = folder_path(state, attachments_id) {
-        remove_dir_in_background(dir);
+        let settings = ClaudeProvider::attachment_settings_path(&state.data_dir, attachments_id);
+        remove_in_background(dir, settings);
     }
 }
 
@@ -91,8 +94,8 @@ pub(crate) fn release_session_folder(state: &AppState, session_id: &str) {
     }
 }
 
-/// At start-up, deletes every attachment folder that no draft and no unsettled session reads: left behind by a crash,
-/// or by a session settled while the daemon was down.
+/// At start-up, deletes every attachment folder, and every Claude settings file for one, that no draft and no
+/// unsettled session reads: left behind by a crash, or by a session settled while the daemon was down.
 pub fn spawn_startup_sweep(state: &Arc<AppState>) {
     let state = Arc::clone(state);
     tokio::task::spawn_blocking(move || {
@@ -114,15 +117,35 @@ pub fn spawn_startup_sweep(state: &Arc<AppState>) {
                 remove_dir(&entry.path());
             }
         }
+        let settings = std::fs::read_dir(ClaudeProvider::attachment_settings_dir(&state.data_dir));
+        for entry in settings.into_iter().flatten().flatten() {
+            let path = entry.path();
+            let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            if path.extension().is_some_and(|ext| ext == "json") && is_plain_id(&stem) && !in_use.contains(&stem) {
+                remove_file(&path);
+            }
+        }
     });
 }
 
-fn remove_dir_in_background(dir: PathBuf) {
+fn remove_in_background(dir: PathBuf, settings: PathBuf) {
+    let remove = move || {
+        remove_dir(&dir);
+        remove_file(&settings);
+    };
     match tokio::runtime::Handle::try_current() {
         Ok(handle) => {
-            handle.spawn_blocking(move || remove_dir(&dir));
+            handle.spawn_blocking(remove);
         }
-        Err(_) => remove_dir(&dir),
+        Err(_) => remove(),
+    }
+}
+
+fn remove_file(path: &FsPath) {
+    match std::fs::remove_file(path) {
+        Ok(()) => {}
+        Err(err) if err.kind() == ErrorKind::NotFound => {}
+        Err(err) => warn!(file = %path.display(), error = %err, "could not delete an attachment settings file"),
     }
 }
 
@@ -689,9 +712,13 @@ mod tests {
         assert!(dir.is_dir(), "an unsettled session still reads it");
         assert_eq!(resume_folder(&state, "d2", "claude").as_deref(), Some(dir.as_path()));
 
+        let settings = ClaudeProvider::attachment_settings_path(&state.data_dir, "d2");
+        std::fs::create_dir_all(settings.parent().expect("parent")).expect("settings dir");
+        std::fs::write(&settings, "{}").expect("settings");
         state.db.set_session_settled("d2", true).expect("settle");
         release_session_folder(&state, "d2");
         assert!(gone(&dir).await, "a settled session's folder is deleted");
+        assert!(gone(&settings).await, "and the Claude settings that list it");
         assert_eq!(resume_folder(&state, "d2", "claude"), None);
         let _ = std::fs::remove_dir_all(&state.data_dir);
     }
@@ -714,8 +741,15 @@ mod tests {
         let root = attachments_root(&state.data_dir);
         std::fs::create_dir_all(root.join("orphan")).expect("orphan");
         std::fs::write(root.join("stray.txt"), b"s").expect("stray file");
+        let orphan_settings = ClaudeProvider::attachment_settings_path(&state.data_dir, "orphan");
+        let kept_settings = ClaudeProvider::attachment_settings_path(&state.data_dir, "d1");
+        std::fs::create_dir_all(orphan_settings.parent().expect("parent")).expect("settings dir");
+        std::fs::write(&orphan_settings, "{}").expect("orphan settings");
+        std::fs::write(&kept_settings, "{}").expect("kept settings");
         spawn_startup_sweep(&state);
         assert!(gone(&root.join("orphan")).await);
+        assert!(gone(&orphan_settings).await);
+        assert!(kept_settings.is_file(), "a draft still reads d1");
         assert!(root.join("d1").join("kept.txt").is_file());
         assert!(root.join("stray.txt").is_file(), "only folders are swept");
         let _ = std::fs::remove_dir_all(&state.data_dir);

@@ -36,14 +36,15 @@ pub struct SessionContext<'a> {
     /// Environment variables the project sets, layered over the profile's `env` by `util::base_env`.
     pub project_env: &'a BTreeMap<String, String>,
     /// The absolute folder holding the files attached to the draft the session started from
-    /// (`eliv_core::attachments`), while it exists. `claude` and `agy` add it with `--add-dir` so the session reads
-    /// the files without asking; `pi` reads the absolute paths in its prompt as they are.
+    /// (`eliv_core::attachments`), while it exists. `claude` lists it in its per-session settings
+    /// (`permissions.additionalDirectories`), `agy` adds it with `--add-dir`, so the session reads the files without
+    /// asking; `pi` reads the absolute paths in its prompt as they are.
     pub attachment_dir: Option<&'a Path>,
 }
 
 impl SessionContext<'_> {
-    /// `--add-dir <folder>` for [`SessionContext::attachment_dir`], or nothing. A provider places it after the
-    /// project's arguments and before any `--` prompt separator.
+    /// `--add-dir <folder>` for [`SessionContext::attachment_dir`], or nothing, for a harness that takes the flag
+    /// (`agy`). It goes after the project's arguments and before any `--` prompt separator.
     pub fn attachment_dir_args(&self) -> Vec<String> {
         self.attachment_dir
             .map(|dir| vec!["--add-dir".to_string(), dir.to_string_lossy().into_owned()])

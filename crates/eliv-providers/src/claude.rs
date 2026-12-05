@@ -34,6 +34,68 @@ impl ClaudeProvider {
         data_dir.join("hooks").join("claude-delegated-hooks.json")
     }
 
+    /// Where the settings of sessions with attachments live (`attachment_settings_path`).
+    pub fn attachment_settings_dir(data_dir: &Path) -> PathBuf {
+        data_dir.join("hooks").join("attachments")
+    }
+
+    /// The settings file of a session that reads the attachment folder `attachments_id`
+    /// (`prepare_attachment_settings`); the daemon deletes it with the folder.
+    pub fn attachment_settings_path(data_dir: &Path, attachments_id: &str) -> PathBuf {
+        Self::attachment_settings_dir(data_dir).join(format!("{attachments_id}.json"))
+    }
+
+    /// Writes the one settings file a session with attachments starts with: ELIV's hooks (fresh when the `eliv` binary
+    /// is known, else the shared file's), plus the attachment folder in `permissions.additionalDirectories`.
+    /// Interactive Claude reads a folder listed there without asking, where `--add-dir` stops at a trust dialog for
+    /// every folder it has not seen; and a second `--settings` would replace ELIV's hooks instead of adding to them.
+    fn prepare_attachment_settings(
+        data_dir: &Path,
+        eliv_exe: Option<&Path>,
+        folder: &Path,
+    ) -> Result<Option<PathBuf>> {
+        let Some(id) = folder.file_name().and_then(|name| name.to_str()) else {
+            return Ok(None);
+        };
+        let mut payload = match eliv_exe {
+            Some(exe) => Self::build_hooks_payload(&quote_exe(exe), false),
+            None => std::fs::read_to_string(Self::hooks_file_path(data_dir))
+                .ok()
+                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                .filter(Value::is_object)
+                .unwrap_or_else(|| json!({})),
+        };
+        if let Some(settings) = payload.as_object_mut() {
+            settings.insert(
+                "permissions".to_string(),
+                json!({ "additionalDirectories": [folder.to_string_lossy()] }),
+            );
+        }
+        let path = Self::attachment_settings_path(data_dir, id);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&path, serde_json::to_string_pretty(&payload).unwrap_or_default())?;
+        Ok(Some(path))
+    }
+
+    /// The `--settings` file a launch or resume passes: the attachment settings when the session reads a folder, else
+    /// ELIV's shared hooks, written fresh when the `eliv` binary is known, else (where `fallback` allows) an earlier copy.
+    fn settings_for(&self, ctx: &SessionContext<'_>, fallback: bool) -> Option<PathBuf> {
+        if let Some(folder) = ctx.attachment_dir
+            && let Ok(Some(path)) = Self::prepare_attachment_settings(ctx.data_dir, ctx.eliv_exe, folder)
+        {
+            return Some(path);
+        }
+        if let Some(exe) = ctx.eliv_exe
+            && let Ok(Some(settings)) = self.prepare_ephemeral(ctx.data_dir, exe)
+        {
+            return Some(settings);
+        }
+        let shared = Self::hooks_file_path(ctx.data_dir);
+        (fallback && shared.is_file()).then_some(shared)
+    }
+
     fn build_hooks_payload(bin: &str, delegated: bool) -> Value {
         let mut stop_hooks = vec![json!({
             "type": "command",
@@ -172,17 +234,9 @@ impl HarnessProvider for ClaudeProvider {
         let program = resolve_binary(&profile.binary);
         let uuid = uuid::Uuid::new_v4().to_string();
         let mut args = vec!["--session-id".to_string(), uuid.clone()];
-        if let Some(exe) = ctx.eliv_exe
-            && let Ok(Some(settings)) = self.prepare_ephemeral(ctx.data_dir, exe)
-        {
+        if let Some(settings) = self.settings_for(ctx, true) {
             args.push("--settings".to_string());
             args.push(settings.to_string_lossy().into_owned());
-        } else {
-            let fallback = Self::hooks_file_path(ctx.data_dir);
-            if fallback.is_file() {
-                args.push("--settings".to_string());
-                args.push(fallback.to_string_lossy().into_owned());
-            }
         }
         if let Some(model) = &profile.model {
             args.push("--model".to_string());
@@ -194,7 +248,6 @@ impl HarnessProvider for ClaudeProvider {
         }
         args.extend(profile.interactive_args.iter().cloned());
         args.extend(ctx.project_args.iter().cloned());
-        args.extend(ctx.attachment_dir_args());
         // The positional prompt opens the interactive session with it; `--` keeps a leading dash from reading as a flag
         // and ends a variadic option such as `--add-dir <directories...>` before it.
         if let Some(prompt) = prompt {
@@ -231,15 +284,12 @@ impl HarnessProvider for ClaudeProvider {
             Some(uuid)
         };
 
-        if let Some(exe) = ctx.eliv_exe
-            && let Ok(Some(settings)) = self.prepare_ephemeral(ctx.data_dir, exe)
-        {
+        if let Some(settings) = self.settings_for(ctx, false) {
             args.push("--settings".to_string());
             args.push(settings.to_string_lossy().into_owned());
         }
         args.extend(profile.interactive_args.iter().cloned());
         args.extend(ctx.project_args.iter().cloned());
-        args.extend(ctx.attachment_dir_args());
 
         SpawnSpec {
             program,
