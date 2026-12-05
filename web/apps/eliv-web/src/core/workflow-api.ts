@@ -237,6 +237,13 @@ export class WorkflowApi {
     });
   }
 
+  cancelRun(id: string): Promise<WorkflowRunRecord> {
+    return requestJson(this.baseUrl, `/api/workflows/runs/${encodeURIComponent(id)}/cancel`, {
+      method: 'POST',
+      uiToken: true,
+    });
+  }
+
   listApprovals(status?: WorkflowApprovalStatus): Promise<readonly WorkflowApprovalRecord[]> {
     const q = status === undefined ? '' : `?status=${encodeURIComponent(status)}`;
     return requestJson(this.baseUrl, `/api/workflows/approvals${q}`);

@@ -3,6 +3,7 @@
     Button,
     Icon,
     Input,
+    Notice,
     NumberInput,
     Row,
     Rows,
@@ -77,6 +78,7 @@
     </div>
     {#if provider !== null}
       <div class="eliv-set-inline">
+        {#if provider.capabilities.managed_async}<Tag face="ui">Managed async</Tag>{/if}
         {#if provider.capabilities.vision}<Tag face="ui">Vision</Tag>{/if}
         {#if provider.capabilities.tool_calling}<Tag face="ui">Tools</Tag>{/if}
         {#if provider.capabilities.prompt_caching}<Tag face="ui">Prompt caching</Tag>{/if}
@@ -85,6 +87,14 @@
   </header>
 
   <div class="eliv-set-card-body">
+    {#if provider?.cost_notice !== undefined && provider.cost_notice !== null}
+      <Notice
+        tone={provider.cost_notice.active_session_hour_usd > 0 ? 'warn' : 'info'}
+        title="Managed session billing"
+      >
+        {provider.cost_notice.summary}
+      </Notice>
+    {/if}
     <Rows>
       <Row title="Name" desc="Referenced by API agent nodes in workflow definitions.">
         {#snippet control()}

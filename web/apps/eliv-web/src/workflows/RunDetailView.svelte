@@ -33,6 +33,41 @@
   let inspectorWidth = $state(360);
   let stepTab = $state<'overview' | 'trace' | 'io'>('overview');
   let retrying = $state(false);
+  let cancelling = $state(false);
+
+  interface ManagedTraceSummary {
+    readonly remoteId: string;
+    readonly remoteStatus: string | null;
+    readonly resumed: boolean;
+    readonly activeDurationMs: number;
+    readonly sessionCostCents: number;
+    readonly costNotice: string | null;
+  }
+
+  function extractManagedTrace(step: WorkflowRunStepRecord | null): ManagedTraceSummary | null {
+    const raw = step?.trace;
+    if (raw === null || raw === undefined || typeof raw !== 'object' || Array.isArray(raw)) {
+      return null;
+    }
+    const obj = raw as Record<string, unknown>;
+    if (typeof obj['remote_id'] !== 'string' || obj['remote_id'].trim() === '') return null;
+    return {
+      remoteId: obj['remote_id'],
+      remoteStatus: typeof obj['remote_status'] === 'string' ? obj['remote_status'] : null,
+      resumed: obj['resumed'] === true,
+      activeDurationMs: typeof obj['active_duration_ms'] === 'number' ? obj['active_duration_ms'] : 0,
+      sessionCostCents: typeof obj['session_cost_cents'] === 'number' ? obj['session_cost_cents'] : 0,
+      costNotice: typeof obj['cost_notice'] === 'string' ? obj['cost_notice'] : null,
+    };
+  }
+
+  function formatDurationShort(ms: number): string {
+    const secs = Math.max(1, Math.round(ms / 1000));
+    if (secs < 60) return `${String(secs)}s`;
+    const mins = Math.floor(secs / 60);
+    const rem = secs % 60;
+    return rem === 0 ? `${String(mins)}m` : `${String(mins)}m ${String(rem)}s`;
+  }
 
   const detail = $derived(store.workflows.activeRunDetail);
   const graph = $derived(detail === null ? null : parseGraphJson(detail.run.graph_snapshot));
@@ -50,6 +85,10 @@
     return detail.steps.at(-1) ?? null;
   });
   const pendingApproval = $derived(detail?.approvals.find((a) => a.status === 'pending') ?? null);
+  const managedTrace = $derived(extractManagedTrace(selectedStep));
+  const isCancellable = $derived(
+    detail !== null && (detail.run.status === 'running' || detail.run.status === 'queued'),
+  );
 
   function statusTone(status: string): 'ok' | 'warn' | 'fail' | 'info' | 'neutral' {
     if (status === 'succeeded') return 'ok';
@@ -70,6 +109,20 @@
       toaster.show(err instanceof Error ? err.message : 'Retry failed');
     } finally {
       retrying = false;
+    }
+  }
+
+  async function cancelRun(): Promise<void> {
+    if (detail === null) return;
+    cancelling = true;
+    try {
+      await store.workflows.api.cancelRun(detail.run.id);
+      toaster.show('Cancelled workflow run');
+      await store.workflows.loadRunDetail(detail.run.id);
+    } catch (err) {
+      toaster.show(err instanceof Error ? err.message : 'Cancel failed');
+    } finally {
+      cancelling = false;
     }
   }
 </script>
@@ -104,6 +157,11 @@
         {#if detail.run.handoff_session_id !== null}
           <Button variant="primary" size="sm" icon="terminal" onclick={() => store.selectSession(detail.run.handoff_session_id ?? '')}>
             Open live session
+          </Button>
+        {/if}
+        {#if isCancellable}
+          <Button variant="secondary" size="sm" icon="x" disabled={cancelling} onclick={() => void cancelRun()}>
+            Cancel
           </Button>
         {/if}
         {#if detail.run.status === 'failed'}
@@ -185,6 +243,31 @@
                   <Button variant="secondary" size="sm" icon="terminal" onclick={() => store.selectSession(selectedStep.session_id ?? '')}>
                     Inspect worker session
                   </Button>
+                {/if}
+                {#if managedTrace !== null}
+                  <div class="eliv-wf-row">
+                    <span class="eliv-wf-sub">Remote session:</span>
+                    <Tag face="mono">{managedTrace.remoteId}</Tag>
+                    {#if managedTrace.remoteStatus !== null}
+                      <Tag face="mono">{managedTrace.remoteStatus}</Tag>
+                    {/if}
+                    {#if managedTrace.resumed}
+                      <Tag face="ui">Resumed</Tag>
+                    {/if}
+                  </div>
+                  {#if managedTrace.activeDurationMs > 0 || managedTrace.sessionCostCents > 0}
+                    <div class="eliv-wf-row">
+                      {#if managedTrace.activeDurationMs > 0}
+                        <Tag face="mono">active {formatDurationShort(managedTrace.activeDurationMs)}</Tag>
+                      {/if}
+                      {#if managedTrace.sessionCostCents > 0}
+                        <Tag face="mono">session fee ${(managedTrace.sessionCostCents / 100).toFixed(2)}</Tag>
+                      {/if}
+                    </div>
+                  {/if}
+                  {#if managedTrace.costNotice !== null}
+                    <Notice tone="info" title="Cloud session billing">{managedTrace.costNotice}</Notice>
+                  {/if}
                 {/if}
                 {#if selectedStep.error_message !== null}
                   <Notice tone="fail" title="Step failed">{selectedStep.error_message}</Notice>

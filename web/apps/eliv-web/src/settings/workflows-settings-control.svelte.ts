@@ -65,8 +65,7 @@ export class WorkflowsSettingsControl {
 
   editorProviderOptions(store: WorkbenchStore): readonly SelectOption[] {
     const all = store.workflows.catalog?.api_providers ?? [];
-    const usable = all.filter((p) => p.execution_mode === 'direct_chat' || p.kind === this.kind);
-    return usable.map((p) => ({ value: p.kind, label: p.label }));
+    return all.map((p) => ({ value: p.kind, label: p.label }));
   }
 
   activeProvider(store: WorkbenchStore): ApiProviderDescriptor | null {

@@ -81,6 +81,11 @@ export interface ApiProviderCapabilities {
   readonly model_discovery: boolean;
 }
 
+export interface ManagedCostNotice {
+  readonly active_session_hour_usd: number;
+  readonly summary: string;
+}
+
 export interface ProviderFieldSpec {
   readonly id: string;
   readonly label: string;
@@ -104,6 +109,7 @@ export interface ApiProviderDescriptor {
   readonly base_url_placeholder: string;
   readonly model_placeholder: string;
   readonly capabilities: ApiProviderCapabilities;
+  readonly cost_notice?: ManagedCostNotice | null;
   readonly extra_fields?: readonly ProviderFieldSpec[];
 }
 
