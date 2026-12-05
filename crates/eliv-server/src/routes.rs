@@ -96,6 +96,10 @@ pub fn router(state: Arc<AppState>, ui_dir: Option<PathBuf>) -> Router {
             "/api/workflows/validate",
             post(crate::workflows::validate_workflow_graph),
         )
+        .route(
+            "/api/api-backends/providers",
+            get(crate::workflows::list_api_backend_providers),
+        )
         .route("/api/api-backends", get(crate::workflows::list_api_backends))
         .route("/api/api-backends/{id}", get(crate::workflows::get_api_backend))
         .route(

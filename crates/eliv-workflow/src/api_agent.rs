@@ -192,6 +192,7 @@ async fn run_bounded_loop(
         base_url: env.backend.base_url.clone(),
         api_key: env.api_key.clone(),
         timeout_secs: ctx.limits.step_timeout_secs,
+        provider_config: env.backend.provider_config.clone(),
     };
 
     let mut messages = vec![ChatMessage::User {
@@ -1321,6 +1322,7 @@ mod tests {
             max_concurrent: 2,
             daily_spend_cap_cents: cap_cents,
             pricing: BTreeMap::new(),
+            provider_config: BTreeMap::new(),
             created_at: 1,
             updated_at: 1,
         }

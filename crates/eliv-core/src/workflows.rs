@@ -283,6 +283,8 @@ pub struct ApiBackendRecord {
     /// Optional daily spend cap in cents (`None` or `Some(0)` = unlimited).
     pub daily_spend_cap_cents: Option<i64>,
     pub pricing: BTreeMap<String, ModelPricing>,
+    #[serde(default)]
+    pub provider_config: BTreeMap<String, Value>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -299,6 +301,7 @@ pub struct NewApiBackend {
     pub max_concurrent: i64,
     pub daily_spend_cap_cents: Option<i64>,
     pub pricing: BTreeMap<String, ModelPricing>,
+    pub provider_config: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -316,6 +319,7 @@ pub struct ApiBackendPatch {
     #[serde(default, deserialize_with = "double_option")]
     pub daily_spend_cap_cents: Option<Option<i64>>,
     pub pricing: Option<BTreeMap<String, ModelPricing>>,
+    pub provider_config: Option<BTreeMap<String, Value>>,
 }
 
 fn validate_backend_fields(
@@ -365,6 +369,21 @@ fn validate_backend_fields(
         None => None,
     };
     Ok((clean_name.to_string(), clean_url, clean_secret))
+}
+
+fn encode_provider_config(provider_config: &BTreeMap<String, Value>) -> Result<String> {
+    let encoded = serde_json::to_string(provider_config)?;
+    if encoded.len() > 64 * 1024 {
+        return Err(CoreError::InvalidInput(
+            "provider_config exceeds maximum size of 64 KiB".to_string(),
+        ));
+    }
+    if let Some(secret_kind) = looks_like_raw_secret(&encoded) {
+        return Err(CoreError::InvalidInput(format!(
+            "provider_config appears to contain a raw {secret_kind}; store credentials in Secrets instead"
+        )));
+    }
+    Ok(encoded)
 }
 
 // ---------------------------------------------------------------------------
@@ -821,7 +840,7 @@ pub struct DecideWorkflowApproval {
 // Row mappers
 // ---------------------------------------------------------------------------
 
-const API_BACKEND_COLUMNS: &str = "id, name, kind, base_url, secret_ref, default_model, models_json, max_concurrent, daily_spend_cap_cents, pricing_json, created_at, updated_at";
+const API_BACKEND_COLUMNS: &str = "id, name, kind, base_url, secret_ref, default_model, models_json, max_concurrent, daily_spend_cap_cents, pricing_json, provider_config_json, created_at, updated_at";
 const TEMPLATE_COLUMNS: &str = "id, slug, name, description, graph_json, schema_version, builtin, created_at, updated_at";
 const TOOL_COLUMNS: &str = "id, name, description, kind, read_only, config_json, created_at, updated_at";
 const BINDING_COLUMNS: &str = "id, project_id, template_id, name, enabled, pinned_action, agent_callable, params_json, autonomy_json, created_at, updated_at";
@@ -833,6 +852,7 @@ fn map_api_backend(row: &Row<'_>) -> rusqlite::Result<ApiBackendRecord> {
     let kind_str: String = row.get(2)?;
     let models_raw: String = row.get(6)?;
     let pricing_raw: String = row.get(9)?;
+    let provider_cfg_raw: String = row.get(10)?;
     Ok(ApiBackendRecord {
         id: row.get(0)?,
         name: row.get(1)?,
@@ -844,8 +864,9 @@ fn map_api_backend(row: &Row<'_>) -> rusqlite::Result<ApiBackendRecord> {
         max_concurrent: row.get(7)?,
         daily_spend_cap_cents: row.get(8)?,
         pricing: serde_json::from_str(&pricing_raw).unwrap_or_default(),
-        created_at: row.get(10)?,
-        updated_at: row.get(11)?,
+        provider_config: serde_json::from_str(&provider_cfg_raw).unwrap_or_default(),
+        created_at: row.get(11)?,
+        updated_at: row.get(12)?,
     })
 }
 
@@ -1191,12 +1212,13 @@ impl Db {
             .map(str::to_string);
         let models_json = serde_json::to_string(&input.models)?;
         let pricing_json = serde_json::to_string(&input.pricing)?;
+        let provider_config_json = encode_provider_config(&input.provider_config)?;
         let ts = now_ms();
         let conn = self.lock();
         conn.execute(
             "INSERT INTO api_backends
-                (id, name, kind, base_url, secret_ref, default_model, models_json, max_concurrent, daily_spend_cap_cents, pricing_json, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)",
+                (id, name, kind, base_url, secret_ref, default_model, models_json, max_concurrent, daily_spend_cap_cents, pricing_json, provider_config_json, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)",
             params![
                 input.id,
                 clean_name,
@@ -1208,6 +1230,7 @@ impl Db {
                 input.max_concurrent,
                 input.daily_spend_cap_cents,
                 pricing_json,
+                provider_config_json,
                 ts,
             ],
         )?;
@@ -1270,6 +1293,7 @@ impl Db {
             None => current.daily_spend_cap_cents,
         };
         let pricing = patch.pricing.unwrap_or(current.pricing);
+        let provider_config = patch.provider_config.unwrap_or(current.provider_config);
 
         let (clean_name, clean_url, clean_secret) = validate_backend_fields(
             &name,
@@ -1281,13 +1305,14 @@ impl Db {
         )?;
         let models_json = serde_json::to_string(&models)?;
         let pricing_json = serde_json::to_string(&pricing)?;
+        let provider_config_json = encode_provider_config(&provider_config)?;
         let ts = now_ms();
         conn.execute(
             "UPDATE api_backends
              SET name = ?1, kind = ?2, base_url = ?3, secret_ref = ?4, default_model = ?5,
                  models_json = ?6, max_concurrent = ?7, daily_spend_cap_cents = ?8,
-                 pricing_json = ?9, updated_at = ?10
-             WHERE id = ?11",
+                 pricing_json = ?9, provider_config_json = ?10, updated_at = ?11
+             WHERE id = ?12",
             params![
                 clean_name,
                 kind.as_str(),
@@ -1298,6 +1323,7 @@ impl Db {
                 max_concurrent,
                 daily_spend_cap_cents,
                 pricing_json,
+                provider_config_json,
                 ts,
                 id,
             ],
@@ -2148,6 +2174,7 @@ mod tests {
                 max_concurrent: 2,
                 daily_spend_cap_cents: None,
                 pricing: BTreeMap::new(),
+                provider_config: BTreeMap::new(),
             })
             .is_err()
         );
@@ -2163,10 +2190,13 @@ mod tests {
                 max_concurrent: 1,
                 daily_spend_cap_cents: None,
                 pricing: BTreeMap::new(),
+                provider_config: BTreeMap::new(),
             })
             .is_err()
         );
 
+        let mut provider_cfg = BTreeMap::new();
+        provider_cfg.insert("reasoning_effort".to_string(), json!("medium"));
         let backend = db
             .create_api_backend(NewApiBackend {
                 id: "local-1".to_string(),
@@ -2179,9 +2209,11 @@ mod tests {
                 max_concurrent: 1,
                 daily_spend_cap_cents: Some(0),
                 pricing: BTreeMap::new(),
+                provider_config: provider_cfg,
             })
             .unwrap();
         assert_eq!(backend.base_url.as_deref(), Some("http://127.0.0.1:8000"));
+        assert_eq!(backend.provider_config.get("reasoning_effort"), Some(&json!("medium")));
         assert_eq!(db.list_api_backends().unwrap().len(), 1);
 
         // Template, tool, binding, cursor

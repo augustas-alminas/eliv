@@ -18,9 +18,10 @@ use eliv_core::workflows::{
     WorkflowToolKind, WorkflowToolPatch, WorkflowToolRecord, WorkflowTriggerKind,
 };
 use eliv_workflow::{
-    EnumOption, NodeRegistry, ParsedGithubPrEvent, TYPE_ELIV_HARNESS, TYPE_ELIV_MODEL,
-    TYPE_ELIV_PROFILE, TYPE_ELIV_PROJECT, TypeRegistry, ValidationIssue, WorkflowCatalogSnapshot,
-    WorkflowGraph, validate_graph, verify_hmac_sha256_header,
+    ApiProviderDescriptor, ApiProviderRegistry, EnumOption, NodeRegistry, ParsedGithubPrEvent,
+    TYPE_ELIV_HARNESS, TYPE_ELIV_MODEL, TYPE_ELIV_PROFILE, TYPE_ELIV_PROJECT, TypeRegistry,
+    ValidationIssue, WorkflowCatalogSnapshot, WorkflowGraph, validate_graph,
+    verify_hmac_sha256_header,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -176,10 +177,16 @@ pub(crate) struct CreateApiBackendReq {
     pub daily_spend_cap_cents: Option<i64>,
     #[serde(default)]
     pub pricing: BTreeMap<String, ModelPricing>,
+    #[serde(default)]
+    pub provider_config: BTreeMap<String, Value>,
 }
 
 fn default_max_concurrent() -> i64 {
     2
+}
+
+pub(crate) async fn list_api_backend_providers() -> Json<Vec<ApiProviderDescriptor>> {
+    Json(ApiProviderRegistry::with_builtins().descriptors())
 }
 
 pub(crate) async fn list_api_backends(
@@ -228,6 +235,7 @@ pub(crate) async fn create_api_backend(
             max_concurrent: req.max_concurrent,
             daily_spend_cap_cents: req.daily_spend_cap_cents,
             pricing: req.pricing,
+            provider_config: req.provider_config,
         })
         .map_err(map_core_err)?;
     Ok((StatusCode::CREATED, Json(rec)))
@@ -1297,14 +1305,23 @@ mod tests {
                     "base_url": "http://127.0.0.1:8000",
                     "secret_ref": "{{secret.local_api_key}}",
                     "default_model": "qwen3-coder-32b",
-                    "models": ["qwen3-coder-32b", "qwen2.5-vl-72b"]
+                    "models": ["qwen3-coder-32b", "qwen2.5-vl-72b"],
+                    "provider_config": { "reasoning_effort": "medium" }
                 })),
             ))
             .await
             .unwrap();
         assert_eq!(post_backend.status(), StatusCode::CREATED);
+        let created_bytes = axum::body::to_bytes(post_backend.into_body(), 16 * 1024)
+            .await
+            .unwrap();
+        let created_backend: ApiBackendRecord = serde_json::from_slice(&created_bytes).unwrap();
+        assert_eq!(
+            created_backend.provider_config.get("reasoning_effort"),
+            Some(&json!("medium"))
+        );
 
-        // 3. Live catalog dynamically populates `eliv.model` from configured backends without requiring UI token.
+        // 3. Live catalog dynamically populates `eliv.model` and exposes `api_providers` without requiring UI token.
         let cat_resp = app
             .clone()
             .oneshot(req_builder(Method::GET, "/api/workflows/catalog", None, None))
@@ -1315,6 +1332,20 @@ mod tests {
             .await
             .unwrap();
         let catalog: WorkflowCatalogSnapshot = serde_json::from_slice(&cat_bytes).unwrap();
+        assert_eq!(catalog.api_providers.len(), 5);
+        assert!(catalog.api_providers.iter().any(|p| p.id == "anthropic_messages"));
+
+        let prov_resp = app
+            .clone()
+            .oneshot(req_builder(Method::GET, "/api/api-backends/providers", None, None))
+            .await
+            .unwrap();
+        assert_eq!(prov_resp.status(), StatusCode::OK);
+        let prov_bytes = axum::body::to_bytes(prov_resp.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        let providers: Vec<ApiProviderDescriptor> = serde_json::from_slice(&prov_bytes).unwrap();
+        assert_eq!(providers.len(), 5);
         let model_type = catalog
             .types
             .iter()

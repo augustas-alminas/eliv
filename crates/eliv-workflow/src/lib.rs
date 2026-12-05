@@ -8,11 +8,13 @@
 
 pub mod api_agent;
 pub mod api_client;
+pub mod api_providers;
 pub mod catalog;
 pub mod cron;
 pub mod engine;
 pub mod expr;
 pub mod ir;
+pub mod packs;
 pub mod templates;
 pub mod tools;
 pub mod types;
@@ -24,6 +26,11 @@ pub use api_agent::{
     validate_json_schema,
 };
 pub use cron::{CronError, CronSchedule, ScheduleDecision};
+pub use api_providers::{
+    ApiBackendProvider, ApiExecutionMode, ApiProviderCapabilities, ApiProviderDescriptor,
+    ApiProviderRegistry, PreparedHttpRequest, ProviderFieldSpec,
+};
+pub use packs::{WorkflowPack, builtin_workflow_packs};
 pub use templates::{BuiltinTemplateSpec, builtin_templates};
 pub use api_client::{
     ApiChatRequest, ApiChatResponse, ApiClientConfig, ApiClientError, ApiHttpTransport, ApiUsage,

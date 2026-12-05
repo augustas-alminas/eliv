@@ -16,6 +16,7 @@ pub mod secrets;
 pub mod state;
 pub mod titles;
 pub mod watcher;
+pub mod workflow_packs;
 pub mod workflow_runner;
 pub mod workflow_triggers;
 pub mod workflows;

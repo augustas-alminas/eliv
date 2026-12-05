@@ -260,6 +260,7 @@ CREATE TABLE IF NOT EXISTS api_backends (
     max_concurrent        INTEGER NOT NULL DEFAULT 2,
     daily_spend_cap_cents INTEGER,
     pricing_json          TEXT NOT NULL DEFAULT '{}',
+    provider_config_json  TEXT NOT NULL DEFAULT '{}',
     created_at            INTEGER NOT NULL,
     updated_at            INTEGER NOT NULL
 );
@@ -448,6 +449,25 @@ pub struct Db {
     conn: Mutex<Connection>,
 }
 
+fn ensure_api_backend_provider_config_column(conn: &Connection) -> Result<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(api_backends)")?;
+    let mut has_col = false;
+    let rows = stmt.query_map([], |row| row.get::<_, String>(1))?;
+    for name in rows.flatten() {
+        if name == "provider_config_json" {
+            has_col = true;
+            break;
+        }
+    }
+    if !has_col {
+        conn.execute(
+            "ALTER TABLE api_backends ADD COLUMN provider_config_json TEXT NOT NULL DEFAULT '{}'",
+            [],
+        )?;
+    }
+    Ok(())
+}
+
 impl Db {
     pub fn open(path: &Path) -> Result<Self> {
         if let Some(parent) = path.parent() {
@@ -502,6 +522,7 @@ impl Db {
                 params![now_ms()],
             )?;
         }
+        ensure_api_backend_provider_config_column(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
