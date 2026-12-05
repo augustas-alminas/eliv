@@ -89,7 +89,10 @@ async fn run_direct_api_agent_step(runtime: &StepRuntime, ctx: &StepContext) -> 
         Ok(c) => c,
         Err(err) => return StepOutcome::Failed { error: err, trace: None },
     };
-    let workspace = resolve_workspace_scope(runtime);
+    let workspace = match resolve_workspace_scope(runtime, ctx) {
+        Ok(ws) => ws,
+        Err(err) => return StepOutcome::Failed { error: err, trace: None },
+    };
     let saved_tools = runtime.state.db.list_workflow_tools().unwrap_or_default();
     let day_start = start_of_utc_day_ms();
     let spent_today_cents = runtime
@@ -146,7 +149,10 @@ async fn run_managed_agent_step(
         Ok(c) => c,
         Err(err) => return StepOutcome::Failed { error: err, trace: None },
     };
-    let workspace = resolve_workspace_scope(runtime);
+    let workspace = match resolve_workspace_scope(runtime, ctx) {
+        Ok(ws) => ws,
+        Err(err) => return StepOutcome::Failed { error: err, trace: None },
+    };
     let day_start = start_of_utc_day_ms();
     let spent_today_cents = runtime
         .state
@@ -231,7 +237,11 @@ async fn run_local_pty_agent_step(runtime: &StepRuntime, ctx: &StepContext) -> S
     let attachments = runtime.collect_attachments(ctx);
     let prompt = build_local_pty_prompt(ctx, &exit_ports, &attachments, &output_file);
     let session_id = ulid::Ulid::new().to_string();
-    let cwd = normalize_path(Path::new(&project.root_path));
+    let cwd = match runtime.resolve_workspace_dir_override(ctx, "workspace_dir") {
+        Ok(Some(dir)) => normalize_path(&dir),
+        Ok(None) => normalize_path(Path::new(&project.root_path)),
+        Err(err) => return StepOutcome::Failed { error: err, trace: None },
+    };
     let title = format!("Workflow: {}", ctx.label);
 
     if let Err(err) = runtime.state.db.create_session(NewSession {
@@ -474,10 +484,22 @@ fn resolve_backend(
     })
 }
 
-fn resolve_workspace_scope(runtime: &StepRuntime) -> Option<WorkspaceToolScope> {
-    let pid = runtime.project_id.as_deref()?;
-    let proj = runtime.state.db.get_project(pid).ok().flatten()?;
-    WorkspaceToolScope::new(Path::new(&proj.root_path)).ok()
+fn resolve_workspace_scope(
+    runtime: &StepRuntime,
+    ctx: &StepContext,
+) -> Result<Option<WorkspaceToolScope>, String> {
+    if let Some(dir) = runtime.resolve_workspace_dir_override(ctx, "workspace_dir")? {
+        return WorkspaceToolScope::new(&dir)
+            .map(Some)
+            .map_err(|e| e.to_string());
+    }
+    let Some(pid) = runtime.project_id.as_deref() else {
+        return Ok(None);
+    };
+    let Some(proj) = runtime.state.db.get_project(pid).ok().flatten() else {
+        return Ok(None);
+    };
+    Ok(WorkspaceToolScope::new(Path::new(&proj.root_path)).ok())
 }
 
 fn resolve_local_pty_profile(

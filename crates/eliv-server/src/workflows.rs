@@ -2407,4 +2407,219 @@ mod tests {
             "expected remote cancel call on POST /api/workflows/runs/:id/cancel"
         );
     }
+
+    #[tokio::test]
+    async fn git_worktree_checks_out_pr_commit_feeds_downstream_steps_and_cleans_up() {
+        let tmp = std::env::temp_dir().join(format!(
+            "eliv-server-wt-e2e-{}",
+            ulid::Ulid::new().to_string().to_lowercase()
+        ));
+        let remote_bare = tmp.join("remote.git");
+        let author = tmp.join("author");
+        let clone_dir = tmp.join("clone");
+        let data_dir = tmp.join("data");
+        std::fs::create_dir_all(&remote_bare).unwrap();
+        std::fs::create_dir_all(&author).unwrap();
+        std::fs::create_dir_all(&data_dir).unwrap();
+
+        let git_ok = |dir: &std::path::Path, args: &[&str]| -> String {
+            let out = std::process::Command::new("git")
+                .current_dir(dir)
+                .args(args)
+                .env("GIT_TERMINAL_PROMPT", "0")
+                .output()
+                .expect("spawn git");
+            assert!(
+                out.status.success(),
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        };
+
+        git_ok(&remote_bare, &["init", "--bare"]);
+        git_ok(&author, &["init"]);
+        git_ok(&author, &["config", "user.name", "Test"]);
+        git_ok(&author, &["config", "user.email", "test@example.com"]);
+        std::fs::write(author.join("base.txt"), "main-only\n").unwrap();
+        git_ok(&author, &["add", "."]);
+        git_ok(&author, &["commit", "-m", "base"]);
+        let base_branch = git_ok(&author, &["rev-parse", "--abbrev-ref", "HEAD"])
+            .trim()
+            .to_string();
+        let remote_str = remote_bare.to_string_lossy().into_owned();
+        git_ok(&author, &["remote", "add", "origin", &remote_str]);
+        git_ok(&author, &["push", "origin", &base_branch]);
+
+        // Clone project BEFORE PR commit exists
+        git_ok(&tmp, &["clone", &remote_str, &clone_dir.to_string_lossy()]);
+
+        // Push PR #99 head commit to bare remote
+        git_ok(&author, &["checkout", "-b", "feat/pr99"]);
+        std::fs::write(author.join("pr99_marker.txt"), "pr-99-verified").unwrap();
+        git_ok(&author, &["add", "."]);
+        git_ok(&author, &["commit", "-m", "pr 99"]);
+        let pr99_sha = git_ok(&author, &["rev-parse", "HEAD"]).trim().to_string();
+        git_ok(&author, &["push", "origin", "HEAD:refs/pull/99/head"]);
+
+        let db = Db::open_in_memory().unwrap();
+        let proj = db
+            .upsert_project("demo-wt", "Demo WT", &clone_dir.to_string_lossy(), None)
+            .unwrap();
+        let state = Arc::new(
+            AppState::new(
+                ElivConfig::default(),
+                PathBuf::from("config.toml"),
+                data_dir.clone(),
+                None,
+                db,
+                PtyManager::new(1024),
+                "http://127.0.0.1:7420".to_string(),
+            )
+            .with_memory_secrets(),
+        );
+        let token = state.ui_token.clone();
+        let app = router(Arc::clone(&state), None);
+
+        let read_cmd = if cfg!(windows) {
+            "type pr99_marker.txt"
+        } else {
+            "cat pr99_marker.txt"
+        };
+        let graph = json!({
+            "schema_version": 1,
+            "id": "g-wt-e2e",
+            "name": "PR Scratch Worktree",
+            "nodes": [
+                { "id": "trig", "kind": "trigger.action", "label": "Start", "config": {} },
+                {
+                    "id": "wt",
+                    "kind": "git.worktree",
+                    "label": "Checkout PR",
+                    "config": {
+                        "pr_number": 99,
+                        "fetch_if_missing": true,
+                        "keep_on_failure": false
+                    }
+                },
+                {
+                    "id": "cmd",
+                    "kind": "action.command",
+                    "label": "Read PR Marker",
+                    "config": {
+                        "command": read_cmd,
+                        "read_only": true,
+                        "require_approval": false
+                    }
+                },
+                {
+                    "id": "gate",
+                    "kind": "gate.approval",
+                    "label": "Confirm Cleanup",
+                    "config": { "title": "Proceed?", "payload": { "marker": "{{cmd.stdout}}" } }
+                },
+                {
+                    "id": "notify",
+                    "kind": "notify.eliv",
+                    "label": "Done",
+                    "config": { "title": "Finished", "message": "{{cmd.stdout}}" }
+                }
+            ],
+            "edges": [
+                { "id": "e1", "kind": "flow", "from": "trig", "from_port": "out", "to": "wt", "to_port": "in" },
+                { "id": "e2", "kind": "flow", "from": "wt", "from_port": "out", "to": "cmd", "to_port": "in" },
+                { "id": "e3", "kind": "data", "from": "wt", "from_port": "path", "to": "cmd", "to_port": "cwd" },
+                { "id": "e4", "kind": "flow", "from": "cmd", "from_port": "pass", "to": "gate", "to_port": "in" },
+                { "id": "e5", "kind": "flow", "from": "gate", "from_port": "approved", "to": "notify", "to_port": "in" }
+            ]
+        });
+
+        state
+            .db
+            .create_workflow_template(eliv_core::workflows::NewWorkflowTemplate {
+                id: "tpl-wt-e2e".into(),
+                slug: "wt-e2e".into(),
+                name: "PR Scratch Worktree".into(),
+                description: String::new(),
+                graph_json: graph.to_string(),
+                schema_version: 1,
+                builtin: false,
+            })
+            .unwrap();
+
+        // 1. Run executes git.worktree + action.command inside detached PR checkout, pauses at gate
+        let run_resp = app
+            .clone()
+            .oneshot(req_builder(
+                Method::POST,
+                "/api/workflows/runs",
+                Some(&token),
+                Some(json!({
+                    "template_id": "tpl-wt-e2e",
+                    "project_id": proj.id,
+                    "wait": true
+                })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(run_resp.status(), StatusCode::CREATED);
+        let run_rec: WorkflowRunRecord = serde_json::from_slice(
+            &axum::body::to_bytes(run_resp.into_body(), 64 * 1024)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(run_rec.status, WorkflowRunStatus::WaitingApproval);
+
+        let steps = state.db.list_workflow_run_steps(&run_rec.id).unwrap();
+        let wt_step = steps.iter().find(|s| s.node_id == "wt").unwrap();
+        let wt_out = wt_step.output.as_ref().unwrap();
+        let wt_path_str = wt_out["path"].as_str().unwrap().to_string();
+        assert_eq!(wt_out["commit"], pr99_sha);
+        assert!(
+            std::path::Path::new(&wt_path_str).is_dir(),
+            "scratch worktree must remain alive while paused in WaitingApproval"
+        );
+
+        let cmd_step = steps.iter().find(|s| s.node_id == "cmd").unwrap();
+        assert!(
+            cmd_step.output.as_ref().unwrap()["stdout"]
+                .as_str()
+                .unwrap()
+                .contains("pr-99-verified")
+        );
+        // Source clone remains completely clean!
+        assert!(!clone_dir.join("pr99_marker.txt").exists());
+        assert!(git_ok(&clone_dir, &["status", "--porcelain"]).trim().is_empty());
+
+        // 2. Approve gate -> run completes Succeeded -> scratch worktree automatically cleaned up!
+        let approvals = state
+            .db
+            .list_workflow_approvals(Some(WorkflowApprovalStatus::Pending))
+            .unwrap();
+        let appr = approvals.iter().find(|a| a.run_id == run_rec.id).unwrap();
+        let approve_resp = app
+            .clone()
+            .oneshot(req_builder(
+                Method::POST,
+                &format!("/api/workflows/approvals/{}/decide", appr.id),
+                Some(&token),
+                Some(json!({ "status": "approved", "wait": true })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(approve_resp.status(), StatusCode::OK);
+
+        let final_run = state.db.get_workflow_run(&run_rec.id).unwrap().unwrap();
+        assert_eq!(final_run.status, WorkflowRunStatus::Succeeded);
+        assert!(
+            !std::path::Path::new(&wt_path_str).exists(),
+            "scratch worktree must be automatically removed once run succeeds"
+        );
+        let wt_list = git_ok(&clone_dir, &["worktree", "list"]);
+        assert!(!wt_list.contains(&wt_path_str));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 }

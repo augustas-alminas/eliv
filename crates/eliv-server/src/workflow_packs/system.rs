@@ -60,25 +60,18 @@ async fn run_command_action(runtime: &StepRuntime, ctx: &StepContext) -> StepOut
     }
 
     let project = runtime.resolve_project(ctx).ok();
-    let cwd_sub = ctx
-        .inputs
-        .get("cwd")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
-    let work_dir = match (&project, cwd_sub) {
-        (Some(p), Some(sub)) => {
-            let sub_path = PathBuf::from(&sub);
-            if sub_path.is_absolute() {
-                sub_path
-            } else {
-                Path::new(&p.root_path).join(sub_path)
-            }
+    let work_dir = match runtime.resolve_workspace_dir_override(ctx, "cwd") {
+        Ok(Some(dir)) => dir,
+        Ok(None) => match &project {
+            Some(p) => PathBuf::from(&p.root_path),
+            None => std::env::current_dir().unwrap_or_else(|_| runtime.state.data_dir.clone()),
+        },
+        Err(err) => {
+            return StepOutcome::Failed {
+                error: err,
+                trace: None,
+            };
         }
-        (Some(p), None) => PathBuf::from(&p.root_path),
-        (None, Some(sub)) => PathBuf::from(sub),
-        (None, None) => std::env::current_dir().unwrap_or_else(|_| runtime.state.data_dir.clone()),
     };
     if !work_dir.is_dir() {
         return StepOutcome::Failed {

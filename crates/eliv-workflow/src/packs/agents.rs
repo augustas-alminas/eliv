@@ -48,6 +48,7 @@ impl WorkflowPack for AgentsPack {
                     param_in("model", "Model", TYPE_ELIV_MODEL, WidgetKind::DynamicEnum, "Model identifier override.", Some(json!(""))),
                     param_in("harness", "Local harness", TYPE_ELIV_HARNESS, WidgetKind::DynamicEnum, "CLI harness (for `local_pty`).", Some(json!("pi"))),
                     param_in("profile", "Local profile", TYPE_ELIV_PROFILE, WidgetKind::DynamicEnum, "Configured ELIV profile (for `local_pty`).", Some(json!(""))),
+                    param_in("workspace_dir", "Workspace dir", TYPE_TEXT, WidgetKind::Text, "Optional workspace directory override (e.g. wired from `git.worktree.path`).", Some(json!(""))),
                     param_in("context_mode", "Context mode", TYPE_AGENT_CONTEXT_MODE, WidgetKind::EnumSelect, "Include workspace summary or instructions only.", Some(json!("workspace"))),
                     param_in("instructions", "Instructions", TYPE_TEXT, WidgetKind::Multiline, "Task instructions (supports `{{node.field}}` templating).", Some(json!(""))),
                     param_in("outputs", "Exit ports", TYPE_JSON, WidgetKind::OutputPorts, "Named structured exit ports with JSON Schemas.", Some(json!([{"port": "done", "label": "Done"}]))),

@@ -7,6 +7,10 @@
 use crate::routes::ApiError;
 use crate::state::AppState;
 use crate::workflow_packs::ServerStepPackRegistry;
+use crate::workflow_packs::git::{
+    ScratchWorktreeHandle, cleanup_orphaned_worktrees_sync, remove_scratch_worktree_sync,
+    run_worktrees_dir,
+};
 use crate::workflows::build_live_type_registry;
 use eliv_core::types::{ProjectRecord, ServerEvent, SessionKind, SessionRecord};
 use eliv_core::workflows::{
@@ -23,7 +27,7 @@ use eliv_workflow::{
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{oneshot, watch};
@@ -47,6 +51,7 @@ pub struct WorkflowCoordinator {
     step_packs: ServerStepPackRegistry,
     pty_waiters: Arc<Mutex<HashMap<String, oneshot::Sender<WorkflowPtyCompletion>>>>,
     active_cancels: Arc<Mutex<HashMap<String, watch::Sender<bool>>>>,
+    scratch_worktrees: Arc<Mutex<HashMap<String, Vec<ScratchWorktreeHandle>>>>,
     #[cfg(test)]
     api_transport_override: Option<Arc<dyn eliv_workflow::ApiHttpTransport>>,
     #[cfg(test)]
@@ -68,6 +73,7 @@ impl WorkflowCoordinator {
             step_packs: ServerStepPackRegistry::with_builtins(),
             pty_waiters: Arc::new(Mutex::new(HashMap::new())),
             active_cancels: Arc::new(Mutex::new(HashMap::new())),
+            scratch_worktrees: Arc::new(Mutex::new(HashMap::new())),
             #[cfg(test)]
             api_transport_override: None,
             #[cfg(test)]
@@ -132,6 +138,73 @@ impl WorkflowCoordinator {
             .lock()
             .expect("workflow pty waiters mutex poisoned")
             .remove(session_id);
+    }
+
+    pub(crate) fn register_scratch_worktree(&self, run_id: &str, handle: ScratchWorktreeHandle) {
+        self.scratch_worktrees
+            .lock()
+            .expect("workflow scratch worktrees mutex poisoned")
+            .entry(run_id.to_string())
+            .or_default()
+            .push(handle);
+    }
+
+    pub(crate) async fn cleanup_run_worktrees(
+        &self,
+        run_id: &str,
+        status: WorkflowRunStatus,
+    ) {
+        if matches!(
+            status,
+            WorkflowRunStatus::Queued
+                | WorkflowRunStatus::Running
+                | WorkflowRunStatus::WaitingApproval
+        ) {
+            return;
+        }
+        let to_remove: Vec<ScratchWorktreeHandle> = {
+            let mut guard = self
+                .scratch_worktrees
+                .lock()
+                .expect("workflow scratch worktrees mutex poisoned");
+            let Some(handles) = guard.remove(run_id) else {
+                return;
+            };
+            let mut remove_now = Vec::new();
+            let mut keep = Vec::new();
+            for h in handles {
+                if status == WorkflowRunStatus::Failed && h.keep_on_failure {
+                    keep.push(h);
+                } else {
+                    remove_now.push(h);
+                }
+            }
+            if !keep.is_empty() {
+                guard.insert(run_id.to_string(), keep);
+            }
+            remove_now
+        };
+        if to_remove.is_empty() {
+            return;
+        }
+        let _ = tokio::task::spawn_blocking(move || {
+            for handle in &to_remove {
+                remove_scratch_worktree_sync(handle);
+            }
+        })
+        .await;
+    }
+
+    /// Sweeps `<data_dir>/workflow-worktrees/` on daemon boot to remove any orphaned scratch
+    /// worktrees from terminal or deleted runs while leaving paused/resumable runs untouched.
+    pub fn spawn_worktree_orphan_sweep(&self, state: &Arc<AppState>) {
+        let st = Arc::clone(state);
+        tokio::task::spawn_blocking(move || {
+            let removed = cleanup_orphaned_worktrees_sync(&st.data_dir, &st.db);
+            if removed > 0 {
+                info!(removed, "cleaned up orphaned workflow scratch worktrees on boot");
+            }
+        });
     }
 
     /// Notifies a waiting `local_pty` workflow step when a `SessionKind::Workflow` session finishes its turn.
@@ -505,6 +578,9 @@ impl WorkflowCoordinator {
             .map_err(|e| ApiError::internal(e.to_string()))?
             .unwrap_or(run);
 
+        self.cleanup_run_worktrees(run_id, WorkflowRunStatus::Cancelled)
+            .await;
+
         let _ = state.events_tx.send(ServerEvent::WorkflowRunUpdated {
             run: updated.clone(),
         });
@@ -682,6 +758,7 @@ impl WorkflowCoordinator {
         }
 
         if let Ok(Some(updated)) = state.db.get_workflow_run(&run.id) {
+            self.cleanup_run_worktrees(&run.id, updated.status).await;
             if updated.status == WorkflowRunStatus::WaitingApproval
                 && let Ok(pending) = state
                     .db
@@ -824,6 +901,70 @@ impl StepRuntime {
             }
         }
         list
+    }
+
+    /// Resolves and validates an optional directory override input (such as `workspace_dir` or
+    /// `cwd`), allowing subdirectories of the bound project root OR any scratch worktree created
+    /// for `ctx.run_id` under `<data_dir>/workflow-worktrees/<run_id>/`.
+    pub(crate) fn resolve_workspace_dir_override(
+        &self,
+        ctx: &StepContext,
+        input_key: &str,
+    ) -> Result<Option<PathBuf>, String> {
+        let Some(raw) = ctx
+            .inputs
+            .get(input_key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            return Ok(None);
+        };
+
+        let project = self.resolve_project(ctx).ok();
+        let raw_path = PathBuf::from(raw);
+        let candidate = if raw_path.is_absolute() {
+            raw_path
+        } else if let Some(ref proj) = project {
+            Path::new(&proj.root_path).join(raw_path)
+        } else {
+            raw_path
+        };
+
+        if !candidate.is_dir() {
+            return Err(format!(
+                "Directory for '{input_key}' does not exist: {}",
+                candidate.display()
+            ));
+        }
+
+        let canon_target = std::fs::canonicalize(&candidate)
+            .map_err(|e| format!("Failed to resolve '{input_key}' path: {e}"))?;
+
+        // Allow any scratch worktree owned by this workflow run.
+        let run_wt_root = run_worktrees_dir(&self.state.data_dir, &ctx.run_id);
+        if run_wt_root.is_dir()
+            && let Ok(canon_wt) = std::fs::canonicalize(&run_wt_root)
+            && canon_target.starts_with(&canon_wt)
+        {
+            return Ok(Some(canon_target));
+        }
+
+        // Allow subdirectories within the bound project root.
+        if let Some(ref proj) = project {
+            let canon_proj = std::fs::canonicalize(&proj.root_path)
+                .map_err(|e| format!("Failed to resolve project root: {e}"))?;
+            if canon_target.starts_with(&canon_proj) {
+                return Ok(Some(canon_target));
+            }
+            return Err(format!(
+                "Directory '{}' is outside project '{}' and this run's scratch worktrees",
+                candidate.display(),
+                proj.name
+            ));
+        }
+
+        Ok(Some(canon_target))
     }
 }
 

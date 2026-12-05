@@ -5,6 +5,7 @@
 
 pub(crate) mod agents;
 pub(crate) mod eliv_pack;
+pub(crate) mod git;
 pub(crate) mod github;
 pub(crate) mod system;
 
@@ -37,6 +38,7 @@ impl ServerStepPackRegistry {
         let mut reg = Self::default();
         reg.register(Arc::new(agents::AgentsStepPack));
         reg.register(Arc::new(eliv_pack::ElivStepPack));
+        reg.register(Arc::new(git::GitStepPack));
         reg.register(Arc::new(github::GithubStepPack));
         reg.register(Arc::new(system::SystemStepPack));
         reg

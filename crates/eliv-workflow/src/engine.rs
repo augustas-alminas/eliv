@@ -684,16 +684,27 @@ impl WorkflowEngine {
                 }
 
                 // Replay already-succeeded checkpoint on retry/resume (zero upstream re-execution!).
+                // Exception: ephemeral `git.worktree` scratch directories cleaned up after a prior
+                // failure must be re-created if their checkout path no longer exists on disk.
                 if let Some(prev) = checkpoints.get(&node.id)
                     && prev.status == WorkflowStepStatus::Succeeded
                 {
-                    for port in &prev.selected_ports {
-                        active_ports.insert((node.id.clone(), port.clone()));
+                    let stale_worktree = node.kind == "git.worktree"
+                        && prev
+                            .output
+                            .as_ref()
+                            .and_then(|o| o.get("path"))
+                            .and_then(Value::as_str)
+                            .is_some_and(|p| !std::path::Path::new(p).is_dir());
+                    if !stale_worktree {
+                        for port in &prev.selected_ports {
+                            active_ports.insert((node.id.clone(), port.clone()));
+                        }
+                        if let Some(ref out) = prev.output {
+                            node_outputs.insert(node.id.clone(), out.clone());
+                        }
+                        continue;
                     }
-                    if let Some(ref out) = prev.output {
-                        node_outputs.insert(node.id.clone(), out.clone());
-                    }
-                    continue;
                 }
 
                 // Effective state (combining node state + enclosing Container states)
