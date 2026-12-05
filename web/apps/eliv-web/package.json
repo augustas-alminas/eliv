@@ -20,6 +20,7 @@
     "highlight.js": "^11.12.0",
     "marked": "^18.2.1",
     "mermaid": "^12.3.0",
+    "veil-graph": "workspace:*",
     "veil-tokens": "workspace:*",
     "veil-ui": "workspace:*"
   },

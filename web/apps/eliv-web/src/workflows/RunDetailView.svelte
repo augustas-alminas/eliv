@@ -1,6 +1,19 @@
 <script lang="ts">
-  import { Button, Empty, JsonTree, Notice, Segmented, Status, Tag, Time, useToaster, type Segment } from 'veil-ui';
-  import { parseGraphJson, startDragWidth, useWorkbench, type WorkflowRunStepRecord } from '$core';
+  import {
+    ActivityRail,
+    Button,
+    Empty,
+    JsonTree,
+    Notice,
+    Segmented,
+    Status,
+    Tag,
+    Time,
+    useToaster,
+    type ActivityRailItem,
+    type Segment,
+  } from 'veil-ui';
+  import { parseGraphJson, useWorkbench, type WorkflowRunStepRecord } from '$core';
   import { CanvasControl } from './canvas-control.svelte';
   import WorkflowCanvas from './WorkflowCanvas.svelte';
 
@@ -10,36 +23,16 @@
     { value: 'io', label: 'I / O' },
   ];
 
+  const INSPECTOR_ITEMS: readonly ActivityRailItem[] = [{ id: 'step', label: 'Step inspector', icon: 'sliders' }];
+
   const store = useWorkbench();
   const toaster = useToaster();
   const canvasCtrl = new CanvasControl();
 
-  const DEFAULT_INSPECTOR_WIDTH = 360;
-
   let inspectorOpen = $state(true);
-  let inspectorWidth = $state(DEFAULT_INSPECTOR_WIDTH);
-  let resizingInspector = $state(false);
+  let inspectorWidth = $state(360);
   let stepTab = $state<'overview' | 'trace' | 'io'>('overview');
   let retrying = $state(false);
-
-  function onResizeInspector(event: PointerEvent): void {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    resizingInspector = true;
-    const maxW = Math.max(260, Math.min(680, Math.floor(globalThis.innerWidth * 0.55)));
-    startDragWidth(
-      event,
-      inspectorWidth,
-      -1,
-      { min: 260, max: maxW },
-      (w) => {
-        inspectorWidth = w;
-      },
-      () => {
-        resizingInspector = false;
-      },
-    );
-  }
 
   const detail = $derived(store.workflows.activeRunDetail);
   const graph = $derived(detail === null ? null : parseGraphJson(detail.run.graph_snapshot));
@@ -118,19 +111,16 @@
             Retry from step
           </Button>
         {/if}
-        <Button variant={inspectorOpen ? 'secondary' : 'ghost'} size="sm" icon="sliders" onclick={() => (inspectorOpen = !inspectorOpen)}>
-          Inspector
-        </Button>
       </div>
     </header>
 
     {#if detail.run.error_message !== null}
-      <div style:padding="8px 12px">
+      <div class="eliv-wf-banner-pad">
         <Notice tone="fail" title="Run failed">{detail.run.error_message}</Notice>
       </div>
     {/if}
 
-    <div class="eliv-wf-studio-body" data-resizing={resizingInspector ? '' : undefined}>
+    <div class="eliv-wf-studio-body">
       <WorkflowCanvas
         {graph}
         rootName={detail.run.trigger_summary}
@@ -140,80 +130,81 @@
         {stepByNodeId}
       />
 
-      {#if inspectorOpen}
-        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-        <div
-          class="eliv-wf-insp-handle"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize step inspector"
-          data-resizing={resizingInspector ? '' : undefined}
-          onpointerdown={onResizeInspector}
-          ondblclick={() => (inspectorWidth = DEFAULT_INSPECTOR_WIDTH)}
-        ></div>
-        <aside class="eliv-wf-inspector" aria-label="Step inspector" style:width={`${String(inspectorWidth)}px`}>
-          <header class="eliv-wf-inspector-head">
-            <div style:min-width="0">
-              <div class="eliv-wf-inspector-title">{selectedStep?.node_id ?? 'Run summary'}</div>
-              {#if selectedStep !== null}<Tag face="mono">{selectedStep.node_kind}</Tag>{/if}
-            </div>
-            <Button variant="ghost" size="sm" icon="x" label="Collapse inspector" onclick={() => (inspectorOpen = false)} />
-          </header>
-
-          <div class="eliv-wf-inspector-tabs">
-            <Segmented
-              label="Step inspector tab"
-              value={stepTab}
-              segments={STEP_TABS}
-              onchange={(v) => {
-                if (v === 'overview' || v === 'trace' || v === 'io') stepTab = v;
-              }}
-            />
-          </div>
-
-          <div class="eliv-wf-inspector-body">
-            {#if selectedStep === null}
-              <p class="eliv-wf-sub">Click any node in the graph to inspect its checkpoint.</p>
-            {:else if stepTab === 'overview'}
-              <div class="eliv-wf-row">
+      <ActivityRail
+        side="right"
+        items={INSPECTOR_ITEMS}
+        bind:active={() => (inspectorOpen ? 'step' : null), (next) => (inspectorOpen = next !== null)}
+        bind:width={inspectorWidth}
+        minWidth={260}
+        maxWidth={560}
+        label="Step inspector"
+        panelTitle={selectedStep?.node_id ?? 'Run summary'}
+      >
+        {#snippet children()}
+          <div class="eliv-wf-drawer-pane">
+            {#if selectedStep !== null}
+              <div class="eliv-wf-insp-meta-head">
+                <Tag face="mono">{selectedStep.node_kind}</Tag>
                 <Status tone={statusTone(selectedStep.status)}>{selectedStep.status}</Status>
-                <Tag face="mono">attempt #{String(selectedStep.attempt)}</Tag>
-                {#if selectedStep.turns_used > 0}<Tag face="mono">{String(selectedStep.turns_used)} turns</Tag>{/if}
               </div>
-              {#if selectedStep.selected_ports.length > 0}
-                <div class="eliv-wf-row">
-                  <span class="eliv-wf-sub">Chosen exit:</span>
-                  {#each selectedStep.selected_ports as port (port)}
-                    <Tag face="mono">{port}</Tag>
-                  {/each}
-                </div>
-              {/if}
-              {#if selectedStep.started_at !== null}
-                <div class="eliv-wf-sub">Started <Time value={selectedStep.started_at} mode="relative" /></div>
-              {/if}
-              {#if selectedStep.session_id !== null}
-                <Button variant="secondary" size="sm" icon="terminal" onclick={() => store.selectSession(selectedStep.session_id ?? '')}>
-                  Inspect worker session
-                </Button>
-              {/if}
-              {#if selectedStep.error_message !== null}
-                <Notice tone="fail" title="Step failed">{selectedStep.error_message}</Notice>
-              {/if}
-            {:else if stepTab === 'trace'}
-              {#if selectedStep.trace !== null && selectedStep.trace !== undefined}
-                <JsonTree label="Step execution trace" value={selectedStep.trace} />
-              {:else}
-                <p class="eliv-wf-sub">No tool trace recorded for this step.</p>
-              {/if}
-            {:else}
-              <strong>Input</strong>
-              <pre class="eliv-wf-pre">{JSON.stringify(selectedStep.input ?? {}, null, 2)}</pre>
-              <strong>Output</strong>
-              <pre class="eliv-wf-pre">{JSON.stringify(selectedStep.output ?? {}, null, 2)}</pre>
             {/if}
+
+            <div class="eliv-wf-drawer-pivot">
+              <Segmented
+                label="Step inspector tab"
+                size="sm"
+                full
+                value={stepTab}
+                segments={STEP_TABS}
+                onchange={(v) => {
+                  if (v === 'overview' || v === 'trace' || v === 'io') stepTab = v;
+                }}
+              />
+            </div>
+
+            <div class="eliv-wf-inspector-body">
+              {#if selectedStep === null}
+                <p class="eliv-wf-sub">Click any node in the graph to inspect its checkpoint.</p>
+              {:else if stepTab === 'overview'}
+                <div class="eliv-wf-row">
+                  <Tag face="mono">attempt #{String(selectedStep.attempt)}</Tag>
+                  {#if selectedStep.turns_used > 0}<Tag face="mono">{String(selectedStep.turns_used)} turns</Tag>{/if}
+                </div>
+                {#if selectedStep.selected_ports.length > 0}
+                  <div class="eliv-wf-row">
+                    <span class="eliv-wf-sub">Chosen exit:</span>
+                    {#each selectedStep.selected_ports as port (port)}
+                      <Tag face="mono">{port}</Tag>
+                    {/each}
+                  </div>
+                {/if}
+                {#if selectedStep.started_at !== null}
+                  <div class="eliv-wf-sub">Started <Time value={selectedStep.started_at} mode="relative" /></div>
+                {/if}
+                {#if selectedStep.session_id !== null}
+                  <Button variant="secondary" size="sm" icon="terminal" onclick={() => store.selectSession(selectedStep.session_id ?? '')}>
+                    Inspect worker session
+                  </Button>
+                {/if}
+                {#if selectedStep.error_message !== null}
+                  <Notice tone="fail" title="Step failed">{selectedStep.error_message}</Notice>
+                {/if}
+              {:else if stepTab === 'trace'}
+                {#if selectedStep.trace !== null && selectedStep.trace !== undefined}
+                  <JsonTree label="Step execution trace" value={selectedStep.trace} />
+                {:else}
+                  <p class="eliv-wf-sub">No tool trace recorded for this step.</p>
+                {/if}
+              {:else}
+                <span class="eliv-wf-insp-sec">Input</span>
+                <pre class="eliv-wf-pre">{JSON.stringify(selectedStep.input ?? {}, null, 2)}</pre>
+                <span class="eliv-wf-insp-sec">Output</span>
+                <pre class="eliv-wf-pre">{JSON.stringify(selectedStep.output ?? {}, null, 2)}</pre>
+              {/if}
+            </div>
           </div>
-        </aside>
-      {/if}
+        {/snippet}
+      </ActivityRail>
     </div>
   {/if}
 </div>

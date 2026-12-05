@@ -1,353 +1,289 @@
-/* oxlint-disable prefer-readonly-parameter-types -- builds context menu actions bound to live canvas callbacks */
-import type { IconName } from 'veil-ui';
-import type { CanvasPoint, GraphNode, NodeGroup, WorkflowCatalogSnapshot, WorkflowGraph } from '$core';
+/* oxlint-disable prefer-readonly-parameter-types -- builds veil-ui MenuEntry lists for canvas context menus */
+import type { GraphDocument, GraphPoint } from 'veil-graph';
+import type { MenuEntry } from 'veil-ui';
+import type { GraphNode, WorkflowCatalogSnapshot, WorkflowGraph } from '$core';
 import type { CanvasControl } from './canvas-control.svelte';
 
-export type ContextMenuItem =
-  | { readonly kind: 'sep'; readonly id: string }
-  | {
-      readonly kind: 'action';
-      readonly id: string;
-      readonly label: string;
-      readonly icon?: IconName;
-      readonly shortcut?: string;
-      readonly danger?: boolean;
-      readonly disabled?: boolean;
-      readonly checked?: boolean;
-      readonly run: () => void;
-    };
-
-export type CanvasContextTarget =
-  | { readonly kind: 'stage'; readonly worldPos: CanvasPoint; readonly screenPos: CanvasPoint }
-  | { readonly kind: 'node'; readonly nodeId: string }
-  | { readonly kind: 'edge'; readonly edgeId: string }
-  | { readonly kind: 'group'; readonly groupId: string };
-
-export interface CanvasMenuContext {
-  readonly target: CanvasContextTarget;
+export interface CanvasMenuCallbacks {
   readonly graph: WorkflowGraph;
+  readonly doc: GraphDocument;
   readonly catalog: WorkflowCatalogSnapshot | null;
   readonly ctrl: CanvasControl;
-  readonly readOnly: boolean;
+  readonly readonly: boolean;
   readonly onChange: (next: WorkflowGraph) => void;
-  readonly onFit: () => void;
   readonly onOpenInfo?: (() => void) | undefined;
   readonly onEnterSubgraph?: ((nodeId: string) => void) | undefined;
-  readonly onRequestAddNode?: ((worldPos: CanvasPoint, screenPos: CanvasPoint) => void) | undefined;
+  readonly onRequestAddNode?: ((worldPos: GraphPoint, screenPos: GraphPoint) => void) | undefined;
 }
 
-interface ActionOpts {
-  readonly icon?: IconName;
-  readonly shortcut?: string;
-  readonly danger?: boolean;
-  readonly disabled?: boolean;
-  readonly checked?: boolean;
-}
-
-function act(id: string, label: string, run: () => void, opts: ActionOpts = {}): ContextMenuItem {
-  return { kind: 'action', id, label, run, ...opts };
-}
-
-function sep(id: string): ContextMenuItem {
-  return { kind: 'sep', id };
-}
-
-function toggleNodeCollapsed(graph: WorkflowGraph, nodeId: string): WorkflowGraph {
-  const nextNodes: GraphNode[] = [];
-  for (const n of graph.nodes) {
-    nextNodes.push(n.id === nodeId ? { ...n, collapsed: !n.collapsed } : n);
-  }
-  return { ...graph, nodes: nextNodes };
-}
-
-function stageEditItems(
-  ctx: CanvasMenuContext,
-  worldPos: CanvasPoint,
-  screenPos: CanvasPoint,
-): readonly ContextMenuItem[] {
-  const { graph, ctrl, readOnly, onChange, onRequestAddNode } = ctx;
-  if (readOnly) return [];
+function stageEditEntries(cb: CanvasMenuCallbacks, worldPos: GraphPoint, screenPos: GraphPoint): MenuEntry[] {
+  const { graph, ctrl, onChange, onRequestAddNode } = cb;
   return [
-    act(
-      'add-node',
-      'Add node…',
-      () => {
+    {
+      label: 'Add node…',
+      icon: 'plus',
+      shortcut: 'Shift+A',
+      act: () => {
         onRequestAddNode?.(worldPos, screenPos);
       },
-      { icon: 'plus', shortcut: 'Shift+A' },
-    ),
-    act(
-      'paste',
-      'Paste',
-      () => {
+    },
+    {
+      label: 'Paste',
+      icon: 'copy',
+      shortcut: 'Ctrl+V',
+      ...(ctrl.clipboard === null ? { disabled: true as const } : {}),
+      act: () => {
         ctrl.pasteSelection(graph, onChange);
       },
-      {
-        icon: 'copy',
-        shortcut: 'Ctrl+V',
-        disabled: ctrl.clipboard === null,
+    },
+    'separator',
+    {
+      label: 'Select all nodes',
+      ...(graph.nodes.length === 0 ? { disabled: true as const } : {}),
+      act: () => {
+        ctrl.view.clearSelection();
+        ctrl.view.selectedNodes = new Set(graph.nodes.map((n) => n.id));
       },
-    ),
-    sep('sep-stage-1'),
-    act(
-      'select-all',
-      'Select all nodes',
-      () => {
-        ctrl.selectAllNodes(graph);
-      },
-      { disabled: graph.nodes.length === 0 },
-    ),
+    },
   ];
 }
 
-function buildStageItems(
-  ctx: CanvasMenuContext,
-  worldPos: CanvasPoint,
-  screenPos: CanvasPoint,
-): readonly ContextMenuItem[] {
-  const { ctrl, readOnly, onFit } = ctx;
-  const items: ContextMenuItem[] = [
-    ...stageEditItems(ctx, worldPos, screenPos),
-    act('fit', 'Fit view', onFit, { shortcut: 'F' }),
-    act('reset-zoom', 'Reset zoom (100%)', () => {
-      ctrl.resetZoom(ctrl.stageWidth, ctrl.stageHeight);
-    }),
-    sep('sep-stage-2'),
-    act(
-      'toggle-map',
-      'Show minimap',
-      () => {
-        ctrl.showMinimap = !ctrl.showMinimap;
+export function buildStageMenu(
+  cb: CanvasMenuCallbacks,
+  worldPos: GraphPoint,
+  screenPos: GraphPoint,
+): readonly MenuEntry[] {
+  const { doc, ctrl, readonly } = cb;
+  const entries: MenuEntry[] = readonly ? [] : stageEditEntries(cb, worldPos, screenPos);
+  entries.push(
+    {
+      label: 'Fit view',
+      shortcut: 'F',
+      act: () => {
+        ctrl.view.fitToStage(doc);
       },
-      {
-        shortcut: 'M',
-        checked: ctrl.showMinimap,
+    },
+    {
+      label: 'Reset zoom (100%)',
+      act: () => {
+        ctrl.view.resetZoom();
       },
-    ),
-    act(
-      'toggle-wires',
-      'Show wires',
-      () => {
-        ctrl.showWires = !ctrl.showWires;
+    },
+    'separator',
+    {
+      label: 'Show minimap',
+      checked: ctrl.view.showMinimap,
+      act: () => {
+        ctrl.view.showMinimap = !ctrl.view.showMinimap;
       },
-      { checked: ctrl.showWires },
-    ),
-  ];
-  if (!readOnly) {
-    items.push(
-      act(
-        'toggle-grid',
-        'Snap to grid',
-        () => {
-          ctrl.snapToGrid = !ctrl.snapToGrid;
-        },
-        { checked: ctrl.snapToGrid },
-      ),
-    );
+    },
+    {
+      label: 'Show wires',
+      checked: ctrl.view.showWires,
+      act: () => {
+        ctrl.view.showWires = !ctrl.view.showWires;
+      },
+    },
+  );
+  if (!readonly) {
+    entries.push({
+      label: 'Snap to grid',
+      checked: ctrl.view.snapToGrid,
+      act: () => {
+        ctrl.view.snapToGrid = !ctrl.view.snapToGrid;
+      },
+    });
   }
-  return items;
+  return entries;
 }
 
-function nodeStateItems(ctx: CanvasMenuContext, node: GraphNode): readonly ContextMenuItem[] {
-  const { graph, ctrl, onChange } = ctx;
+function nodeStateEntries(cb: CanvasMenuCallbacks, node: GraphNode): MenuEntry[] {
+  const { graph, ctrl, onChange } = cb;
   return [
-    sep('sep-node-1'),
-    act(
-      'bypass',
-      node.state === 'bypass' ? 'Enable node' : 'Bypass',
-      () => {
-        ctrl.applyState(graph, node.state === 'bypass' ? 'normal' : 'bypass', onChange);
+    {
+      label: node.state === 'bypass' ? 'Clear bypass' : 'Bypass',
+      checked: node.state === 'bypass',
+      act: () => {
+        ctrl.setSelectionState(graph, node.state === 'bypass' ? 'normal' : 'bypass', onChange);
       },
-      { shortcut: 'Ctrl+B' },
-    ),
-    act('mute', node.state === 'mute' ? 'Unmute' : 'Mute', () => {
-      ctrl.applyState(graph, node.state === 'mute' ? 'normal' : 'mute', onChange);
-    }),
-    act(
-      'pin',
-      node.pinned ? 'Unpin position' : 'Pin position',
-      () => {
-        ctrl.togglePin(graph, onChange);
+    },
+    {
+      label: node.state === 'mute' ? 'Unmute' : 'Mute',
+      checked: node.state === 'mute',
+      act: () => {
+        ctrl.setSelectionState(graph, node.state === 'mute' ? 'normal' : 'mute', onChange);
       },
-      { icon: 'pin' },
-    ),
-    act(
-      'collapse',
-      node.collapsed ? 'Expand node' : 'Collapse node',
-      () => {
-        onChange(toggleNodeCollapsed(graph, node.id));
+    },
+    {
+      label: node.pinned ? 'Unpin position' : 'Pin position',
+      icon: 'pin',
+      checked: node.pinned,
+      act: () => {
+        ctrl.toggleSelectionPin(graph, onChange);
       },
-      {
-        icon: 'fold',
-      },
-    ),
+    },
   ];
 }
 
-function nodeStructureItems(ctx: CanvasMenuContext, node: GraphNode): readonly ContextMenuItem[] {
-  const { graph, catalog, ctrl, onChange, onEnterSubgraph } = ctx;
-  if (ctrl.selectedNodes.size >= 2) {
-    return [
-      sep('sep-node-group'),
-      act(
-        'group',
-        'Group into container',
-        () => {
-          ctrl.groupSelection(graph, onChange);
-        },
-        { icon: 'layers', shortcut: 'Ctrl+G' },
-      ),
-      act(
-        'subgraph',
-        'Convert to subgraph',
-        () => {
-          ctrl.packSubgraph(graph, catalog, onChange);
-        },
-        { icon: 'box' },
-      ),
-    ];
+function nodeStructureEntries(cb: CanvasMenuCallbacks, node: GraphNode): MenuEntry[] {
+  const { graph, catalog, ctrl, onChange } = cb;
+  const entries: MenuEntry[] = [];
+  if (node.kind === 'agent' || node.kind === 'logic.router') {
+    entries.push({
+      label: 'Add branch / exit port',
+      icon: 'plus',
+      act: () => {
+        ctrl.addDynamicBranch(graph, node.id, onChange);
+      },
+    });
+  }
+  entries.push('separator', {
+    label: 'Group selection',
+    icon: 'layers',
+    act: () => {
+      ctrl.groupSelection(graph, onChange);
+    },
+  });
+  if (ctrl.view.selectedNodes.size >= 2) {
+    entries.push({
+      label: 'Pack into subgraph',
+      icon: 'box',
+      act: () => {
+        ctrl.packSelection(graph, catalog, onChange);
+      },
+    });
   }
   if (node.kind === 'workflow.subgraph') {
-    return [
-      sep('sep-node-sub'),
-      act(
-        'enter-sub',
-        'Enter subgraph',
-        () => {
-          onEnterSubgraph?.(node.id);
-        },
-        { icon: 'external' },
-      ),
-      act(
-        'unpack-sub',
-        'Unpack subgraph',
-        () => {
-          ctrl.unpackSelectedSubgraph(graph, onChange);
-        },
-        { icon: 'fold' },
-      ),
-    ];
+    entries.push({
+      label: 'Unpack subgraph',
+      icon: 'box',
+      act: () => {
+        ctrl.unpackSelectedSubgraph(graph, onChange);
+      },
+    });
   }
-  return [];
+  entries.push('separator', {
+    label: 'Delete',
+    icon: 'trash',
+    danger: true,
+    shortcut: 'Del',
+    act: () => {
+      ctrl.deleteSelection(graph, onChange);
+    },
+  });
+  return entries;
 }
 
-function nodeEditItems(ctx: CanvasMenuContext, node: GraphNode, count: number): readonly ContextMenuItem[] {
-  const { graph, ctrl, onChange } = ctx;
-  const multi = count >= 2;
-  return [
-    act(
-      'rename',
-      'Rename',
-      () => {
-        ctrl.renamingNodeId = node.id;
+function nodeLeadEntries(cb: CanvasMenuCallbacks, node: GraphNode): MenuEntry[] {
+  const entries: MenuEntry[] = [];
+  if (cb.onOpenInfo !== undefined) {
+    entries.push({ label: 'Inspect node', icon: 'sliders', act: cb.onOpenInfo });
+  }
+  const hasSub =
+    (node.kind === 'workflow.subgraph' || node.kind === 'logic.for_each') &&
+    node.subgraph !== null &&
+    node.subgraph !== undefined;
+  if (hasSub) {
+    entries.push({
+      label: 'Enter subgraph',
+      icon: 'layers',
+      act: () => {
+        cb.onEnterSubgraph?.(node.id);
       },
-      { shortcut: 'F2', disabled: multi },
-    ),
-    act(
-      'duplicate',
-      multi ? `Duplicate (${String(count)})` : 'Duplicate',
-      () => {
+    });
+  }
+  return entries;
+}
+
+export function buildNodeMenu(cb: CanvasMenuCallbacks, nodeId: string): readonly MenuEntry[] {
+  const { graph, ctrl, readonly, onChange } = cb;
+  const node = graph.nodes.find((n) => n.id === nodeId);
+  if (node === undefined) return [];
+  const entries = nodeLeadEntries(cb, node);
+  if (readonly) return entries;
+  if (entries.length > 0) entries.push('separator');
+
+  entries.push(
+    {
+      label: 'Rename',
+      shortcut: 'F2',
+      act: () => {
+        ctrl.view.renamingNodeId = nodeId;
+      },
+    },
+    {
+      label: node.collapsed ? 'Expand' : 'Collapse',
+      act: () => {
+        ctrl.toggleNodeCollapsed(graph, nodeId, onChange);
+      },
+    },
+    {
+      label: 'Duplicate',
+      icon: 'copy',
+      shortcut: 'Ctrl+D',
+      act: () => {
         ctrl.duplicateSelection(graph, onChange);
       },
-      { icon: 'copy' },
-    ),
-    act(
-      'copy',
-      'Copy',
-      () => {
-        ctrl.copySelection(graph);
-      },
-      { shortcut: 'Ctrl+C' },
-    ),
-  ];
-}
-
-function buildNodeItems(ctx: CanvasMenuContext, node: GraphNode): readonly ContextMenuItem[] {
-  const { graph, ctrl, readOnly, onChange, onOpenInfo } = ctx;
-  const inspect = act(
-    'inspect',
-    'Inspect node',
-    () => {
-      onOpenInfo?.();
     },
-    { icon: 'sliders', shortcut: 'I' },
+    'separator',
+    ...nodeStateEntries(cb, node),
+    ...nodeStructureEntries(cb, node),
   );
-  if (readOnly) return [inspect];
-  const count = ctrl.selectedNodes.size;
+  return entries;
+}
+
+export function buildGroupMenu(cb: CanvasMenuCallbacks, groupId: string): readonly MenuEntry[] {
+  const { graph, ctrl, readonly, onChange } = cb;
+  const group = graph.groups.find((g) => g.id === groupId);
+  if (group === undefined || readonly) return [];
   return [
-    inspect,
-    ...nodeEditItems(ctx, node, count),
-    ...nodeStateItems(ctx, node),
-    ...nodeStructureItems(ctx, node),
-    sep('sep-node-del'),
-    act(
-      'delete',
-      count >= 2 ? `Delete ${String(count)} nodes` : 'Delete node',
-      () => {
+    {
+      label: group.state === 'bypass' ? 'Clear bypass' : 'Bypass group',
+      checked: group.state === 'bypass',
+      act: () => {
+        ctrl.setSelectionState(graph, group.state === 'bypass' ? 'normal' : 'bypass', onChange);
+      },
+    },
+    {
+      label: group.state === 'mute' ? 'Unmute group' : 'Mute group',
+      checked: group.state === 'mute',
+      act: () => {
+        ctrl.setSelectionState(graph, group.state === 'mute' ? 'normal' : 'mute', onChange);
+      },
+    },
+    {
+      label: group.pinned ? 'Unpin group' : 'Pin group',
+      icon: 'pin',
+      checked: group.pinned,
+      act: () => {
+        ctrl.toggleSelectionPin(graph, onChange);
+      },
+    },
+    'separator',
+    {
+      label: 'Delete group',
+      icon: 'trash',
+      danger: true,
+      shortcut: 'Del',
+      act: () => {
         ctrl.deleteSelection(graph, onChange);
       },
-      { icon: 'trash', shortcut: 'Del', danger: true },
-    ),
+    },
   ];
 }
 
-function buildGroupItems(ctx: CanvasMenuContext, group: NodeGroup): readonly ContextMenuItem[] {
-  const { graph, ctrl, readOnly, onChange } = ctx;
-  if (readOnly) return [];
+export function buildEdgeMenu(cb: CanvasMenuCallbacks, edgeId: string): readonly MenuEntry[] {
+  const { graph, ctrl, readonly, onChange } = cb;
+  if (readonly) return [];
   return [
-    act('bypass-grp', group.state === 'bypass' ? 'Enable group' : 'Bypass group', () => {
-      ctrl.applyState(graph, group.state === 'bypass' ? 'normal' : 'bypass', onChange);
-    }),
-    act('mute-grp', group.state === 'mute' ? 'Unmute group' : 'Mute group', () => {
-      ctrl.applyState(graph, group.state === 'mute' ? 'normal' : 'mute', onChange);
-    }),
-    act(
-      'pin-grp',
-      group.pinned ? 'Unpin container' : 'Pin container',
-      () => {
-        ctrl.togglePin(graph, onChange);
+    {
+      label: 'Disconnect wire',
+      icon: 'trash',
+      danger: true,
+      shortcut: 'Del',
+      act: () => {
+        ctrl.disconnectEdge(graph, edgeId, onChange);
       },
-      { icon: 'pin' },
-    ),
-    sep('sep-grp-del'),
-    act(
-      'delete-grp',
-      'Delete container',
-      () => {
-        ctrl.deleteSelection(graph, onChange);
-      },
-      {
-        icon: 'trash',
-        shortcut: 'Del',
-        danger: true,
-      },
-    ),
+    },
   ];
-}
-
-export function buildCanvasMenuItems(ctx: CanvasMenuContext): readonly ContextMenuItem[] {
-  const { target } = ctx;
-  if (target.kind === 'stage') {
-    return buildStageItems(ctx, target.worldPos, target.screenPos);
-  }
-  if (target.kind === 'node') {
-    const node = ctx.graph.nodes.find((n) => n.id === target.nodeId);
-    return node === undefined ? [] : buildNodeItems(ctx, node);
-  }
-  if (target.kind === 'edge') {
-    if (ctx.readOnly) return [];
-    const edgeId = target.edgeId;
-    return [
-      act(
-        'disconnect',
-        'Disconnect wire',
-        () => {
-          ctx.ctrl.disconnectEdge(ctx.graph, edgeId, ctx.onChange);
-        },
-        { icon: 'trash', shortcut: 'Del', danger: true },
-      ),
-    ];
-  }
-  const group = ctx.graph.groups.find((g) => g.id === target.groupId);
-  return group === undefined ? [] : buildGroupItems(ctx, group);
 }

@@ -138,29 +138,29 @@
           <button
             type="button"
             role="menuitem"
-            class="eliv-wf-ctx-item"
+            class="eliv-wf-filter-opt"
             disabled={!hasActiveGraph}
             onclick={() => {
               close();
               onExportJson();
             }}
           >
-            <span class="eliv-wf-ctx-lead">
-              <span class="eliv-wf-ctx-icon"><Icon name="download" /></span>
+            <span class="eliv-wf-row">
+              <Icon name="download" />
               <span>Export JSON</span>
             </span>
           </button>
           <button
             type="button"
             role="menuitem"
-            class="eliv-wf-ctx-item"
+            class="eliv-wf-filter-opt"
             onclick={() => {
               close();
               onImportJson();
             }}
           >
-            <span class="eliv-wf-ctx-lead">
-              <span class="eliv-wf-ctx-icon"><Icon name="upload" /></span>
+            <span class="eliv-wf-row">
+              <Icon name="upload" />
               <span>Import JSON…</span>
             </span>
           </button>

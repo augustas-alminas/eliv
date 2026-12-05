@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { Button, Dialog, Empty, Notice, Textarea, useToaster } from 'veil-ui';
-  import { findNodeDescriptor, resolveNodeOutputs, startDragWidth, useWorkbench, type CanvasPoint } from '$core';
+  import type { GraphPoint } from 'veil-graph';
+  import { ActivityRail, Button, Dialog, Empty, Notice, Textarea, useToaster, type ActivityRailItem } from 'veil-ui';
+  import { findNodeDescriptor, resolveNodeOutputs, useWorkbench } from '$core';
   import BigTextModal from './BigTextModal.svelte';
   import NodeBrowserDrawer from './NodeBrowserDrawer.svelte';
   import { StudioControl } from './studio-control.svelte';
@@ -9,17 +10,15 @@
   import StudioToolbar from './StudioToolbar.svelte';
   import WorkflowCanvas from './WorkflowCanvas.svelte';
 
+  const INSPECTOR_ITEMS: readonly ActivityRailItem[] = [{ id: 'inspector', label: 'Inspector', icon: 'sliders' }];
+
   const store = useWorkbench();
   const toaster = useToaster();
   const ctrl = new StudioControl();
 
-  const DEFAULT_INSPECTOR_WIDTH = 356;
-
-  let spawnPos = $state<CanvasPoint>({ x: 260, y: 200 });
-  let browserAnchor = $state<CanvasPoint | null>(null);
-  let inspectorWidth = $state(DEFAULT_INSPECTOR_WIDTH);
-  let resizingSidebar = $state(false);
-  let resizingInspector = $state(false);
+  let spawnPos = $state<GraphPoint>({ x: 260, y: 200 });
+  let browserAnchor = $state<GraphPoint | null>(null);
+  let inspectorWidth = $state(340);
   let bigEditor = $state<{
     readonly nodeId: string;
     readonly key: string;
@@ -81,25 +80,6 @@
     ctrl.canvas.selectSingleNode(created.id, false);
   }
 
-  function onResizeInspector(event: PointerEvent): void {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    resizingInspector = true;
-    const maxW = Math.max(260, Math.min(680, Math.floor(globalThis.innerWidth * 0.55)));
-    startDragWidth(
-      event,
-      inspectorWidth,
-      -1,
-      { min: 260, max: maxW },
-      (w) => {
-        inspectorWidth = w;
-      },
-      () => {
-        resizingInspector = false;
-      },
-    );
-  }
-
   function renameTemplate(nextName: string): void {
     const clean = nextName.trim();
     if (ctrl.graph === null || clean === '' || clean === ctrl.graph.name) return;
@@ -156,7 +136,7 @@
   />
 
   {#if ctrl.issues.length > 0}
-    <div style:padding="8px 12px">
+    <div class="eliv-wf-banner-pad">
       <Notice tone="warn" title={`${String(ctrl.issues.length)} validation issue(s)`}>
         {ctrl.issues[0]?.message}
       </Notice>
@@ -164,22 +144,23 @@
   {/if}
 
   {#if ctrl.canvas.statusMessage !== null}
-    <div style:padding="6px 12px">
+    <div class="eliv-wf-banner-pad">
       <Notice tone="info" title="Canvas notice">{ctrl.canvas.statusMessage}</Notice>
     </div>
   {/if}
 
-  <div class="eliv-wf-studio-body" data-resizing={resizingSidebar || resizingInspector ? '' : undefined}>
+  <div class="eliv-wf-studio-body">
     <StudioSidebar
       activePanel={store.workflows.studioSidebarPanel}
       width={store.workflows.studioSidebarWidth}
       loadedTemplateId={ctrl.loadedTemplateId}
       dirty={ctrl.dirty}
       hasActiveGraph={activeGraph !== null}
-      onTogglePanel={(panel) => store.workflows.toggleStudioSidebar(panel)}
-      onToggleOpen={(open) => store.workflows.setStudioSidebarOpen(open)}
+      onTogglePanel={(panel) => {
+        if (panel === null) store.workflows.setStudioSidebarOpen(false);
+        else store.workflows.toggleStudioSidebar(panel);
+      }}
       onResizeWidth={(w) => store.workflows.setStudioSidebarWidth(w)}
-      onResizingChange={(active) => (resizingSidebar = active)}
       onCreateBlank={() => ctrl.createBlank(store, toaster)}
       onInsertNode={insertNodeKind}
     />
@@ -201,12 +182,10 @@
         rootName={ctrl.graph?.name ?? activeGraph.name}
         catalog={store.workflows.catalog}
         ctrl={ctrl.canvas}
-        pendingWire={ctrl.browserOpen ? ctrl.pendingWire : null}
         onChange={(next) => ctrl.updateActiveGraph(next)}
         onOpenInfo={() => (ctrl.inspectorOpen = true)}
-        onToggleInspector={() => (ctrl.inspectorOpen = !ctrl.inspectorOpen)}
         onOpenBigEditor={(nodeId, key, label, mono) => {
-          bigEditor = { nodeId, key, label, isJson: mono && key !== 'template' };
+          bigEditor = { nodeId, key, label, isJson: mono && key !== 'template' && key !== 'command' };
         }}
         onEnterSubgraph={(subId) => {
           ctrl.canvas.subgraphStack = [...ctrl.canvas.subgraphStack, subId];
@@ -236,42 +215,35 @@
         }}
       />
 
-      {#if ctrl.inspectorOpen}
-        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-        <div
-          class="eliv-wf-insp-handle"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize inspector"
-          data-resizing={resizingInspector ? '' : undefined}
-          onpointerdown={onResizeInspector}
-          ondblclick={() => (inspectorWidth = DEFAULT_INSPECTOR_WIDTH)}
-        ></div>
-        {#if selectedNode !== null}
-          <StudioInspector
-            node={selectedNode}
-            catalog={store.workflows.catalog}
-            width={inspectorWidth}
-            onUpdateNode={(patch) => ctrl.updateSelectedNode(patch)}
-            onOpenBigEditor={(key, label, isJson) => {
-              bigEditor = { nodeId: selectedNode.id, key, label, isJson };
-            }}
-            onClose={() => (ctrl.inspectorOpen = false)}
-          />
-        {:else}
-          <aside class="eliv-wf-inspector" aria-label="Node inspector" style:width={`${String(inspectorWidth)}px`}>
-            <header class="eliv-wf-inspector-head">
-              <div class="eliv-wf-inspector-title">Inspector</div>
-              <Button variant="ghost" size="sm" icon="x" label="Close inspector" onclick={() => (ctrl.inspectorOpen = false)} />
-            </header>
+      <ActivityRail
+        side="right"
+        items={INSPECTOR_ITEMS}
+        bind:active={() => (ctrl.inspectorOpen ? 'inspector' : null), (next) => (ctrl.inspectorOpen = next !== null)}
+        bind:width={inspectorWidth}
+        minWidth={260}
+        maxWidth={560}
+        label="Node inspector"
+        panelTitle={selectedNode?.label ?? 'Inspector'}
+      >
+        {#snippet children()}
+          {#if selectedNode !== null}
+            <StudioInspector
+              node={selectedNode}
+              catalog={store.workflows.catalog}
+              onUpdateNode={(patch) => ctrl.updateSelectedNode(patch)}
+              onOpenBigEditor={(key, label, isJson) => {
+                bigEditor = { nodeId: selectedNode.id, key, label, isJson };
+              }}
+            />
+          {:else}
             <div class="eliv-wf-inspector-body">
               <Empty icon="sliders" title="No node selected" compact>
                 Click any node on the canvas to inspect its parameters, documentation, and settings.
               </Empty>
             </div>
-          </aside>
-        {/if}
-      {/if}
+          {/if}
+        {/snippet}
+      </ActivityRail>
     {/if}
   </div>
 
@@ -308,7 +280,7 @@
   />
 
   <Dialog bind:open={ctrl.importOpen} title="Import workflow JSON">
-    <Textarea label="Workflow JSON" bind:value={ctrl.importText} rows={12} placeholder="Paste exported workflow JSON…" />
+    <Textarea label="Workflow JSON" mono bind:value={ctrl.importText} rows={12} placeholder="Paste exported workflow JSON…" />
     {#snippet foot()}
       <Button variant="secondary" onclick={() => (ctrl.importOpen = false)}>Cancel</Button>
       <Button variant="primary" onclick={() => void ctrl.importJson(store, toaster)}>Import</Button>

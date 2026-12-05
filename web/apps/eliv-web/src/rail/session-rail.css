@@ -601,54 +601,6 @@
   color: var(--vl-ink);
 }
 
-.eliv-rail-ctx-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: var(--vl-z-drawer);
-}
-
-.eliv-rail-ctx {
-  position: fixed;
-  z-index: var(--vl-z-toast);
-  min-width: var(--vl-menu-min);
-  padding: var(--vl-space-1);
-  border: var(--vl-line-width) solid var(--vl-line-strong);
-  border-radius: var(--vl-radius);
-  background: var(--vl-surface);
-  box-shadow: var(--vl-shadow-pop);
-  display: grid;
-  gap: var(--vl-space-half);
-}
-
-.eliv-rail-ctx-item {
-  display: flex;
-  align-items: center;
-  gap: var(--vl-space-2);
-  width: 100%;
-  padding: var(--vl-space-1) var(--vl-space-2);
-  border: 0;
-  border-radius: var(--vl-radius-sm);
-  background: transparent;
-  color: var(--vl-ink);
-  font: var(--vl-type-body-sm);
-  text-align: left;
-  cursor: pointer;
-}
-
-.eliv-rail-ctx-item:hover {
-  background: var(--vl-hover);
-}
-
-.eliv-rail-ctx-item[data-danger] {
-  color: var(--vl-fail-ink);
-}
-
-.eliv-rail-ctx-sep {
-  height: var(--vl-line-width);
-  margin: var(--vl-space-1) 0;
-  background: var(--vl-line);
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .eliv-rail-approval-btn,
   .eliv-rail-split-head,

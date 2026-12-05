@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Dialog, Empty, Field, Input, Row, Rows, Select, Switch, Tag, useToaster } from 'veil-ui';
+  import { Button, CopyButton, Dialog, Empty, Field, Input, Row, Rows, Select, Switch, Tag, useToaster } from 'veil-ui';
   import { useWorkbench } from '$core';
   import { AutomationsControl } from './automations-control.svelte';
 
@@ -72,6 +72,7 @@
 
       {#if editingBinding !== null}
         {@const mutatingNodes = ctrl.mutatingNodesFor(store, editingBinding)}
+        {@const hasWebhook = ctrl.hasWebhookTrigger(store, editingBinding)}
         <section class="eliv-wf-card">
           <header class="eliv-wf-card-head">
             <h2 class="eliv-wf-card-title">Trigger &amp; Policy — {editingBinding.name}</h2>
@@ -89,6 +90,20 @@
                   <Input label="Binding name" bind:value={ctrl.editName} />
                 {/snippet}
               </Row>
+              {#if hasWebhook}
+                {@const webhookPath = `/api/webhooks/${editingBinding.id}`}
+                <Row
+                  title="Webhook endpoint"
+                  desc="POST with HMAC-SHA256 signature (works locally via gh webhook forward or tunnel)."
+                >
+                  {#snippet control()}
+                    <div class="eliv-wf-row">
+                      <Tag face="mono">{webhookPath}</Tag>
+                      <CopyButton text={webhookPath} label="Copy webhook endpoint path" />
+                    </div>
+                  {/snippet}
+                </Row>
+              {/if}
               <Row title="Wake burst cap" desc="Max trigger fires allowed after sleep/wake (0 = unlimited).">
                 {#snippet control()}
                   <Input label="Wake burst cap" bind:value={ctrl.editWakeBurstCap} mono fit />

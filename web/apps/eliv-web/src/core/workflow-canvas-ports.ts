@@ -283,7 +283,7 @@ export function portColorVar(typeId: string, tone: PortSemanticTone = null): str
 }
 
 function isSourceOnlyNode(kind: string): boolean {
-  return kind.startsWith('trigger.') || kind.startsWith('primitive.');
+  return kind.startsWith('trigger.') || kind.includes('.trigger.') || kind.startsWith('primitive.');
 }
 
 /** Filters catalog nodes to those directly accepting/producing the dragged wire type. */
@@ -294,7 +294,7 @@ export function filterCatalogForConnection(
 ): readonly NodeDescriptor[] {
   if (catalog === null) return [];
   return catalog.nodes.filter((desc) => {
-    if (desc.kind === 'subgraph.input' || desc.kind === 'subgraph.output') return false;
+    if (desc.deprecated === true || desc.kind === 'subgraph.input' || desc.kind === 'subgraph.output') return false;
     if (dragSide === 'from_output') {
       if (isSourceOnlyNode(desc.kind)) return false;
       return desc.inputs.some(

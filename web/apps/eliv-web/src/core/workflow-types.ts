@@ -14,6 +14,7 @@ export type WidgetKind =
   | 'key_value'
   | 'output_ports';
 export type SideEffectLevel = 'pure' | 'read_only' | 'mutating';
+export type NodeRole = 'trigger' | 'agent' | 'logic' | 'read' | 'tool' | 'action' | 'value' | 'structure';
 export type DynamicPortsKind = 'none' | 'router_branches' | 'agent_exit_ports' | 'subgraph_boundary';
 export type NodeState = 'normal' | 'bypass' | 'mute';
 export type EdgeKind = 'flow' | 'data' | 'tool' | 'skill';
@@ -27,8 +28,10 @@ export interface EnumOption {
 export interface TypeDescriptor {
   readonly id: string;
   readonly label: string;
-  readonly kind: 'primitive' | 'static_enum' | 'dynamic_enum' | 'opaque';
-  readonly socket_shape: 'circle' | 'diamond' | 'square';
+  readonly kind: 'primitive' | 'static_enum' | 'dynamic_enum' | 'custom' | 'opaque';
+  readonly socket_shape?: 'circle' | 'diamond' | 'square';
+  readonly shape_hint?: 'circle' | 'diamond' | 'square' | 'pill';
+  readonly color_hint?: string;
   readonly options?: readonly EnumOption[];
 }
 
@@ -53,6 +56,9 @@ export interface OutputSpec {
 
 export interface NodeDescriptor {
   readonly kind: string;
+  readonly area?: string;
+  readonly area_label?: string;
+  readonly role?: NodeRole;
   readonly category: string;
   readonly subcategory?: string | null;
   readonly label: string;
@@ -60,6 +66,7 @@ export interface NodeDescriptor {
   readonly doc_bullets: readonly string[];
   readonly side_effect_level: SideEffectLevel;
   readonly dynamic_outputs: DynamicPortsKind;
+  readonly deprecated?: boolean;
   readonly inputs: readonly InputSpec[];
   readonly outputs: readonly OutputSpec[];
 }
@@ -203,7 +210,7 @@ export interface ProjectWorkflowRecord {
   readonly updated_at: number;
 }
 
-export type WorkflowTriggerKind = 'action' | 'schedule' | 'github_pr' | 'poll_command' | 'dry_run';
+export type WorkflowTriggerKind = 'action' | 'schedule' | 'webhook' | 'github_pr' | 'poll_command' | 'dry_run';
 export type WorkflowRunStatus = 'queued' | 'running' | 'waiting_approval' | 'succeeded' | 'failed' | 'cancelled';
 export type WorkflowStepStatus =
   | 'pending'

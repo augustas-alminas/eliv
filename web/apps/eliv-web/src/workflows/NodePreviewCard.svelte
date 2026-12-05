@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { Icon } from 'veil-ui';
+  import { GraphFlowPin } from 'veil-graph';
+  import { Icon, Tag } from 'veil-ui';
   import {
+    areaLabelOf,
     formatPortDisplayLabel,
     formatPortTypeLabel,
     isBranchFlowPort,
@@ -15,7 +17,6 @@
     type OutputSpec,
     type WorkflowCatalogSnapshot,
   } from '$core';
-  import FlowPinIcon from './FlowPinIcon.svelte';
   import InlineCodeText from './InlineCodeText.svelte';
 
   let {
@@ -78,13 +79,11 @@
     <div class="eliv-wf-prev-meta">
       <span class="eliv-wf-prev-cat" data-cat={node.category}>
         <span class="eliv-wf-browser-cat-bar"></span>
+        <span>{areaLabelOf(node)}</span>
+        <span class="eliv-wf-prev-sep">/</span>
         <span>{node.category}</span>
-        {#if node.subcategory !== undefined && node.subcategory !== null}
-          <span class="eliv-wf-prev-sep">/</span>
-          <span>{node.subcategory}</span>
-        {/if}
       </span>
-      <span class="eliv-wf-safety-pill" data-tone={safety.tone}>{safety.label}</span>
+      <Tag face="ui" tone={safety.tone}>{safety.label}</Tag>
     </div>
 
     <div class="eliv-wf-prev-title-row">
@@ -110,11 +109,9 @@
             {#each miniLanes.flowInputs as inp (inp.id)}
               {@const auto = autoInput?.id === inp.id}
               <span class="eliv-wf-mini-port" data-flow="" data-auto={auto ? '' : undefined}>
-                <FlowPinIcon
-                  size={10}
-                  filled={auto}
-                  color={auto ? 'var(--vl-ok-dot)' : portColorVar(inp.type_id)}
-                />
+                <span class="eliv-wf-mini-pin">
+                  <GraphFlowPin filled={auto} color={auto ? 'var(--vl-ok-dot)' : portColorVar(inp.type_id)} />
+                </span>
                 <span>{formatPortDisplayLabel(inp, 'input')}{auto ? ' ←' : ''}</span>
               </span>
             {/each}
@@ -124,7 +121,9 @@
               {@const auto = autoOutput?.id === out.id}
               <span class="eliv-wf-mini-port" data-flow="" data-auto={auto ? '' : undefined}>
                 <span>{auto ? '→ ' : ''}{formatPortDisplayLabel(out, 'output')}</span>
-                <FlowPinIcon size={10} filled={auto} color={auto ? 'var(--vl-ok-dot)' : outputPortColor(out)} />
+                <span class="eliv-wf-mini-pin">
+                  <GraphFlowPin filled={auto} color={auto ? 'var(--vl-ok-dot)' : outputPortColor(out)} />
+                </span>
               </span>
             {/each}
             {#if node.dynamic_outputs === 'agent_exit_ports' || node.dynamic_outputs === 'router_branches'}
@@ -195,7 +194,9 @@
                   {#if inp.mode === 'policy_static'}
                     <span class="eliv-wf-prev-lock"><Icon name="lock" /></span>
                   {:else if inp.type_id === 'flow'}
-                    <FlowPinIcon size={10} color={portColorVar(inp.type_id)} />
+                    <span class="eliv-wf-mini-pin">
+                      <GraphFlowPin color={portColorVar(inp.type_id)} />
+                    </span>
                   {:else}
                     <span
                       class="eliv-wf-mini-dot"
@@ -230,7 +231,9 @@
               <div class="eliv-wf-prev-port-top">
                 <span class="eliv-wf-prev-port-lead">
                   {#if out.type_id === 'flow'}
-                    <FlowPinIcon size={10} color={outputPortColor(out)} />
+                    <span class="eliv-wf-mini-pin">
+                      <GraphFlowPin color={outputPortColor(out)} />
+                    </span>
                   {:else}
                     <span
                       class="eliv-wf-mini-dot"

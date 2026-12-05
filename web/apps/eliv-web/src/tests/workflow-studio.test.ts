@@ -1,24 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import {
+  activeCatalogNodes,
   cubicBezierMidpointAngle,
   diffWorkflowGraphs,
   formatPortDisplayLabel,
   formatPortTypeLabel,
   groupCatalogNodes,
+  groupCatalogNodesByArea,
   nodeSafetyPresentation,
   partitionPortsByFlow,
   splitInlineCode,
   STUDIO_SIDEBAR_DEFAULT_WIDTH,
   STUDIO_SIDEBAR_MAX_WIDTH,
   STUDIO_SIDEBAR_MIN_WIDTH,
+  workflowGraphToVeilGraph,
   WorkflowsStore,
   type NodeDescriptor,
+  type WorkflowCatalogSnapshot,
   type WorkflowGraph,
 } from '$core';
 
 const SAMPLE_NODES: readonly NodeDescriptor[] = [
   {
     kind: 'trigger.action',
+    area: 'core',
+    area_label: 'Core',
+    role: 'trigger',
     category: 'Triggers',
     label: 'Action Input',
     description: 'On-demand input',
@@ -30,6 +37,9 @@ const SAMPLE_NODES: readonly NodeDescriptor[] = [
   },
   {
     kind: 'agent',
+    area: 'agents',
+    area_label: 'Agents',
+    role: 'agent',
     category: 'Agents',
     label: 'Agent',
     description: 'AI worker',
@@ -40,9 +50,12 @@ const SAMPLE_NODES: readonly NodeDescriptor[] = [
     outputs: [{ id: 'result', label: 'Result', type_id: 'json', doc: '' }],
   },
   {
-    kind: 'action.github_pr',
-    category: 'Outputs',
-    label: 'GitHub PR',
+    kind: 'github.pr.review',
+    area: 'github',
+    area_label: 'GitHub',
+    role: 'action',
+    category: 'Actions',
+    label: 'Submit PR Review',
     description: 'Post PR review',
     doc_bullets: [],
     side_effect_level: 'mutating',
@@ -59,6 +72,21 @@ const SAMPLE_NODES: readonly NodeDescriptor[] = [
         required: false,
       },
     ],
+    outputs: [{ id: 'out', label: 'Out', type_id: 'flow', doc: '' }],
+  },
+  {
+    kind: 'action.github_pr',
+    area: 'github',
+    area_label: 'GitHub',
+    role: 'action',
+    category: 'Actions',
+    deprecated: true,
+    label: 'Legacy GitHub PR',
+    description: 'Deprecated',
+    doc_bullets: [],
+    side_effect_level: 'mutating',
+    dynamic_outputs: 'none',
+    inputs: [],
     outputs: [{ id: 'out', label: 'Out', type_id: 'flow', doc: '' }],
   },
 ];
@@ -134,9 +162,22 @@ describe('studio sidebar state', () => {
 });
 
 describe('workflow catalog presentation', () => {
-  it('orders categories along the pipeline and formats inline code and safety posture', () => {
-    const groups = groupCatalogNodes([...SAMPLE_NODES].toReversed());
-    expect(groups.map((g) => g.category)).toEqual(['Triggers', 'Agents', 'Outputs']);
+  it('orders categories and areas, hides deprecated nodes, and adapts graphs to veil-graph', () => {
+    const catalog: WorkflowCatalogSnapshot = { schema_version: 1, types: [], nodes: SAMPLE_NODES };
+    const active = activeCatalogNodes(catalog);
+    expect(active.map((n) => n.kind)).toEqual(['trigger.action', 'agent', 'github.pr.review']);
+
+    const roleGroups = groupCatalogNodes([...active].toReversed());
+    expect(roleGroups.map((g) => g.category)).toEqual(['Triggers', 'Agents', 'Actions']);
+
+    const areaGroups = groupCatalogNodesByArea([...active].toReversed());
+    expect(areaGroups.map((g) => g.area)).toEqual(['Core', 'Agents', 'GitHub']);
+
+    const adapted = workflowGraphToVeilGraph(BASE_GRAPH, catalog, new Map());
+    expect(adapted.nodes).toHaveLength(3);
+    expect(adapted.edges).toHaveLength(2);
+    expect(adapted.nodes[0]?.badge).toBe('Core');
+    expect(adapted.nodes[1]?.badge).toBe('Agents');
 
     expect(splitInlineCode('Uses `gh` with `{{secret.TOKEN}}` auth.')).toEqual([
       { text: 'Uses ', code: false },
@@ -146,7 +187,7 @@ describe('workflow catalog presentation', () => {
       { text: ' auth.', code: false },
     ]);
 
-    const [triggerNode, agentNode, actionNode] = SAMPLE_NODES;
+    const [triggerNode, agentNode, actionNode] = active;
     if (triggerNode !== undefined && agentNode !== undefined && actionNode !== undefined) {
       expect(nodeSafetyPresentation(triggerNode)).toEqual({ label: 'Pure', tone: 'neutral' });
       expect(nodeSafetyPresentation(agentNode)).toEqual({ label: 'Read-only', tone: 'info' });

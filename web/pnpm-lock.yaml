@@ -53,6 +53,9 @@ importers:
       mermaid:
         specifier: ^12.3.0
         version: 12.3.0
+      veil-graph:
+        specifier: workspace:*
+        version: link:../../packages/veil-graph
       veil-tokens:
         specifier: workspace:*
         version: link:../../packages/veil-tokens

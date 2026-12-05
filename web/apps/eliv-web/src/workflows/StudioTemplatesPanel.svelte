@@ -1,82 +1,20 @@
 <script lang="ts">
-  import { Button, Search, useToaster } from 'veil-ui';
+  import { Button, ContextMenu, ContextMenuControl, ListItem, Search, useToaster, type MenuEntry } from 'veil-ui';
   import { parseGraphJson, useWorkbench, type WorkflowGraph, type WorkflowTemplateRecord } from '$core';
-  import type { ContextMenuItem } from './canvas-context-menu';
-  import StudioContextMenu from './StudioContextMenu.svelte';
 
   let {
     loadedTemplateId,
     dirty,
-    onCreateBlank,
-    onCollapse,
   }: {
     loadedTemplateId: string | null;
     dirty: boolean;
-    onCreateBlank: () => Promise<void>;
-    onCollapse: () => void;
   } = $props();
 
   const store = useWorkbench();
   const toaster = useToaster();
+  const ctx = new ContextMenuControl();
   let query = $state('');
   let busy = $state(false);
-  let contextMenu = $state<{ readonly x: number; readonly y: number; readonly items: readonly ContextMenuItem[] } | null>(
-    null,
-  );
-
-  function exportTemplateJson(tpl: WorkflowTemplateRecord): void {
-    const parsed = parseGraphJson(tpl.graph_json);
-    const text = parsed === null ? tpl.graph_json : JSON.stringify(parsed, null, 2);
-    void navigator.clipboard?.writeText(text).then(
-      () => toaster.show(`Copied ${tpl.name} JSON`),
-      () => toaster.show('Could not access clipboard'),
-    );
-  }
-
-  function openTemplateMenu(event: MouseEvent, tpl: WorkflowTemplateRecord): void {
-    event.preventDefault();
-    const items: ContextMenuItem[] = [
-      {
-        kind: 'action',
-        id: 'open-tpl',
-        label: 'Open template',
-        icon: 'layers',
-        run: () => {
-          store.workflows.selectedTemplateId = tpl.id;
-        },
-      },
-      {
-        kind: 'action',
-        id: 'dup-tpl',
-        label: 'Duplicate',
-        icon: 'copy',
-        disabled: busy,
-        run: () => void duplicateTemplate(tpl),
-      },
-      {
-        kind: 'action',
-        id: 'export-tpl',
-        label: 'Copy JSON',
-        icon: 'download',
-        run: () => exportTemplateJson(tpl),
-      },
-    ];
-    if (!tpl.builtin) {
-      items.push(
-        { kind: 'sep', id: 'sep-tpl-del' },
-        {
-          kind: 'action',
-          id: 'del-tpl',
-          label: 'Delete template',
-          icon: 'trash',
-          danger: true,
-          disabled: busy,
-          run: () => void deleteTemplate(tpl),
-        },
-      );
-    }
-    contextMenu = { x: event.clientX, y: event.clientY, items };
-  }
 
   const filtered = $derived.by(() => {
     const q = query.trim().toLowerCase();
@@ -93,13 +31,36 @@
     return parseGraphJson(tpl.graph_json)?.nodes.length ?? 0;
   }
 
-  async function createNew(): Promise<void> {
-    busy = true;
-    try {
-      await onCreateBlank();
-    } finally {
-      busy = false;
+  function exportTemplateJson(tpl: WorkflowTemplateRecord): void {
+    const parsed = parseGraphJson(tpl.graph_json);
+    const text = parsed === null ? tpl.graph_json : JSON.stringify(parsed, null, 2);
+    void navigator.clipboard?.writeText(text).then(
+      () => toaster.show(`Copied ${tpl.name} JSON`),
+      () => toaster.show('Could not access clipboard'),
+    );
+  }
+
+  function openTemplateMenu(event: MouseEvent, tpl: WorkflowTemplateRecord): void {
+    const entries: MenuEntry[] = [
+      { label: 'Open template', icon: 'layers', act: () => (store.workflows.selectedTemplateId = tpl.id) },
+      {
+        label: 'Duplicate',
+        icon: 'copy',
+        ...(busy ? { disabled: true as const } : {}),
+        act: () => void duplicateTemplate(tpl),
+      },
+      { label: 'Copy JSON', icon: 'download', act: () => exportTemplateJson(tpl) },
+    ];
+    if (!tpl.builtin) {
+      entries.push('separator', {
+        label: 'Delete template',
+        icon: 'trash',
+        danger: true,
+        ...(busy ? { disabled: true as const } : {}),
+        act: () => void deleteTemplate(tpl),
+      });
     }
+    ctx.openEvent(event, entries, 'Template actions');
   }
 
   async function duplicateTemplate(tpl: WorkflowTemplateRecord): Promise<void> {
@@ -139,105 +100,79 @@
 
 {#snippet tplRow(tpl: WorkflowTemplateRecord)}
   {@const isDirtyActive = tpl.id === loadedTemplateId && dirty}
-  <div
-    class="eliv-wf-tpl-item"
-    role="button"
-    tabindex="0"
-    data-active={store.workflows.selectedTemplateId === tpl.id ? '' : undefined}
-    onclick={() => (store.workflows.selectedTemplateId = tpl.id)}
-    oncontextmenu={(e) => openTemplateMenu(e, tpl)}
-    onkeydown={(e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        store.workflows.selectedTemplateId = tpl.id;
-      }
-    }}
-  >
-    <div class="eliv-wf-tpl-copy">
-      <span class="eliv-wf-run-title">{tpl.name}</span>
-      <span class="eliv-wf-lib-desc">
-        {String(nodeCountOf(tpl))} nodes · {tpl.builtin ? 'starter' : 'custom'}{isDirtyActive ? ' · unsaved' : ''}
-      </span>
-    </div>
-    <div class="eliv-wf-tpl-acts">
-      <Button
-        variant="ghost"
-        size="sm"
-        icon="copy"
-        label={`Duplicate ${tpl.name}`}
-        disabled={busy}
-        onclick={(e) => {
-          e.stopPropagation();
-          void duplicateTemplate(tpl);
-        }}
-      />
-      {#if !tpl.builtin}
+  <div class="eliv-wf-tpl-wrap" role="presentation" oncontextmenu={(e) => openTemplateMenu(e, tpl)}>
+    <ListItem
+      title={tpl.name}
+      side={isDirtyActive ? 'Unsaved' : undefined}
+      dense
+      current={store.workflows.selectedTemplateId === tpl.id}
+      onselect={() => (store.workflows.selectedTemplateId = tpl.id)}
+    >
+      {#snippet meta()}
+        <span>{String(nodeCountOf(tpl))} nodes · {tpl.builtin ? 'starter' : 'custom'}</span>
+      {/snippet}
+      {#snippet actions()}
         <Button
           variant="ghost"
           size="sm"
-          icon="trash"
-          label={`Delete ${tpl.name}`}
+          icon="copy"
+          label={`Duplicate ${tpl.name}`}
           disabled={busy}
-          onclick={(e) => {
-            e.stopPropagation();
-            void deleteTemplate(tpl);
-          }}
+          onclick={() => void duplicateTemplate(tpl)}
         />
-      {/if}
-    </div>
+        {#if !tpl.builtin}
+          <Button
+            variant="ghost"
+            size="sm"
+            icon="trash"
+            label={`Delete ${tpl.name}`}
+            disabled={busy}
+            onclick={() => void deleteTemplate(tpl)}
+          />
+        {/if}
+      {/snippet}
+    </ListItem>
   </div>
 {/snippet}
 
-<header class="eliv-wf-studio-drawer-head">
-  <div class="eliv-wf-studio-drawer-title-wrap">
-    <span class="eliv-wf-inspector-title">Templates</span>
-    <span class="eliv-wf-count">{String(store.workflows.templates.length)}</span>
+<div class="eliv-wf-drawer-pane">
+  <div class="eliv-wf-drawer-search">
+    <Search bind:value={query} quiet label="Filter templates" placeholder="Search" />
   </div>
-  <div class="eliv-wf-studio-drawer-actions">
-    <Button variant="secondary" size="sm" icon="plus" disabled={busy} onclick={() => void createNew()}>New</Button>
-    <Button variant="ghost" size="sm" icon="x" label="Collapse sidebar" onclick={onCollapse} />
-  </div>
-</header>
 
-<div class="eliv-wf-studio-drawer-search">
-  <Search bind:value={query} label="Filter templates" placeholder="Filter templates…" />
+  <div class="eliv-wf-drawer-scroll">
+    {#if filtered.length === 0}
+      <p class="eliv-wf-sub eliv-wf-pad-sm">No matching templates.</p>
+    {:else}
+      {#if customTemplates.length > 0}
+        <div class="eliv-wf-rail-group">
+          <div class="eliv-wf-rail-group-head">
+            <span>Custom</span>
+            <span class="eliv-wf-count">{String(customTemplates.length)}</span>
+          </div>
+          <ul class="eliv-wf-list">
+            {#each customTemplates as tpl (tpl.id)}
+              {@render tplRow(tpl)}
+            {/each}
+          </ul>
+        </div>
+      {/if}
+
+      {#if starterTemplates.length > 0}
+        <div class="eliv-wf-rail-group">
+          <div class="eliv-wf-rail-group-head">
+            <span>Starter templates</span>
+            <span class="eliv-wf-count">{String(starterTemplates.length)}</span>
+          </div>
+          <ul class="eliv-wf-list">
+            {#each starterTemplates as tpl (tpl.id)}
+              {@render tplRow(tpl)}
+            {/each}
+          </ul>
+        </div>
+      {/if}
+    {/if}
+  </div>
 </div>
 
-<div class="eliv-wf-studio-drawer-body">
-  {#if filtered.length === 0}
-    <p class="eliv-wf-sub" style:padding="8px">No matching templates.</p>
-  {:else}
-    {#if customTemplates.length > 0}
-      <div class="eliv-wf-rail-group">
-        <div class="eliv-wf-rail-group-head">
-          <span>Custom</span>
-          <span class="eliv-wf-count">{String(customTemplates.length)}</span>
-        </div>
-        {#each customTemplates as tpl (tpl.id)}
-          {@render tplRow(tpl)}
-        {/each}
-      </div>
-    {/if}
-
-    {#if starterTemplates.length > 0}
-      <div class="eliv-wf-rail-group">
-        <div class="eliv-wf-rail-group-head">
-          <span>Starter templates</span>
-          <span class="eliv-wf-count">{String(starterTemplates.length)}</span>
-        </div>
-        {#each starterTemplates as tpl (tpl.id)}
-          {@render tplRow(tpl)}
-        {/each}
-      </div>
-    {/if}
-  {/if}
-</div>
-
-{#if contextMenu !== null}
-  <StudioContextMenu
-    x={contextMenu.x}
-    y={contextMenu.y}
-    items={contextMenu.items}
-    onClose={() => (contextMenu = null)}
-  />
-{/if}
+<ContextMenu control={ctx} />

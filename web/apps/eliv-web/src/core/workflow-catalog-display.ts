@@ -1,16 +1,23 @@
 import { findTypeDescriptor } from './workflow-canvas-ports';
 import type { InputSpec, NodeDescriptor, SideEffectLevel, WorkflowCatalogSnapshot } from './workflow-types';
 
-/** Canonical workflow pipeline order for catalog categories across Studio surfaces. */
+/** Canonical workflow pipeline order for role categories across Studio surfaces. */
 export const WORKFLOW_CATEGORY_ORDER: readonly string[] = [
   'Triggers',
   'Agents',
-  'Capabilities',
   'Logic',
-  'Primitives',
+  'Read',
+  'Tools',
+  'Capabilities',
+  'Actions',
   'Outputs',
+  'Values',
+  'Primitives',
   'Structure',
 ];
+
+/** Canonical integration/pack order for orthogonal Area browsing across Studio surfaces. */
+export const WORKFLOW_AREA_ORDER: readonly string[] = ['Core', 'Agents', 'ELIV', 'System', 'Git', 'GitHub'];
 
 export interface TextRun {
   readonly text: string;
@@ -19,6 +26,11 @@ export interface TextRun {
 
 export interface NodeCategoryGroup {
   readonly category: string;
+  readonly nodes: readonly NodeDescriptor[];
+}
+
+export interface NodeAreaGroup {
+  readonly area: string;
   readonly nodes: readonly NodeDescriptor[];
 }
 
@@ -36,6 +48,56 @@ export function compareCategories(a: string, b: string): number {
   const rankDiff = categorySortRank(a) - categorySortRank(b);
   if (rankDiff !== 0) return rankDiff;
   return a.localeCompare(b);
+}
+
+/** Resolves a node's human-readable Area label (`Core`, `Agents`, `ELIV`, `System`, `Git`, `GitHub`). */
+export function areaLabelOf(desc: Pick<NodeDescriptor, 'area_label' | 'area' | 'subcategory'>): string {
+  if (desc.area_label !== undefined && desc.area_label !== '') return desc.area_label;
+  if (desc.subcategory !== undefined && desc.subcategory !== null && desc.subcategory !== '') return desc.subcategory;
+  if (desc.area !== undefined && desc.area !== '') {
+    return desc.area.charAt(0).toUpperCase() + desc.area.slice(1);
+  }
+  return 'Core';
+}
+
+export function compareAreas(a: string, b: string): number {
+  const ia = WORKFLOW_AREA_ORDER.indexOf(a);
+  const ib = WORKFLOW_AREA_ORDER.indexOf(b);
+  const ra = ia === -1 ? WORKFLOW_AREA_ORDER.length : ia;
+  const rb = ib === -1 ? WORKFLOW_AREA_ORDER.length : ib;
+  if (ra !== rb) return ra - rb;
+  return a.localeCompare(b);
+}
+
+/** Returns browsable non-deprecated catalog nodes (excluding internal subgraph boundary markers). */
+export function activeCatalogNodes(catalog: WorkflowCatalogSnapshot | null): readonly NodeDescriptor[] {
+  if (catalog === null) return [];
+  return catalog.nodes.filter(
+    (n) => n.deprecated !== true && n.kind !== 'subgraph.input' && n.kind !== 'subgraph.output',
+  );
+}
+
+/** Groups catalog nodes by orthogonal integration Area (`Core`, `Agents`, `ELIV`, `System`, `Git`, `GitHub`). */
+export function groupCatalogNodesByArea(nodes: readonly NodeDescriptor[]): readonly NodeAreaGroup[] {
+  const sorted = nodes.toSorted((a, b) => {
+    const areaDiff = compareAreas(areaLabelOf(a), areaLabelOf(b));
+    if (areaDiff !== 0) return areaDiff;
+    const catDiff = compareCategories(a.category, b.category);
+    if (catDiff !== 0) return catDiff;
+    return a.label.localeCompare(b.label);
+  });
+  const groups = new Map<string, NodeDescriptor[]>();
+  for (const desc of sorted) {
+    const area = areaLabelOf(desc);
+    const list = groups.get(area);
+    if (list === undefined) groups.set(area, [desc]);
+    else list.push(desc);
+  }
+  const out: NodeAreaGroup[] = [];
+  for (const [area, list] of groups) {
+    out.push({ area, nodes: list });
+  }
+  return out;
 }
 
 /** Sorts catalog nodes into canonical pipeline category order, then alphabetically by label. */

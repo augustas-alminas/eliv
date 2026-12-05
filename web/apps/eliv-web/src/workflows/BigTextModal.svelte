@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button } from 'veil-ui';
+  import { Button, Dialog, Textarea } from 'veil-ui';
 
   let {
     open,
@@ -20,7 +20,6 @@
   } = $props();
 
   let draft = $state('');
-  let textareaEl = $state<HTMLTextAreaElement | null>(null);
 
   $effect(() => {
     if (open) draft = value;
@@ -34,80 +33,33 @@
   });
 
   function insertVar(expr: string): void {
-    const token = `{{${expr}}}`;
-    const el = textareaEl;
-    if (el === null) {
-      draft += token;
-      return;
-    }
-    const start = el.selectionStart ?? draft.length;
-    const end = el.selectionEnd ?? start;
-    draft = `${draft.slice(0, start)}${token}${draft.slice(end)}`;
-    requestAnimationFrame(() => {
-      el.focus();
-      const pos = start + token.length;
-      el.setSelectionRange(pos, pos);
-    });
+    draft = `${draft}{{${expr}}}`;
   }
 </script>
 
-{#if open}
-  <div
-    class="eliv-wf-browser-scrim"
-    data-dim=""
-    role="presentation"
-    onclick={(e) => {
-      if (e.target === e.currentTarget) onClose();
-    }}
-  >
-    <div
-      class="eliv-wf-big-modal"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      tabindex="-1"
-      onkeydown={(e) => {
-        if (e.key === 'Escape') onClose();
-        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-          e.preventDefault();
-          onApply(draft);
-        }
-      }}
-    >
-      <header class="eliv-wf-card-head">
-        <div>
-          <h2 class="eliv-wf-card-title">{title}</h2>
-          <p class="eliv-wf-sub" style:margin-top="2px">{subtitle}</p>
-        </div>
-        <Button variant="ghost" size="sm" icon="x" label="Close editor" onclick={onClose} />
-      </header>
+<Dialog {open} {title} onclose={onClose}>
+  <div class="eliv-wf-big-body">
+    {#if subtitle !== ''}
+      <p class="eliv-wf-sub">{subtitle}</p>
+    {/if}
 
-      {#if variables.length > 0}
-        <div class="eliv-wf-big-vars">
-          <span class="eliv-wf-w-area-name">Insert variable:</span>
-          {#each variables as v (v)}
-            <button type="button" class="eliv-wf-var-chip" onclick={() => insertVar(v)}>
-              {`{{${v}}}`}
-            </button>
-          {/each}
-        </div>
-      {/if}
+    {#if variables.length > 0}
+      <div class="eliv-wf-big-vars">
+        <span class="eliv-wf-sub">Insert variable:</span>
+        {#each variables as v (v)}
+          <Button variant="secondary" size="sm" onclick={() => insertVar(v)}>
+            {`{{${v}}}`}
+          </Button>
+        {/each}
+      </div>
+    {/if}
 
-      <textarea
-        bind:this={textareaEl}
-        class="eliv-wf-big-editor"
-        aria-label={title}
-        spellcheck="false"
-        bind:value={draft}
-      ></textarea>
-
-      <footer class="eliv-wf-browser-foot">
-        <span>{stats}</span>
-        <div class="eliv-wf-row">
-          <Button variant="ghost" size="sm" onclick={onClose}>Cancel</Button>
-          <Button variant="primary" size="sm" onclick={() => onApply(draft)}>Apply (Ctrl+Enter)</Button>
-        </div>
-      </footer>
-    </div>
+    <Textarea label={title} mono rows={14} bind:value={draft} />
+    <span class="eliv-wf-sub">{stats}</span>
   </div>
-{/if}
+
+  {#snippet foot()}
+    <Button variant="secondary" onclick={onClose}>Cancel</Button>
+    <Button variant="primary" onclick={() => onApply(draft)}>Apply</Button>
+  {/snippet}
+</Dialog>

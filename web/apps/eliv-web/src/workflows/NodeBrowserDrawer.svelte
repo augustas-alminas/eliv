@@ -1,25 +1,32 @@
 <script lang="ts">
-  import { Button, Icon } from 'veil-ui';
+  import type { GraphPoint, GraphWireDraft } from 'veil-graph';
+  import { Button, Search, Segmented, type Segment } from 'veil-ui';
   import {
+    activeCatalogNodes,
+    areaLabelOf,
     canConnectTypes,
+    compareAreas,
     compareCategories,
     filterCatalogForConnection,
     formatPortDisplayLabel,
     formatPortTypeLabel,
     groupCatalogNodes,
+    groupCatalogNodesByArea,
     matchesPortTypeStrictly,
     sortCatalogNodes,
-    type CanvasPoint,
     type InputSpec,
     type NodeDescriptor,
     type OutputSpec,
     type WorkflowCatalogSnapshot,
   } from '$core';
-  import type { WireDragState } from './canvas-control.svelte';
   import NodePreviewCard from './NodePreviewCard.svelte';
 
   const BROWSER_MAX_W = 860;
   const BROWSER_MAX_H = 560;
+  const PIVOT_SEGMENTS: readonly Segment[] = [
+    { value: 'area', label: 'By Area' },
+    { value: 'role', label: 'By Role' },
+  ];
 
   let {
     open = $bindable(false),
@@ -31,26 +38,25 @@
   }: {
     open?: boolean;
     catalog: WorkflowCatalogSnapshot | null;
-    connectionFilter?: WireDragState | null;
+    connectionFilter?: GraphWireDraft | null;
     sourceNodeLabel?: string;
-    anchorScreen?: CanvasPoint | null;
+    anchorScreen?: GraphPoint | null;
     onPick: (desc: NodeDescriptor) => void;
   } = $props();
 
   let query = $state('');
-  let activeCategory = $state<string>('All');
+  let pivot = $state<'area' | 'role'>('area');
+  let activeBucket = $state<string>('All');
   let focusedKind = $state<string | null>(null);
   let showAllOverride = $state(false);
-  let searchEl = $state<HTMLInputElement | null>(null);
   let listEl = $state<HTMLDivElement | null>(null);
 
   $effect(() => {
     if (open) {
       query = '';
-      activeCategory = 'All';
+      activeBucket = 'All';
       focusedKind = null;
       showAllOverride = false;
-      requestAnimationFrame(() => searchEl?.focus());
     }
   });
 
@@ -66,10 +72,7 @@
     const strictAny = ins.find((i) => matchesPortTypeStrictly(connectionFilter.typeId, i.type_id, catalog));
     if (strictAny !== undefined) return strictAny;
     if (!showAllOverride) return null;
-    const coercedWire = ins.find(
-      (i) => i.mode === 'wire_only' && canConnectTypes(connectionFilter.typeId, i.type_id, catalog),
-    );
-    return coercedWire ?? ins.find((i) => canConnectTypes(connectionFilter.typeId, i.type_id, catalog)) ?? null;
+    return ins.find((i) => canConnectTypes(connectionFilter.typeId, i.type_id, catalog)) ?? null;
   }
 
   function matchedAutoOutput(desc: NodeDescriptor): OutputSpec | null {
@@ -90,14 +93,22 @@
         return bWire - aWire;
       });
     }
-    return sortCatalogNodes(catalog.nodes.filter((n) => n.kind !== 'subgraph.input' && n.kind !== 'subgraph.output'));
+    return sortCatalogNodes(activeCatalogNodes(catalog));
   });
 
-  const categories = $derived.by(() => {
+  function bucketOf(desc: NodeDescriptor): string {
+    return pivot === 'area' ? areaLabelOf(desc) : desc.category;
+  }
+
+  const buckets = $derived.by(() => {
     const counts = new Map<string, number>();
-    for (const n of baseNodes) counts.set(n.category, (counts.get(n.category) ?? 0) + 1);
+    for (const n of baseNodes) {
+      const b = bucketOf(n);
+      counts.set(b, (counts.get(b) ?? 0) + 1);
+    }
+    const cmp = pivot === 'area' ? compareAreas : compareCategories;
     const ordered = [...counts.entries()]
-      .toSorted((a, b) => compareCategories(a[0], b[0]))
+      .toSorted((a, b) => cmp(a[0], b[0]))
       .map(([name, count]) => ({ name, count }));
     return [{ name: 'All', count: baseNodes.length }, ...ordered];
   });
@@ -105,20 +116,26 @@
   const filteredNodes = $derived.by(() => {
     const q = query.trim().toLowerCase();
     return baseNodes.filter((n) => {
-      if (activeCategory !== 'All' && n.category !== activeCategory) return false;
+      if (activeBucket !== 'All' && bucketOf(n) !== activeBucket) return false;
       if (q === '') return true;
       return (
         n.label.toLowerCase().includes(q) ||
         n.kind.toLowerCase().includes(q) ||
         n.category.toLowerCase().includes(q) ||
-        (n.subcategory?.toLowerCase().includes(q) ?? false) ||
+        areaLabelOf(n).toLowerCase().includes(q) ||
         n.description.toLowerCase().includes(q)
       );
     });
   });
 
-  const groupedView = $derived(activeCategory === 'All' && query.trim() === '' && activeFilter === null);
-  const groupedNodes = $derived(groupedView ? groupCatalogNodes(filteredNodes) : []);
+  const groupedView = $derived(activeBucket === 'All' && query.trim() === '' && activeFilter === null);
+  const groupedSections = $derived.by(() => {
+    if (!groupedView) return [];
+    if (pivot === 'area') {
+      return groupCatalogNodesByArea(filteredNodes).map((g) => ({ title: g.area, nodes: g.nodes }));
+    }
+    return groupCatalogNodes(filteredNodes).map((g) => ({ title: g.category, nodes: g.nodes }));
+  });
   const focusedNode = $derived(filteredNodes.find((n) => n.kind === focusedKind) ?? filteredNodes[0] ?? null);
 
   const popoverPos = $derived.by(() => {
@@ -130,9 +147,10 @@
         top: Math.max(24, Math.round((globalThis.innerHeight - h) / 2)),
       };
     }
-    const left = Math.max(16, Math.min(globalThis.innerWidth - w - 16, Math.round(anchorScreen.x + 12)));
-    const top = Math.max(24, Math.min(globalThis.innerHeight - h - 24, Math.round(anchorScreen.y - 44)));
-    return { left, top };
+    return {
+      left: Math.max(16, Math.min(globalThis.innerWidth - w - 16, Math.round(anchorScreen.x + 12))),
+      top: Math.max(24, Math.min(globalThis.innerHeight - h - 24, Math.round(anchorScreen.y - 44))),
+    };
   });
 
   function scrollFocusedIntoView(kind: string): void {
@@ -170,20 +188,14 @@
     }
   }
 
-  function metaHintOf(desc: NodeDescriptor): string | null {
+  function metaHintOf(desc: NodeDescriptor): string {
     if (connectionFilter !== null) {
       const autoIn = matchedAutoInput(desc);
       if (autoIn !== null) return `→ ${formatPortDisplayLabel(autoIn, 'input')}`;
       const autoOut = matchedAutoOutput(desc);
       if (autoOut !== null) return `${formatPortDisplayLabel(autoOut, 'output')} →`;
     }
-    if (groupedView) return desc.subcategory ?? null;
-    if (activeCategory === 'All') {
-      return desc.subcategory !== undefined && desc.subcategory !== null
-        ? `${desc.category} · ${desc.subcategory}`
-        : desc.category;
-    }
-    return desc.subcategory ?? null;
+    return pivot === 'area' ? desc.category : areaLabelOf(desc);
   }
 
   const wireSourcePortDisplay = $derived.by(() => {
@@ -196,7 +208,6 @@
 </script>
 
 {#snippet nodeOption(desc: NodeDescriptor)}
-  {@const hint = metaHintOf(desc)}
   <button
     type="button"
     role="option"
@@ -212,9 +223,7 @@
     }}
   >
     <span class="eliv-wf-browser-item-label">{desc.label}</span>
-    {#if hint !== null}
-      <span class="eliv-wf-browser-item-meta">{hint}</span>
-    {/if}
+    <span class="eliv-wf-browser-item-meta">{metaHintOf(desc)}</span>
   </button>
 {/snippet}
 
@@ -243,44 +252,44 @@
             {connectionFilter.typeId === 'flow' ? 'Connecting run flow' : 'Connecting'}
             {connectionFilter.side === 'from_output' ? 'from' : 'to'}
             <strong>{sourceNodeLabel || connectionFilter.nodeId}.{wireSourcePortDisplay}</strong>
-            ({formatPortTypeLabel(connectionFilter.typeId).toUpperCase()})
+            ({formatPortTypeLabel(connectionFilter.typeId)})
           </span>
           <Button variant="ghost" size="sm" onclick={() => (showAllOverride = !showAllOverride)}>
-            {showAllOverride
-              ? `Matching ${formatPortTypeLabel(connectionFilter.typeId)} only`
-              : 'Show all nodes'}
+            {showAllOverride ? `Matching ${formatPortTypeLabel(connectionFilter.typeId)} only` : 'Show all nodes'}
           </Button>
         </div>
       {/if}
 
       <div class="eliv-wf-browser-head">
-        <Icon name="search" />
-        <input
-          bind:this={searchEl}
-          class="eliv-wf-browser-search"
-          type="search"
-          aria-label="Search nodes"
-          placeholder="Search triggers, agents, tools, logic, outputs…"
-          bind:value={query}
+        <div class="eliv-wf-browser-search-wrap">
+          <Search bind:value={query} quiet label="Search nodes" placeholder="Search nodes by area, role, or name…" />
+        </div>
+        <Segmented
+          label="Browse nodes by"
+          size="sm"
+          value={pivot}
+          segments={PIVOT_SEGMENTS}
+          onchange={(v) => {
+            if (v === 'area' || v === 'role') {
+              pivot = v;
+              activeBucket = 'All';
+            }
+          }}
         />
         <span class="eliv-wf-count">{String(filteredNodes.length)}</span>
         <Button variant="ghost" size="sm" icon="x" label="Close node browser" onclick={() => (open = false)} />
       </div>
 
       <div class="eliv-wf-browser-body">
-        <nav class="eliv-wf-browser-cats" aria-label="Node categories">
-          {#each categories as cat (cat.name)}
+        <nav class="eliv-wf-browser-cats" aria-label={pivot === 'area' ? 'Node areas' : 'Node roles'}>
+          {#each buckets as cat (cat.name)}
             <button
               type="button"
               class="eliv-wf-browser-cat"
-              data-cat={cat.name}
-              data-active={activeCategory === cat.name ? '' : undefined}
-              onclick={() => (activeCategory = cat.name)}
+              data-active={activeBucket === cat.name ? '' : undefined}
+              onclick={() => (activeBucket = cat.name)}
             >
-              <span class="eliv-wf-browser-cat-lead">
-                <span class="eliv-wf-browser-cat-bar"></span>
-                <span>{cat.name}</span>
-              </span>
+              <span class="eliv-wf-browser-cat-lead">{cat.name}</span>
               <span class="eliv-wf-count">{String(cat.count)}</span>
             </button>
           {/each}
@@ -288,13 +297,10 @@
 
         <div bind:this={listEl} class="eliv-wf-browser-list" role="listbox" aria-label="Available nodes">
           {#if filteredNodes.length === 0}
-            <p class="eliv-wf-sub" style:padding="12px">No matching nodes.</p>
+            <p class="eliv-wf-sub eliv-wf-pad-sm">No matching nodes.</p>
           {:else if groupedView}
-            {#each groupedNodes as group (group.category)}
-              <div class="eliv-wf-browser-group-head" data-cat={group.category}>
-                <span class="eliv-wf-browser-cat-bar"></span>
-                <span>{group.category}</span>
-              </div>
+            {#each groupedSections as group (group.title)}
+              <div class="eliv-wf-browser-group-head">{group.title}</div>
               {#each group.nodes as desc (desc.kind)}
                 {@render nodeOption(desc)}
               {/each}
@@ -322,10 +328,7 @@
       </div>
 
       <footer class="eliv-wf-browser-foot">
-        <span>
-          <span class="eliv-wf-kbd">↑↓</span> select · <span class="eliv-wf-kbd">Enter</span> add ·
-          <span class="eliv-wf-kbd">Esc</span> close
-        </span>
+        <span class="eliv-wf-sub">↑↓ select · Enter insert · Esc close</span>
         <div class="eliv-wf-row">
           <Button variant="ghost" size="sm" onclick={() => (open = false)}>Close</Button>
           {#if focusedNode !== null}

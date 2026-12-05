@@ -373,5 +373,6 @@ export * from './workflow-canvas-ports';
 export * from './workflow-canvas-history';
 export * from './workflow-canvas-subgraph';
 export * from './workflow-catalog-display';
+export * from './workflow-graph-adapter';
 export * from './workflow-graph-diff';
 export type * from './types';

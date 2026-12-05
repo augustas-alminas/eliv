@@ -1,4 +1,5 @@
 /* oxlint-disable prefer-readonly-parameter-types -- Studio template editing & validation controller */
+import type { GraphWireDraft } from 'veil-graph';
 import type { Toaster } from 'veil-ui';
 import {
   cloneGraph,
@@ -9,7 +10,7 @@ import {
   type WorkbenchStore,
   type WorkflowGraph,
 } from '$core';
-import { CanvasControl, type WireDragState } from './canvas-control.svelte';
+import { CanvasControl } from './canvas-control.svelte';
 
 export class StudioControl {
   readonly canvas = new CanvasControl();
@@ -19,7 +20,7 @@ export class StudioControl {
   saving = $state(false);
   inspectorOpen = $state(false);
   browserOpen = $state(false);
-  pendingWire = $state<WireDragState | null>(null);
+  pendingWire = $state<GraphWireDraft | null>(null);
   importOpen = $state(false);
   importText = $state('');
   issues = $state.raw<readonly ValidationIssue[]>([]);

@@ -1,12 +1,29 @@
 <script lang="ts">
-  import { Button, Dialog, Field, Icon, Input, Search, Segmented, Select, Switch, Tag, type Segment, type SelectOption } from 'veil-ui';
+  import { GRAPH_TONES, toneDotVar, type GraphTone } from 'veil-graph';
   import {
+    Button,
+    Dialog,
+    Field,
+    Icon,
+    Input,
+    NumberInput,
+    Search,
+    Segmented,
+    Select,
+    Switch,
+    Tag,
+    Textarea,
+    type Segment,
+    type SelectOption,
+  } from 'veil-ui';
+  import {
+    areaLabelOf,
+    colorToGraphTone,
     findNodeDescriptor,
     findTypeDescriptor,
     formatPortDisplayLabel,
     formatPortTypeLabel,
-    NODE_COLOR_PALETTE,
-    normalizeNodeColorKey,
+    graphToneToColor,
     resolveNodeInputs,
     resolveNodeOutputs,
     type GraphNode,
@@ -30,17 +47,13 @@
   let {
     node,
     catalog,
-    width = 356,
     onUpdateNode,
     onOpenBigEditor,
-    onClose,
   }: {
     node: GraphNode;
     catalog: WorkflowCatalogSnapshot | null;
-    width?: number;
     onUpdateNode: (patch: Partial<GraphNode>) => void;
     onOpenBigEditor?: (key: string, label: string, mono: boolean) => void;
-    onClose: () => void;
   } = $props();
 
   let tab = $state<'params' | 'info' | 'settings'>('params');
@@ -50,7 +63,7 @@
   const desc = $derived(findNodeDescriptor(catalog, node.kind));
   const inputs = $derived(resolveNodeInputs(node, catalog));
   const outputs = $derived(resolveNodeOutputs(node, catalog));
-  const activeColorKey = $derived(normalizeNodeColorKey(node.color));
+  const activeTone = $derived<GraphTone>(colorToGraphTone(node.color));
 
   const editableInputs = $derived.by(() => {
     const q = paramQuery.trim().toLowerCase();
@@ -75,9 +88,9 @@
     return typeof v === 'boolean' ? v : fallback;
   }
 
-  function numVal(key: string, fallback = 0): string {
+  function numVal(key: string, fallback = 0): number {
     const v = node.config[key];
-    return typeof v === 'number' ? String(v) : String(fallback);
+    return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
   }
 
   function jsonText(key: string): string {
@@ -93,21 +106,20 @@
   }
 </script>
 
-<aside class="eliv-wf-inspector" aria-label="Node inspector" style:width={`${String(width)}px`}>
-  <header class="eliv-wf-inspector-head">
-    <div style:min-width="0">
-      <div class="eliv-wf-inspector-title">{node.label}</div>
-      <Tag face="mono">{node.kind}</Tag>
-    </div>
+<div class="eliv-wf-drawer-pane">
+  <div class="eliv-wf-insp-meta-head">
     <div class="eliv-wf-row">
-      <Button variant="ghost" size="sm" label="Inspect Node JSON" onclick={() => (rawOpen = true)}>{'{ }'}</Button>
-      <Button variant="ghost" size="sm" icon="x" label="Close inspector" onclick={onClose} />
+      <Tag face="mono">{node.kind}</Tag>
+      {#if desc !== undefined}<Tag face="ui">{areaLabelOf(desc)}</Tag>{/if}
     </div>
-  </header>
+    <Button variant="ghost" size="sm" label="Inspect Node JSON" onclick={() => (rawOpen = true)}>{'{ }'}</Button>
+  </div>
 
-  <div class="eliv-wf-inspector-tabs">
+  <div class="eliv-wf-drawer-pivot">
     <Segmented
       label="Inspector tab"
+      size="sm"
+      full
       value={tab}
       segments={TABS}
       onchange={(v) => {
@@ -118,7 +130,7 @@
 
   <div class="eliv-wf-inspector-body">
     {#if tab === 'params'}
-      <Search bind:value={paramQuery} label="Filter parameters" placeholder="Filter parameters…" />
+      <Search bind:value={paramQuery} quiet label="Filter parameters" placeholder="Filter parameters" />
 
       {#each editableInputs as inp (inp.id)}
         <div class="eliv-wf-insp-field">
@@ -140,52 +152,53 @@
 
           {#if inp.widget === 'bool_toggle'}
             <Switch
+              size="sm"
               label={inp.label}
               checked={boolVal(inp.id, Boolean(inp.defaultValue))}
               onchange={(checked) => updateConfig(inp.id, checked)}
             />
           {:else if inp.widget === 'number_stepper'}
-            <Input
+            <NumberInput
+              size="sm"
+              full
               label={inp.label}
               value={numVal(inp.id, typeof inp.defaultValue === 'number' ? inp.defaultValue : 0)}
-              mono
-              onchange={(val) => {
-                const n = Number(val);
-                if (Number.isFinite(n)) updateConfig(inp.id, n);
-              }}
+              onchange={(val) => updateConfig(inp.id, val)}
             />
           {:else if inp.widget === 'enum_select' || inp.widget === 'dynamic_enum'}
             <Select
+              size="sm"
               label={inp.label}
               value={stringVal(inp.id, typeof inp.defaultValue === 'string' ? inp.defaultValue : '')}
               options={optionsFor(inp.type_id)}
               onchange={(val) => updateConfig(inp.id, val)}
             />
           {:else if inp.widget === 'multiline'}
-            <textarea
-              class="vl-textarea"
-              aria-label={inp.label}
+            <Textarea
+              size="sm"
+              rows={4}
+              label={inp.label}
               value={stringVal(inp.id)}
-              rows={4}
-              oninput={(e) => updateConfig(inp.id, e.currentTarget.value)}
-            ></textarea>
+              oninput={(val) => updateConfig(inp.id, val)}
+            />
           {:else if inp.widget === 'json_editor' || inp.widget === 'output_ports' || inp.widget === 'rule_list' || inp.widget === 'key_value' || inp.widget === 'files_list'}
-            <textarea
-              class="vl-textarea"
-              data-mono=""
-              aria-label={inp.label}
-              value={jsonText(inp.id)}
+            <Textarea
+              size="sm"
+              mono
               rows={4}
-              onchange={(e) => {
+              label={inp.label}
+              value={jsonText(inp.id)}
+              onchange={(val) => {
                 try {
-                  updateConfig(inp.id, JSON.parse(e.currentTarget.value));
+                  updateConfig(inp.id, JSON.parse(val));
                 } catch {
                   // Keep editing until valid JSON.
                 }
               }}
-            ></textarea>
+            />
           {:else}
             <Input
+              size="sm"
               label={inp.label}
               value={stringVal(inp.id)}
               onchange={(val) => updateConfig(inp.id, val)}
@@ -255,7 +268,7 @@
     {:else}
       <Field label="Node label">
         {#snippet children(wiring)}
-          <Input {wiring} value={node.label} onchange={(val) => onUpdateNode({ label: val })} />
+          <Input {wiring} size="sm" value={node.label} onchange={(val) => onUpdateNode({ label: val })} />
         {/snippet}
       </Field>
 
@@ -263,6 +276,8 @@
         <span class="eliv-wf-insp-sec">Execution state</span>
         <Segmented
           label="Execution state"
+          size="sm"
+          full
           value={node.state}
           segments={STATE_SEGMENTS}
           onchange={(v) => {
@@ -271,26 +286,28 @@
         />
       </div>
 
-      <div class="eliv-wf-insp-card">
-        <span class="eliv-wf-insp-sec">Node color</span>
+      <div class="eliv-wf-insp-field">
+        <span class="eliv-wf-insp-sec">Node tone</span>
         <div class="eliv-wf-color-grid">
-          {#each NODE_COLOR_PALETTE as item (item.id ?? 'default')}
+          {#each GRAPH_TONES as tone (tone)}
             <button
               type="button"
               class="eliv-wf-swatch"
-              data-active={activeColorKey === item.id ? '' : undefined}
-              title={item.label}
-              aria-label={item.label}
-              onclick={() => onUpdateNode({ color: item.id })}
+              data-active={activeTone === tone ? '' : undefined}
+              title={tone}
+              aria-label={`Set tone ${tone}`}
+              onclick={() => onUpdateNode({ color: graphToneToColor(tone) })}
             >
-              <span class="eliv-wf-swatch-dot" style:background={item.swatch}></span>
+              <span class="eliv-wf-swatch-dot" style:background={toneDotVar(tone)}></span>
             </button>
           {/each}
         </div>
       </div>
 
-      <div class="eliv-wf-insp-card">
+      <div class="eliv-wf-insp-row">
+        <span class="eliv-wf-insp-sec">Pin position</span>
         <Switch
+          size="sm"
           label="Pin position on canvas"
           checked={node.pinned}
           onchange={(checked) => onUpdateNode({ pinned: checked })}
@@ -298,10 +315,11 @@
       </div>
     {/if}
   </div>
-  <Dialog bind:open={rawOpen} title={`Node JSON — ${node.id}`}>
-    <pre class="eliv-wf-pre">{JSON.stringify(node, null, 2)}</pre>
-    {#snippet foot()}
-      <Button variant="primary" onclick={() => (rawOpen = false)}>Close</Button>
-    {/snippet}
-  </Dialog>
-</aside>
+</div>
+
+<Dialog bind:open={rawOpen} title={`Node JSON — ${node.id}`}>
+  <pre class="eliv-wf-pre">{JSON.stringify(node, null, 2)}</pre>
+  {#snippet foot()}
+    <Button variant="primary" onclick={() => (rawOpen = false)}>Close</Button>
+  {/snippet}
+</Dialog>

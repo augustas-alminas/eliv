@@ -1,6 +1,6 @@
 /* oxlint-disable prefer-readonly-parameter-types -- Automations & binding policy controller */
 import type { Toaster } from 'veil-ui';
-import { parseGraphJson, type ProjectWorkflowRecord, type WorkbenchStore } from '$core';
+import { findNodeDescriptor, parseGraphJson, type ProjectWorkflowRecord, type WorkbenchStore } from '$core';
 
 export class AutomationsControl {
   createOpen = $state(false);
@@ -161,7 +161,25 @@ export class AutomationsControl {
     const graph = parseGraphJson(tpl.graph_json);
     if (graph === null) return [];
     return graph.nodes
-      .filter((n) => n.kind.startsWith('action.') || n.kind === 'session.handoff')
+      .filter((n) => {
+        const desc = findNodeDescriptor(store.workflows.catalog, n.kind);
+        if (desc !== undefined) return desc.side_effect_level === 'mutating';
+        return (
+          n.kind.startsWith('action.') ||
+          n.kind === 'session.handoff' ||
+          n.kind === 'github.pr.review' ||
+          n.kind === 'github.pr.comment' ||
+          n.kind === 'github.pr.label'
+        );
+      })
       .map((n) => ({ id: n.id, label: n.label }));
+  }
+
+  hasWebhookTrigger(store: WorkbenchStore, binding: ProjectWorkflowRecord): boolean {
+    const tpl = store.workflows.templates.find((t) => t.id === binding.template_id);
+    if (tpl === undefined) return false;
+    const graph = parseGraphJson(tpl.graph_json);
+    if (graph === null) return false;
+    return graph.nodes.some((n) => n.kind === 'trigger.webhook' || n.kind === 'github.trigger.pr_event');
   }
 }

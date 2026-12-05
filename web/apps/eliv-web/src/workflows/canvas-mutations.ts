@@ -1,46 +1,24 @@
-/* oxlint-disable prefer-readonly-parameter-types -- canvas graph transformation helpers */
+/* oxlint-disable prefer-readonly-parameter-types -- workflow graph mutation helpers */
+import type { GraphPoint, GraphTone, GraphWireDraft } from 'veil-graph';
 import {
   connectGraphPorts,
   createNodeFromDescriptor,
   DEFAULT_NODE_WIDTH,
   findCompatiblePortId,
-  nodeBounds,
-  nodesInsideGroup,
-  rectsIntersect,
-  resolveNodeInputs,
-  resolveNodeOutputs,
+  graphToneToColor,
   snapPoint,
-  type CanvasPoint,
-  type CanvasRect,
   type GraphNode,
   type NodeDescriptor,
   type WorkflowCatalogSnapshot,
   type WorkflowGraph,
 } from '$core';
-import type { WireDragState } from './canvas-viewport-math';
-
-export interface CanvasDragState {
-  readonly startWorld: CanvasPoint;
-  readonly nodeOrigins: ReadonlyMap<string, CanvasPoint>;
-  readonly groupOrigins: ReadonlyMap<string, CanvasPoint>;
-  readonly snapshotPushed: boolean;
-}
-
-export interface CanvasResizeState {
-  readonly kind: 'node' | 'group';
-  readonly id: string;
-  readonly startWorld: CanvasPoint;
-  readonly origW: number;
-  readonly origH: number;
-  readonly snapshotPushed: boolean;
-}
 
 export function buildAddedNodeGraph(
   graph: WorkflowGraph,
   desc: NodeDescriptor,
-  worldPos: CanvasPoint,
+  worldPos: GraphPoint,
   snapToGrid: boolean,
-  pendingWire: WireDragState | null,
+  pendingWire: GraphWireDraft | null,
   catalog: WorkflowCatalogSnapshot | null,
 ): { readonly graph: WorkflowGraph; readonly node: GraphNode } {
   const offsetX =
@@ -72,11 +50,10 @@ export function patchNodeConfigInGraph(
   key: string,
   value: unknown,
 ): WorkflowGraph {
-  const nextNodes: GraphNode[] = [];
-  for (const n of graph.nodes) {
-    nextNodes.push(n.id === nodeId ? { ...n, config: { ...n.config, [key]: value } } : n);
-  }
-  return { ...graph, nodes: nextNodes };
+  return {
+    ...graph,
+    nodes: graph.nodes.map((n) => (n.id === nodeId ? { ...n, config: { ...n.config, [key]: value } } : n)),
+  };
 }
 
 export function appendDynamicBranchInGraph(graph: WorkflowGraph, nodeId: string): WorkflowGraph | null {
@@ -100,16 +77,17 @@ export function appendDynamicBranchInGraph(graph: WorkflowGraph, nodeId: string)
   return null;
 }
 
-export function applyColorToSelection(
+export function applyToneToSelection(
   graph: WorkflowGraph,
   selectedNodes: ReadonlySet<string>,
   selectedGroups: ReadonlySet<string>,
-  color: string | null,
+  tone: GraphTone,
 ): WorkflowGraph {
+  const color = graphToneToColor(tone);
   return {
     ...graph,
     nodes: graph.nodes.map((n) => (selectedNodes.has(n.id) ? { ...n, color } : n)),
-    groups: graph.groups.map((g) => (selectedGroups.has(g.id) ? { ...g, color } : g)),
+    groups: graph.groups.map((g) => (selectedGroups.has(g.id) ? { ...g, tone: color, color } : g)),
   };
 }
 
@@ -125,93 +103,39 @@ export function togglePinOnSelection(
   };
 }
 
-export function resizeEntityInGraph(
+export function applyMovedPositions(
   graph: WorkflowGraph,
-  kind: 'node' | 'group',
-  id: string,
-  origW: number,
-  origH: number,
-  dx: number,
-  dy: number,
-): WorkflowGraph {
-  if (kind === 'node') {
-    const nextW = Math.max(210, Math.round(origW + dx));
-    return {
-      ...graph,
-      nodes: graph.nodes.map((n) => (n.id === id ? { ...n, ui: { ...n.ui, width: nextW } } : n)),
-    };
-  }
-  const nextW = Math.max(220, Math.round(origW + dx));
-  const nextH = Math.max(140, Math.round(origH + dy));
-  return {
-    ...graph,
-    groups: graph.groups.map((g) => (g.id === id ? { ...g, width: nextW, height: nextH } : g)),
-  };
-}
-
-export function collectNodeOrigins(
-  graph: WorkflowGraph,
-  selectedIds: ReadonlySet<string>,
-): ReadonlyMap<string, CanvasPoint> {
-  const origins = new Map<string, CanvasPoint>();
-  for (const n of graph.nodes) {
-    if (selectedIds.has(n.id) && !n.pinned) origins.set(n.id, { x: n.ui.x, y: n.ui.y });
-  }
-  return origins;
-}
-
-export function collectGroupDragOrigins(
-  graph: WorkflowGraph,
-  groupId: string,
-): {
-  readonly nodeOrigins: ReadonlyMap<string, CanvasPoint>;
-  readonly groupOrigins: ReadonlyMap<string, CanvasPoint>;
-} | null {
-  const group = graph.groups.find((g) => g.id === groupId);
-  if (group === undefined || group.pinned) return null;
-  const groupOrigins = new Map<string, CanvasPoint>([[groupId, { x: group.x, y: group.y }]]);
-  const nodeOrigins = new Map<string, CanvasPoint>();
-  for (const nid of nodesInsideGroup(group, graph.nodes)) {
-    const n = graph.nodes.find((x) => x.id === nid);
-    if (n !== undefined && !n.pinned) nodeOrigins.set(nid, { x: n.ui.x, y: n.ui.y });
-  }
-  return { nodeOrigins, groupOrigins };
-}
-
-export function translateOriginsInGraph(
-  graph: WorkflowGraph,
-  nodeOrigins: ReadonlyMap<string, CanvasPoint>,
-  groupOrigins: ReadonlyMap<string, CanvasPoint>,
-  dx: number,
-  dy: number,
-  snapToGrid: boolean,
+  nodePositions: ReadonlyMap<string, GraphPoint>,
+  groupPositions: ReadonlyMap<string, GraphPoint>,
 ): WorkflowGraph {
   return {
     ...graph,
     nodes: graph.nodes.map((n) => {
-      const orig = nodeOrigins.get(n.id);
-      if (orig === undefined) return n;
-      const pos = snapPoint({ x: orig.x + dx, y: orig.y + dy }, snapToGrid);
-      return { ...n, ui: { ...n.ui, x: pos.x, y: pos.y } };
+      const p = nodePositions.get(n.id);
+      return p === undefined ? n : { ...n, ui: { ...n.ui, x: p.x, y: p.y } };
     }),
     groups: graph.groups.map((g) => {
-      const orig = groupOrigins.get(g.id);
-      if (orig === undefined) return g;
-      const pos = snapPoint({ x: orig.x + dx, y: orig.y + dy }, snapToGrid);
-      return { ...g, x: pos.x, y: pos.y };
+      const p = groupPositions.get(g.id);
+      return p === undefined ? g : { ...g, x: p.x, y: p.y };
     }),
   };
 }
 
-export function collectMarqueeNodeIds(
+export function applyResizedEntity(
   graph: WorkflowGraph,
-  rect: CanvasRect,
-  catalog: WorkflowCatalogSnapshot | null,
-): ReadonlySet<string> {
-  const hit = new Set<string>();
-  for (const n of graph.nodes) {
-    const bounds = nodeBounds(n, resolveNodeInputs(n, catalog).length, resolveNodeOutputs(n, catalog).length);
-    if (rectsIntersect(rect, bounds)) hit.add(n.id);
+  kind: 'node' | 'group',
+  id: string,
+  width: number,
+  height: number,
+): WorkflowGraph {
+  if (kind === 'node') {
+    return {
+      ...graph,
+      nodes: graph.nodes.map((n) => (n.id === id ? { ...n, ui: { ...n.ui, width } } : n)),
+    };
   }
-  return hit;
+  return {
+    ...graph,
+    groups: graph.groups.map((g) => (g.id === id ? { ...g, width, height } : g)),
+  };
 }
