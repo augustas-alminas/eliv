@@ -338,7 +338,7 @@
                 open = false;
               }}
             >
-              {activeFilter !== null ? `Add & wire ${focusedNode.label}` : `Insert ${focusedNode.label}`}
+              Insert
             </Button>
           {/if}
         </div>

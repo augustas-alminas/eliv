@@ -54,7 +54,7 @@
   width: 1px;
   height: 1px;
   transform-origin: 0 0;
-  will-change: transform;
+  /* Omit will-change: transform so Chromium re-rasterizes text and SVG crisply at any zoom level. */
 }
 
 /* ── Wires & Sockets Layer ─────────────────────────────────────────────── */

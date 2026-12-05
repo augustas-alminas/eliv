@@ -52,21 +52,20 @@
 
 <aside class="eliv-wf-rail" aria-label="Workflows navigation">
   <div class="eliv-wf-rail-top">
-    <button type="button" class="eliv-wf-back-btn" data-grow="" onclick={() => store.openOverview()}>
+    <button
+      type="button"
+      class="eliv-wf-back-btn"
+      data-grow=""
+      onclick={() => {
+        if (store.selectedSessionId !== null) store.selectSession(store.selectedSessionId);
+        else store.openOverview();
+      }}
+    >
       <Icon name="arrow-left" />
       <span>Sessions</span>
       {#if waitingSessionsCount > 0}
         <Badge value={waitingSessionsCount} tone="accent" />
       {/if}
-    </button>
-    <button
-      type="button"
-      class="eliv-wf-back-btn"
-      title="Workflows settings"
-      aria-label="Workflows settings"
-      onclick={() => store.openSettings('workflows')}
-    >
-      <Icon name="sliders" />
     </button>
   </div>
 

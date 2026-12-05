@@ -27,6 +27,7 @@
   import { TerminalInstance, TerminalPane } from '../terminal';
   import { TranscriptView } from '../transcript';
   import TitleBar from './TitleBar.svelte';
+  import RailFooter from './RailFooter.svelte';
   import WorkbenchPalette from './WorkbenchPalette.svelte';
   import './workbench.css';
 
@@ -149,15 +150,18 @@
           style:--eliv-sheet-w={`${String(wb.railSheetWidth)}px`}
           inert={wb.railMode === 'closed'}
         >
-          {#if store.view === 'workflows' && workflowsModPromise !== null}
-            {#await workflowsModPromise}
+          <div class="eliv-wb-rail-body">
+            {#if store.view === 'workflows' && workflowsModPromise !== null}
+              {#await workflowsModPromise}
+                <SessionRail />
+              {:then wfMod}
+                <wfMod.WorkflowsRail />
+              {/await}
+            {:else}
               <SessionRail />
-            {:then wfMod}
-              <wfMod.WorkflowsRail />
-            {/await}
-          {:else}
-            <SessionRail />
-          {/if}
+            {/if}
+          </div>
+          <RailFooter />
         </div>
 
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->

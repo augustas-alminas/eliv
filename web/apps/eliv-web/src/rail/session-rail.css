@@ -534,22 +534,10 @@
   gap: var(--vl-space-half);
 }
 
-.eliv-rail-foot {
-  display: grid;
-  gap: var(--vl-space-1);
-  padding: var(--vl-space-1) var(--vl-space-2);
-  border-top: var(--vl-line-width) solid var(--vl-line);
-  background: var(--vl-nav);
-  flex-shrink: 0;
-}
-
-.eliv-rail-foot-status {
-  padding: var(--vl-space-half) var(--vl-space-2) 0;
-}
-
-.eliv-rail-foot-btn {
+.eliv-rail-approval-btn {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: var(--vl-space-2);
   width: 100%;
   height: 30px;
@@ -563,19 +551,27 @@
   cursor: pointer;
 }
 
-.eliv-rail-foot-btn:hover {
+.eliv-rail-approval-btn:hover {
   background: var(--vl-hover);
   color: var(--vl-ink);
 }
 
-.eliv-rail-foot-btn[data-active] {
-  background: var(--vl-selected);
-  color: var(--vl-ink);
-}
-
-.eliv-rail-foot-btn:focus-visible {
+.eliv-rail-approval-btn:focus-visible {
   outline: var(--vl-focus-width) solid var(--vl-focus);
   outline-offset: -2px;
+}
+
+.eliv-rail-approval-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.eliv-rail-approval-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .eliv-rail-chev {
@@ -654,7 +650,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .eliv-rail-foot-btn,
+  .eliv-rail-approval-btn,
   .eliv-rail-split-head,
   .eliv-rail-group-head,
   .eliv-rail-drawer-toggle,
