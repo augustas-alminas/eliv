@@ -39,6 +39,9 @@
         d={item.path}
         {stroke}
       />
+      {#if item.edge.pulsing === true}
+        <path class="vl-g-edge-pulse" d={item.path} />
+      {/if}
       {#if item.edge.kind === 'flow'}
         <polygon
           class="vl-g-edge-arrow"

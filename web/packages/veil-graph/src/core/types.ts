@@ -72,6 +72,7 @@ export interface GraphEdgeModel {
   readonly kind: GraphEdgeKind;
   readonly tone?: GraphTone | undefined;
   readonly active?: boolean | undefined;
+  readonly pulsing?: boolean | undefined;
   readonly dimmed?: boolean | undefined;
 }
 
