@@ -1,18 +1,66 @@
 <script lang="ts">
-  import { Button, Icon, Input, Row, Rows, Select, useToaster, type SelectOption } from 'veil-ui';
-  import { useWorkbench } from '$core';
-  import { BACKEND_KIND_OPTIONS, type WorkflowsSettingsControl } from './workflows-settings-control.svelte';
+  import {
+    Button,
+    Icon,
+    Input,
+    NumberInput,
+    Row,
+    Rows,
+    Select,
+    Switch,
+    Tag,
+    useToaster,
+    type SelectOption,
+  } from 'veil-ui';
+  import { useWorkbench, type ProviderFieldSpec } from '$core';
+  import type { WorkflowsSettingsControl } from './workflows-settings-control.svelte';
 
   let { ctrl }: { ctrl: WorkflowsSettingsControl } = $props();
 
   const store = useWorkbench();
   const toaster = useToaster();
 
+  const provider = $derived(ctrl.activeProvider(store));
+  const protocolOptions = $derived(ctrl.editorProviderOptions(store));
+  const extraFields = $derived(provider?.extra_fields ?? []);
   const secretRefOptions = $derived<readonly SelectOption[]>([
-    { value: '', label: 'None (local / unauthenticated)' },
+    {
+      value: '',
+      label: provider?.requires_api_key ? 'Select a stored secret…' : 'None (local / unauthenticated)',
+    },
     ...store.workflows.secrets.map((s) => ({ value: `{{secret.${s.name}}}`, label: `{{secret.${s.name}}}` })),
   ]);
   const canSave = $derived(!ctrl.saving && ctrl.name.trim() !== '');
+
+  const baseUrlDesc = $derived.by(() => {
+    if (provider === null) return 'Endpoint URL for this API provider.';
+    if (provider.requires_base_url) return 'Required endpoint URL for this provider.';
+    return provider.default_base_url !== undefined && provider.default_base_url !== null
+      ? `Optional override — leave blank for ${provider.default_base_url}.`
+      : 'Optional endpoint override.';
+  });
+
+  function fieldBool(field: ProviderFieldSpec): boolean {
+    const val = ctrl.providerConfig[field.id];
+    if (typeof val === 'boolean') return val;
+    return typeof field.default === 'boolean' ? field.default : false;
+  }
+
+  function fieldNumber(field: ProviderFieldSpec): number {
+    const val = ctrl.providerConfig[field.id];
+    if (typeof val === 'number' && Number.isFinite(val)) return val;
+    return typeof field.default === 'number' ? field.default : 0;
+  }
+
+  function fieldString(field: ProviderFieldSpec): string {
+    const val = ctrl.providerConfig[field.id];
+    if (typeof val === 'string') return val;
+    return typeof field.default === 'string' ? field.default : '';
+  }
+
+  function fieldOptions(field: ProviderFieldSpec): readonly SelectOption[] {
+    return (field.options ?? []).map((o) => ({ value: o.value, label: o.label }));
+  }
 </script>
 
 <button class="eliv-proj-back" type="button" onclick={() => ctrl.cancelEdit()}>
@@ -23,8 +71,17 @@
   <header class="eliv-set-card-head">
     <div class="eliv-set-card-copy">
       <h2 class="eliv-set-card-title">{ctrl.creating ? 'Add API backend' : ctrl.name || 'Edit API backend'}</h2>
-      <p class="eliv-set-card-desc">Connect an official paid API or local OpenAI-compatible inference server.</p>
+      <p class="eliv-set-card-desc">
+        {provider?.description ?? 'Connect an official paid API or local OpenAI-compatible inference server.'}
+      </p>
     </div>
+    {#if provider !== null}
+      <div class="eliv-set-inline">
+        {#if provider.capabilities.vision}<Tag face="ui">Vision</Tag>{/if}
+        {#if provider.capabilities.tool_calling}<Tag face="ui">Tools</Tag>{/if}
+        {#if provider.capabilities.prompt_caching}<Tag face="ui">Prompt caching</Tag>{/if}
+      </div>
+    {/if}
   </header>
 
   <div class="eliv-set-card-body">
@@ -37,27 +94,37 @@
         {/snippet}
       </Row>
 
-      <Row title="Protocol" desc="Wire format used when invoking this backend.">
+      <Row title="Provider" desc="Protocol provider defining wire format, auth headers, and capabilities.">
         {#snippet control()}
           <Select
-            label="Protocol"
+            label="Provider"
             value={ctrl.kind}
-            options={BACKEND_KIND_OPTIONS}
+            options={protocolOptions}
             fit
-            onchange={(v) => ctrl.setKind(v)}
+            onchange={(v) => ctrl.setKind(v, store)}
           />
         {/snippet}
       </Row>
 
-      <Row title="Base URL" desc="Required for local endpoints; leave blank for official cloud APIs.">
+      <Row title="Base URL" desc={baseUrlDesc}>
         {#snippet control()}
           <div class="eliv-set-field">
-            <Input label="Base URL" bind:value={ctrl.baseUrl} mono placeholder="http://localhost:8000/v1" />
+            <Input
+              label="Base URL"
+              bind:value={ctrl.baseUrl}
+              mono
+              placeholder={provider?.base_url_placeholder ?? 'http://localhost:8000/v1'}
+            />
           </div>
         {/snippet}
       </Row>
 
-      <Row title="Credential" desc="OS keyring reference injected into Authorization or API key headers.">
+      <Row
+        title="Credential"
+        desc={provider?.requires_api_key
+          ? 'Required OS keyring reference injected into API auth headers.'
+          : 'Optional OS keyring reference injected into Authorization header.'}
+      >
         {#snippet control()}
           <div class="eliv-set-inline">
             <Select
@@ -79,11 +146,7 @@
               label="Default model"
               bind:value={ctrl.defaultModel}
               mono
-              placeholder={ctrl.kind === 'anthropic_messages'
-                ? 'claude-sonnet-4-6'
-                : ctrl.kind === 'gemini_interactions'
-                  ? 'gemini-2.5-pro'
-                  : 'model-id'}
+              placeholder={provider?.model_placeholder ?? 'model-id'}
             />
           </div>
         {/snippet}
@@ -112,6 +175,50 @@
           </div>
         {/snippet}
       </Row>
+
+      {#each extraFields as field (field.id)}
+        <Row title={field.label} desc={field.doc}>
+          {#snippet control()}
+            {#if field.widget === 'bool_toggle'}
+              <Switch
+                size="sm"
+                label={field.label}
+                checked={fieldBool(field)}
+                onchange={(checked) => ctrl.setProviderField(field.id, checked)}
+              />
+            {:else if field.widget === 'number_stepper'}
+              <div class="eliv-set-field-sm">
+                <NumberInput
+                  size="sm"
+                  label={field.label}
+                  value={fieldNumber(field)}
+                  onchange={(val) => ctrl.setProviderField(field.id, val)}
+                />
+              </div>
+            {:else if field.widget === 'enum_select'}
+              <Select
+                size="sm"
+                label={field.label}
+                value={fieldString(field)}
+                options={fieldOptions(field)}
+                fit
+                onchange={(val) => ctrl.setProviderField(field.id, val)}
+              />
+            {:else}
+              <div class="eliv-set-field">
+                <Input
+                  size="sm"
+                  label={field.label}
+                  value={fieldString(field)}
+                  mono
+                  placeholder={field.placeholder ?? ''}
+                  onchange={(val) => ctrl.setProviderField(field.id, val)}
+                />
+              </div>
+            {/if}
+          {/snippet}
+        </Row>
+      {/each}
     </Rows>
   </div>
 

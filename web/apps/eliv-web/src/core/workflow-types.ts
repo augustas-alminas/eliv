@@ -71,10 +71,47 @@ export interface NodeDescriptor {
   readonly outputs: readonly OutputSpec[];
 }
 
+export type ApiExecutionMode = 'direct_chat' | 'managed_async';
+
+export interface ApiProviderCapabilities {
+  readonly vision: boolean;
+  readonly tool_calling: boolean;
+  readonly prompt_caching: boolean;
+  readonly managed_async: boolean;
+  readonly model_discovery: boolean;
+}
+
+export interface ProviderFieldSpec {
+  readonly id: string;
+  readonly label: string;
+  readonly widget: WidgetKind;
+  readonly doc: string;
+  readonly placeholder?: string | null;
+  readonly default?: unknown;
+  readonly options?: readonly EnumOption[];
+}
+
+export interface ApiProviderDescriptor {
+  readonly kind: ApiBackendKind;
+  readonly id: string;
+  readonly label: string;
+  readonly short_label: string;
+  readonly description: string;
+  readonly execution_mode: ApiExecutionMode;
+  readonly default_base_url?: string | null;
+  readonly requires_base_url: boolean;
+  readonly requires_api_key: boolean;
+  readonly base_url_placeholder: string;
+  readonly model_placeholder: string;
+  readonly capabilities: ApiProviderCapabilities;
+  readonly extra_fields?: readonly ProviderFieldSpec[];
+}
+
 export interface WorkflowCatalogSnapshot {
   readonly schema_version: number;
   readonly types: readonly TypeDescriptor[];
   readonly nodes: readonly NodeDescriptor[];
+  readonly api_providers?: readonly ApiProviderDescriptor[];
 }
 
 export interface NodeUi {
@@ -156,7 +193,12 @@ export interface ValidateGraphResponse {
   readonly issues: readonly ValidationIssue[];
 }
 
-export type ApiBackendKind = 'openai_compatible' | 'anthropic_messages' | 'gemini_interactions';
+export type ApiBackendKind =
+  | 'openai_compatible'
+  | 'anthropic_messages'
+  | 'gemini_interactions'
+  | 'claude_managed'
+  | 'gemini_managed';
 
 export interface ModelPricing {
   readonly input_per_million_cents: number;
@@ -174,6 +216,7 @@ export interface ApiBackendRecord {
   readonly max_concurrent: number;
   readonly daily_spend_cap_cents: number | null;
   readonly pricing: Readonly<Record<string, ModelPricing>>;
+  readonly provider_config?: Readonly<Record<string, unknown>>;
   readonly created_at: number;
   readonly updated_at: number;
 }

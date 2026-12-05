@@ -1,17 +1,39 @@
 /* oxlint-disable prefer-readonly-parameter-types -- Settings -> Workflows controller */
 import type { SelectOption, Toaster } from 'veil-ui';
-import type { ApiBackendKind, ApiBackendRecord, CreateApiBackendInput, WorkbenchStore } from '$core';
+import type {
+  ApiBackendKind,
+  ApiBackendRecord,
+  ApiProviderDescriptor,
+  CreateApiBackendInput,
+  WorkbenchStore,
+} from '$core';
 
-export const BACKEND_KIND_OPTIONS: readonly SelectOption[] = [
-  { value: 'openai_compatible', label: 'OpenAI-compatible (OpenAI / Ollama / vLLM / llama.cpp)' },
-  { value: 'anthropic_messages', label: 'Anthropic Messages API' },
-  { value: 'gemini_interactions', label: 'Gemini Interactions API' },
-];
+function isApiBackendKind(value: string): value is ApiBackendKind {
+  return (
+    value === 'openai_compatible' ||
+    value === 'anthropic_messages' ||
+    value === 'gemini_interactions' ||
+    value === 'claude_managed' ||
+    value === 'gemini_managed'
+  );
+}
 
-export function apiBackendKindLabel(kind: ApiBackendKind): string {
-  if (kind === 'anthropic_messages') return 'Anthropic API';
-  if (kind === 'gemini_interactions') return 'Gemini API';
-  return 'OpenAI-compatible';
+/** Looks up a backend provider descriptor from the live workflow catalog. */
+export function findApiProvider(store: WorkbenchStore, kind: ApiBackendKind): ApiProviderDescriptor | null {
+  return store.workflows.catalog?.api_providers?.find((p) => p.kind === kind) ?? null;
+}
+
+/** Human-readable short protocol label sourced from the backend provider registry. */
+export function apiBackendKindLabel(store: WorkbenchStore, kind: ApiBackendKind): string {
+  return findApiProvider(store, kind)?.short_label ?? kind;
+}
+
+function defaultProviderConfig(provider: ApiProviderDescriptor | null): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const field of provider?.extra_fields ?? []) {
+    if (field.default !== undefined) out[field.id] = field.default;
+  }
+  return out;
 }
 
 export class WorkflowsSettingsControl {
@@ -29,6 +51,7 @@ export class WorkflowsSettingsControl {
   modelsCsv = $state('');
   maxConcurrent = $state('2');
   dailySpendCap = $state('');
+  providerConfig = $state<Record<string, unknown>>({});
 
   secretDialogOpen = $state(false);
   secretName = $state('');
@@ -40,27 +63,47 @@ export class WorkflowsSettingsControl {
     await store.workflows.refreshSecrets();
   }
 
-  setKind(value: string): void {
-    if (value === 'openai_compatible' || value === 'anthropic_messages' || value === 'gemini_interactions') {
-      this.kind = value;
+  editorProviderOptions(store: WorkbenchStore): readonly SelectOption[] {
+    const all = store.workflows.catalog?.api_providers ?? [];
+    const usable = all.filter((p) => p.execution_mode === 'direct_chat' || p.kind === this.kind);
+    return usable.map((p) => ({ value: p.kind, label: p.label }));
+  }
+
+  activeProvider(store: WorkbenchStore): ApiProviderDescriptor | null {
+    return findApiProvider(store, this.kind);
+  }
+
+  setKind(value: string, store: WorkbenchStore): void {
+    if (!isApiBackendKind(value) || value === this.kind) return;
+    this.kind = value;
+    const provider = findApiProvider(store, value);
+    this.providerConfig = defaultProviderConfig(provider);
+    if (this.creating) {
+      this.baseUrl = provider?.requires_base_url === true ? 'http://localhost:8000' : '';
     }
   }
 
-  startCreate(): void {
+  setProviderField(fieldId: string, value: unknown): void {
+    this.providerConfig = { ...this.providerConfig, [fieldId]: value };
+  }
+
+  startCreate(store: WorkbenchStore): void {
     this.subtab = 'backends';
     this.creating = true;
     this.editingId = null;
     this.name = '';
-    this.kind = 'openai_compatible';
-    this.baseUrl = 'http://localhost:8000';
+    const first = store.workflows.catalog?.api_providers?.find((p) => p.execution_mode === 'direct_chat') ?? null;
+    this.kind = first?.kind ?? 'openai_compatible';
+    this.baseUrl = first?.requires_base_url === false ? '' : 'http://localhost:8000';
     this.secretRef = '';
     this.defaultModel = '';
     this.modelsCsv = '';
     this.maxConcurrent = '2';
     this.dailySpendCap = '';
+    this.providerConfig = defaultProviderConfig(first);
   }
 
-  openEdit(backend: ApiBackendRecord): void {
+  openEdit(backend: ApiBackendRecord, store: WorkbenchStore): void {
     this.subtab = 'backends';
     this.creating = false;
     this.editingId = backend.id;
@@ -72,6 +115,10 @@ export class WorkflowsSettingsControl {
     this.modelsCsv = backend.models.join(', ');
     this.maxConcurrent = String(backend.max_concurrent);
     this.dailySpendCap = backend.daily_spend_cap_cents === null ? '' : String(backend.daily_spend_cap_cents);
+    this.providerConfig = {
+      ...defaultProviderConfig(findApiProvider(store, backend.kind)),
+      ...backend.provider_config,
+    };
   }
 
   cancelEdit(): void {
@@ -96,6 +143,7 @@ export class WorkflowsSettingsControl {
       models,
       max_concurrent: maxConc,
       daily_spend_cap_cents: cap,
+      provider_config: { ...this.providerConfig },
     };
   }
 

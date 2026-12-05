@@ -108,7 +108,7 @@
                   Official paid APIs and local OpenAI-compatible inference servers for workflow agents.
                 </p>
               </div>
-              <Button variant="primary" size="sm" icon="plus" onclick={() => ctrl.startCreate()}>Add backend</Button>
+              <Button variant="primary" size="sm" icon="plus" onclick={() => ctrl.startCreate(store)}>Add backend</Button>
             </header>
             {#if store.workflows.backends.length === 0}
               <div class="eliv-set-card-pad">
@@ -120,11 +120,11 @@
               <ul class="eliv-proj-list">
                 {#each store.workflows.backends as backend (backend.id)}
                   <li class="eliv-proj-list-row">
-                    <button type="button" class="eliv-proj-item" onclick={() => ctrl.openEdit(backend)}>
+                    <button type="button" class="eliv-proj-item" onclick={() => ctrl.openEdit(backend, store)}>
                       <span class="eliv-proj-item-main">
                         <span class="eliv-proj-item-top">
                           <span class="eliv-proj-item-name">{backend.name}</span>
-                          <Tag face="mono">{apiBackendKindLabel(backend.kind)}</Tag>
+                          <Tag face="mono">{apiBackendKindLabel(store, backend.kind)}</Tag>
                           {#if backend.default_model !== null}<Tag face="mono">{backend.default_model}</Tag>{/if}
                         </span>
                         <span class="eliv-set-row-sub">

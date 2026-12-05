@@ -28,6 +28,7 @@ export interface CreateApiBackendInput {
   readonly max_concurrent?: number;
   readonly daily_spend_cap_cents?: number | null;
   readonly pricing?: Readonly<Record<string, ModelPricing>>;
+  readonly provider_config?: Readonly<Record<string, unknown>>;
 }
 
 export interface UpdateApiBackendInput {
@@ -39,6 +40,7 @@ export interface UpdateApiBackendInput {
   readonly models?: readonly string[];
   readonly max_concurrent?: number;
   readonly daily_spend_cap_cents?: number | null;
+  readonly provider_config?: Readonly<Record<string, unknown>>;
 }
 
 export interface CreateTemplateInput {
