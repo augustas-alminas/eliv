@@ -313,7 +313,7 @@ export interface TerminalPrefs {
   readonly renderer: TerminalRenderer;
 }
 
-export type { DraftInput, DraftRecord, DraftServerEvent } from './draft-types';
+export type { AttachPathsResult, DraftAttachment, DraftInput, DraftRecord, DraftServerEvent } from './draft-types';
 export type {
   EffortChoice,
   ModelCatalog,

@@ -59,6 +59,7 @@ function record(id: string, body: string, updatedAt: number): DraftRecord {
     editor_state: null,
     created_at: updatedAt,
     updated_at: updatedAt,
+    attachments: [],
   };
 }
 
@@ -91,6 +92,7 @@ class FakeApi extends ApiClient {
       editor_state: input.editor_state,
       created_at: 1,
       updated_at: 1000 + this.#next,
+      attachments: this.drafts.get(draftId)?.attachments ?? [],
     };
     this.drafts.set(draftId, saved);
     return saved;

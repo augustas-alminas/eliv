@@ -1,4 +1,5 @@
-import type { DraftInput, DraftRecord } from './draft-types';
+import { attachmentsLabel } from './draft-attachments';
+import type { DraftAttachment, DraftInput, DraftRecord } from './draft-types';
 import type { ProfilePublic, ProjectRecord, SessionView } from './types';
 
 /** The longest prompt a session starts with, in UTF-16 units; the daemon enforces the same number. */
@@ -162,8 +163,13 @@ export function draftInputOf(working: DraftWorking): DraftInput | null {
   };
 }
 
-/** The list with `draft` in it, the most recently edited first. */
+/**
+ * The list with `draft` in it, the most recently edited first. A copy older than the one held is ignored: a save's
+ * reply can arrive after the event of a file attached while it was on its way.
+ */
 export function upsertDraft(list: readonly DraftRecord[], draft: DraftRecord): readonly DraftRecord[] {
+  const held = list.find((item) => item.id === draft.id);
+  if (held !== undefined && held.updated_at > draft.updated_at) return list;
   return [draft, ...list.filter((item) => item.id !== draft.id)].toSorted((a, b) => b.updated_at - a.updated_at);
 }
 
@@ -171,11 +177,36 @@ export function removeDraft(list: readonly DraftRecord[], id: string): readonly 
   return list.some((item) => item.id === id) ? list.filter((item) => item.id !== id) : list;
 }
 
+/** The list with `attachment` added to its draft, unless it is there already. */
+export function withAttachment(
+  list: readonly DraftRecord[],
+  draftId: string,
+  attachment: DraftAttachment,
+): readonly DraftRecord[] {
+  return list.map((draft) =>
+    draft.id !== draftId || draft.attachments.some((a) => a.id === attachment.id)
+      ? draft
+      : { ...draft, attachments: [...draft.attachments, attachment] },
+  );
+}
+
+/** The list without one of a draft's attachments. */
+export function withoutAttachment(
+  list: readonly DraftRecord[],
+  draftId: string,
+  attachmentId: string,
+): readonly DraftRecord[] {
+  return list.map((draft) =>
+    draft.id === draftId ? { ...draft, attachments: draft.attachments.filter((a) => a.id !== attachmentId) } : draft,
+  );
+}
+
 /** What a draft is called where it has no text to be named after. */
 export const UNTITLED_DRAFT = 'Untitled draft';
 
-export function draftLabel(draft: Pick<DraftRecord, 'body'>): string {
-  return draftTitle(draft.body) ?? UNTITLED_DRAFT;
+/** A draft's name in the rail: its text's first line, else its files, else `Untitled draft`. */
+export function draftLabel(draft: Pick<DraftRecord, 'body' | 'attachments'>): string {
+  return draftTitle(draft.body) ?? attachmentsLabel(draft.attachments) ?? UNTITLED_DRAFT;
 }
 
 /** The drafts the rail shows: of the filtered project, matching the search in their text or project name. */

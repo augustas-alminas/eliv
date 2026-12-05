@@ -1,0 +1,134 @@
+/* Files attached to a draft: one wrapping row of chips between the prompt and the toolbar. */
+.eliv-dr-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 6px var(--vl-space-3) 2px;
+  list-style: none;
+}
+
+.eliv-dr-file {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  max-width: 260px;
+  height: 32px;
+  padding: 0 var(--vl-space-1) 0 var(--vl-space-2);
+  overflow: hidden;
+  border: var(--vl-line-width) solid var(--vl-line);
+  border-radius: var(--vl-radius-lg);
+  background: var(--vl-ground);
+}
+
+.eliv-dr-file:has(.eliv-dr-file-thumb) {
+  padding-left: var(--vl-space-1);
+}
+
+.eliv-dr-file-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--vl-ink-3);
+}
+
+.eliv-dr-file-thumb {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--vl-radius-sm);
+  object-fit: cover;
+  background: var(--vl-sunken);
+}
+
+.eliv-dr-file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--vl-type-body-sm);
+  color: var(--vl-ink);
+}
+
+.eliv-dr-file[data-pending] .eliv-dr-file-name {
+  color: var(--vl-ink-2);
+}
+
+.eliv-dr-file-size {
+  flex: none;
+  font: var(--vl-type-mono-sm);
+  color: var(--vl-ink-3);
+}
+
+.eliv-dr-file-x {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--vl-radius-sm);
+  background: transparent;
+  color: var(--vl-ink-3);
+  cursor: pointer;
+}
+
+.eliv-dr-file-x:hover {
+  background: var(--vl-hover);
+  color: var(--vl-ink);
+}
+
+.eliv-dr-file-x:focus-visible {
+  outline: var(--vl-line-width) solid var(--vl-accent-edge);
+  outline-offset: 1px;
+}
+
+.eliv-dr-file-bar {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: var(--vl-accent-edge);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .eliv-dr-file-bar {
+    transition: width 120ms linear;
+  }
+}
+
+/* Files dragged over the composer box: a dashed accent edge with a count, over everything in the box. */
+.eliv-dr-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  border: var(--vl-line-width) dashed var(--vl-accent-edge);
+  border-radius: var(--vl-radius-lg);
+  background: color-mix(in srgb, var(--vl-surface) 86%, transparent);
+  pointer-events: none;
+}
+
+.eliv-dr-drop-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  padding: 6px var(--vl-space-3);
+  border-radius: var(--vl-radius-lg);
+  background: var(--vl-accent-soft);
+  color: var(--vl-accent-ink);
+  font: var(--vl-weight-ui) 13px / 20px var(--vl-font-ui);
+}
+
+.eliv-dr-picker {
+  display: none;
+}
+
+.eliv-dr-notices {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+}

@@ -10,9 +10,11 @@ import {
   profileForProjectSwitch,
   removeDraft,
   upsertDraft,
+  withAttachment,
+  withoutAttachment,
   workingOfDraft,
 } from './draft-helpers';
-import type { DraftRecord, DraftServerEvent } from './draft-types';
+import type { DraftAttachment, DraftRecord, DraftServerEvent } from './draft-types';
 import type { MainView, ServerEvent, SessionView } from './types';
 
 /** How long typing rests before a draft is saved. */
@@ -25,6 +27,12 @@ export interface DraftHost extends DraftHostData {
   createSession(input: CreateSessionInput): Promise<SessionView>;
 }
 
+/** A hold on the composer's draft while files are attached to it: kept even with no text until released. */
+export interface AttachHold {
+  readonly draftId: string;
+  release(): void;
+}
+
 /** One draft while it is in the composer, or still being saved after it left: its ID once it has one. */
 interface Slot {
   id: string | null;
@@ -33,15 +41,17 @@ interface Slot {
   queued: boolean;
   /** Sent or discarded: nothing more is saved for it. */
   closed: boolean;
+  /** Holds while files are on their way to it (`AttachHold`). */
+  pins: number;
 }
 
 function slotFor(id: string | null, latest: DraftWorking): Slot {
-  return { id, latest, dirty: false, queued: false, closed: false };
+  return { id, latest, dirty: false, queued: false, closed: false, pins: 0 };
 }
 
 /**
- * New sessions being composed. A draft exists on the daemon from its first words, and is removed when its text is
- * cleared, when it is discarded and when it is sent; the composer's own copy (`working`) is what the person edits.
+ * New sessions being composed. A draft exists on the daemon from its first words or file, and goes when it has
+ * neither, when it is discarded and when it is sent; the composer's own copy (`working`) is what the person edits.
  */
 export class DraftsStore {
   /** Saved drafts, the most recently edited first. */
@@ -69,6 +79,12 @@ export class DraftsStore {
   }
 
   readonly overLimit = $derived(Math.max(0, this.working.body.length - LAUNCH_PROMPT_MAX_CHARS));
+
+  /** The files attached to the draft in the composer, as the daemon last reported them. */
+  readonly activeAttachments = $derived.by((): readonly DraftAttachment[] => {
+    const id = this.activeId;
+    return id === null ? [] : (this.list.find((draft) => draft.id === id)?.attachments ?? []);
+  });
 
   /** The daemon's list, at start and after a reconnect. A draft gone from it is kept in the composer as unsaved. */
   reset(list: readonly DraftRecord[]): void {
@@ -243,6 +259,39 @@ export class DraftsStore {
     }
   }
 
+  /** Saves the draft even with no text so files can be attached, and keeps it until released; `null` if it can't. */
+  async holdForAttachments(): Promise<AttachHold | null> {
+    const slot = this.#slot;
+    if (draftInputOf(slot.latest) === null) return null;
+    slot.pins += 1;
+    const release = (): void => {
+      slot.pins -= 1;
+      this.#recheck(slot);
+    };
+    if (slot.id === null) {
+      clearTimeout(this.#timer);
+      slot.dirty = true;
+      this.#enqueue(slot);
+    }
+    await this.#chain;
+    if (slot.closed || slot.id === null) {
+      release();
+      return null;
+    }
+    return { draftId: slot.id, release };
+  }
+
+  /** Records a file the daemon just attached, ahead of its own event. */
+  noteAttachment(draftId: string, attachment: DraftAttachment): void {
+    this.list = withAttachment(this.list, draftId, attachment);
+  }
+
+  /** Forgets a removed file; a draft left with neither text nor files then goes. */
+  dropAttachment(draftId: string, attachmentId: string): void {
+    this.list = withoutAttachment(this.list, draftId, attachmentId);
+    if (this.#slot.id === draftId) this.#recheck(this.#slot);
+  }
+
   /** Resolves once every save asked for so far has finished. */
   async settled(): Promise<void> {
     clearTimeout(this.#timer);
@@ -285,6 +334,19 @@ export class DraftsStore {
     if (slot === this.#slot) this.activeId = null;
   }
 
+  /** Whether a draft with no text stays: while files are on their way to it, or it has some. */
+  #keeps(slot: Slot): boolean {
+    if (slot.pins > 0) return true;
+    return slot.id !== null && (this.list.find((draft) => draft.id === slot.id)?.attachments.length ?? 0) > 0;
+  }
+
+  /** Saves again, so a draft left with no text, no files and no hold is removed. */
+  #recheck(slot: Slot): void {
+    if (slot.closed || slot.latest.body.trim() !== '' || this.#keeps(slot)) return;
+    slot.dirty = true;
+    this.#enqueue(slot);
+  }
+
   #enqueue(slot: Slot): void {
     if (slot.queued || slot.closed || !slot.dirty) return;
     slot.queued = true;
@@ -297,8 +359,8 @@ export class DraftsStore {
     slot.dirty = false;
     const input = draftInputOf(slot.latest);
     try {
-      if (input === null || input.body.trim() === '') {
-        // A draft with no text is not kept: it leaves the rail until something is written again.
+      if (input === null || (input.body.trim() === '' && !this.#keeps(slot))) {
+        // A draft with no text and no files is not kept: it leaves the rail until something is added again.
         const id = slot.id;
         if (id === null) return;
         this.#detach(slot);

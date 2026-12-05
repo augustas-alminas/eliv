@@ -210,6 +210,18 @@ CREATE TABLE session_drafts (
     updated_at   INTEGER NOT NULL
 );
 
+-- Files attached to a draft, stored in <data_dir>/attachments/<draft-id>/ (Migration V4)
+CREATE TABLE draft_attachments (
+    id         TEXT PRIMARY KEY,
+    draft_id   TEXT NOT NULL REFERENCES session_drafts(id) ON DELETE CASCADE,
+    name       TEXT NOT NULL,        -- the stored file name: what the session sees
+    size       INTEGER NOT NULL,
+    mime       TEXT,
+    created_at INTEGER NOT NULL,
+    UNIQUE (draft_id, name COLLATE NOCASE)
+);
+-- Migration V4 also adds sessions.attachments_id: the draft folder a session started from it reads
+
 -- User-managed CLI profiles stored in SQLite
 CREATE TABLE profiles (
     name             TEXT PRIMARY KEY,
@@ -269,9 +281,10 @@ A project's `layout`, `base_branches`, and `actions` come from the SQLite column
 
 ### Session Drafts
 - **A draft is not a session.** `New session` opens a composer, not a terminal. What is written there is a row in `session_drafts` (`eliv-core/src/drafts.rs`), never a `sessions` row, so search, cache warnings, git probes, filters and settling never meet a session that is not real yet.
-- **Kept while it has text.** The web client saves a draft 500 ms after typing rests (`DraftsStore` in `$core`), creating it on its first words and deleting it when its text is cleared; the project, profile, model, effort and subfolder chosen in the composer travel with it. The rail lists drafts in their own `Drafts` section.
+- **Kept while it has text or files.** The web client saves a draft 500 ms after typing rests (`DraftsStore` in `$core`), creating it on its first words or its first file and deleting it when it has neither; the project, profile, model, effort and subfolder chosen in the composer travel with it. The rail lists drafts in their own `Drafts` section.
 - **Sent once.** `POST /api/sessions` with `prompt` and `draft_id` starts the session under the draft's ID and removes the draft (`eliv-server/src/drafts.rs`, `LaunchPlan`). A prompt delivered as a launch argument is with the harness once the process runs, so the draft goes then; a prompt the harness pulls (Pi) is held in memory and its draft goes only when it is collected, so a prompt that is never collected is never lost: the draft is still there after a restart. If the process cannot be started, no session row is kept and the draft stays.
 - **The prompt reaches the harness through its own channels only** ([`providers.md`](providers.md) §1.1): a launch argument for `claude` and `agy`, the ELIV extension for `pi`. ELIV never types it into the terminal, and never passes free text as an argument to a `.cmd`/`.bat` shim.
+- **Attachments are copies in ELIV's data folder.** Files picked, pasted or dropped in the composer are copied to `<data_dir>/attachments/<draft-id>/` (`eliv-core/src/attachments.rs`, `eliv-server/src/attachments.rs`), never referenced where they lie and never written into the project. Sending appends an `<attachments>` block of their absolute paths to the prompt, and the session reads the folder through `--add-dir` (`claude`, `agy`) or the paths alone (`pi`); the folder stays the session's (`sessions.attachments_id`) and is deleted when the draft is discarded or the project archived, when the session is settled or deleted, or by a sweep at start-up, whenever no draft and no unsettled session still reads it. Title rules strip the block (`titles.rs` `ADDED_BLOCKS`).
 
 ### Session Lifecycle & Activity Semantics
 - **Durable `status`** (SQLite): `starting` → `idle` ⇄ `working` ⇄ `waiting` → `settled` (or `error`).

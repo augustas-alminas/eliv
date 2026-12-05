@@ -39,6 +39,7 @@
 }
 
 .eliv-dr-box {
+  position: relative;
   display: grid;
   min-width: 0;
   border: var(--vl-line-width) solid var(--vl-line-control);

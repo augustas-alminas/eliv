@@ -62,11 +62,28 @@ export {
   removeDraft,
   UNTITLED_DRAFT,
   upsertDraft,
+  withAttachment,
+  withoutAttachment,
   workingOfDraft,
   type DraftHostData,
   type DraftWorking,
 } from './draft-helpers';
-export { DraftsStore, type DraftHost } from './drafts.svelte';
+export { DraftsStore, type AttachHold, type DraftHost } from './drafts.svelte';
+export {
+  ATTACHMENT_MAX_BYTES,
+  attachmentProblem,
+  attachmentsLabel,
+  attachmentUsage,
+  baseName,
+  DRAFT_ATTACHMENTS_MAX_BYTES,
+  DRAFT_ATTACHMENTS_MAX_COUNT,
+  formatBytes,
+  isImageAttachment,
+  loadOf,
+  pastedFileName,
+  type AttachmentLoad,
+} from './draft-attachments';
+export { AttachmentsApi, isUploadAborted, type UploadHandle } from './attachments-api';
 export {
   applyDesktopUpdate,
   checkDesktopUpdate,
@@ -87,6 +104,8 @@ export {
   type DesktopUpdateProgress,
 } from './desktop';
 export {
+  attachDesktopFileDrop,
+  attachDropLabel,
   attachTerminalFileDrop,
   DESKTOP_FILE_DROP_EVENT,
   dropIndicatorLabel,
