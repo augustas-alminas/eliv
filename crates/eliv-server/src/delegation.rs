@@ -477,6 +477,7 @@ impl DelegationCoordinator {
             eliv_exe: state.eliv_exe.as_deref(),
             project_args: project_launch.args_for(profile.harness),
             project_env: &project_launch.env,
+            attachment_dir: None,
         };
         let spec = provider.build_delegate_spec(
             &profile,
@@ -1186,6 +1187,7 @@ impl DelegationCoordinator {
             eliv_exe: state.eliv_exe.as_deref(),
             project_args: project_launch.args_for(profile.harness),
             project_env: &project_launch.env,
+            attachment_dir: None,
         };
         let spec = provider.build_delegate_resume_spec(
             &profile,
@@ -1379,6 +1381,7 @@ impl DelegationCoordinator {
                 state.pty.kill(&child.id);
             }
             if let Ok(Some(updated)) = state.db.set_session_settled(&child.id, true) {
+                crate::attachments::release_session_folder(state, &child.id);
                 state.broadcast(ServerEvent::SessionUpsert {
                     session: state.session_view(updated),
                 });

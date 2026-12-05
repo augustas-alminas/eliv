@@ -7,13 +7,14 @@ use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use eliv_core::attachments::prompt_with_attachments;
 use eliv_core::drafts::{clean_optional, launch_prompt_problem};
 use eliv_core::types::ServerEvent;
 use eliv_core::{CoreError, DraftPatch, DraftRecord, NewDraft};
 use eliv_providers::{LaunchPromptDelivery, is_batch_shim};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::path::Path as FsPath;
+use std::path::{Path as FsPath, PathBuf};
 use std::sync::{Arc, Mutex};
 
 /// A first prompt the daemon holds for a harness whose extension pulls it (`LaunchPromptDelivery::Pull`).
@@ -47,6 +48,11 @@ impl LaunchPrompts {
 
     fn release_draft(&self, draft_id: &str) {
         self.lock().claimed_drafts.remove(draft_id);
+    }
+
+    /// Whether the draft is starting a session right now (or waiting for its pulled prompt to be collected).
+    pub(crate) fn is_claimed(&self, draft_id: &str) -> bool {
+        self.lock().claimed_drafts.contains(draft_id)
     }
 
     fn hold(&self, session_id: &str, text: String, draft_id: Option<String>) {
@@ -197,13 +203,15 @@ pub(crate) async fn delete_draft(
     if !state.db.delete_draft(&id).map_err(core_error)? {
         return Err(ApiError::not_found(format!("Draft {id} not found")));
     }
+    crate::attachments::release_folder(&state, &id);
     state.broadcast(ServerEvent::DraftRemoved { draft_id: id, session_id: None });
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Removes an archived project's drafts and tells every client.
+/// Removes an archived project's drafts, and their attachment folders, and tells every client.
 pub(crate) fn remove_project_drafts(state: &AppState, project_id: &str) {
     for draft_id in state.db.delete_project_drafts(project_id).unwrap_or_default() {
+        crate::attachments::release_folder(state, &draft_id);
         state.broadcast(ServerEvent::DraftRemoved { draft_id, session_id: None });
     }
 }
@@ -241,8 +249,12 @@ fn consume_draft(state: &AppState, draft_id: &str, session_id: &str) {
 pub(crate) struct LaunchPlan {
     /// The session's ID: the draft's own when it is free, so the rail entry carries over.
     pub session_id: String,
-    /// The first prompt, when the session starts with one.
+    /// The first prompt, when the session starts with one; it ends with the draft's `<attachments>` block, if any.
     pub prompt: Option<String>,
+    /// The folder of the draft's attached files, which the harness adds with `--add-dir`.
+    pub attachment_dir: Option<PathBuf>,
+    /// The draft ID that names that folder, stored on the session so a resume and the cleanup can find it.
+    pub attachments_id: Option<String>,
     delivery: LaunchPromptDelivery,
     draft_id: Option<String>,
     claim: Option<DraftClaim>,
@@ -250,8 +262,9 @@ pub(crate) struct LaunchPlan {
 }
 
 impl LaunchPlan {
-    /// Reads the request's `prompt` and `draft_id`. A prompt the harness cannot take, or one too long to start
-    /// with, is refused here, before a session row exists; so is a draft already starting or gone.
+    /// Reads the request's `prompt` and `draft_id`, and adds the draft's attachments to the prompt. A prompt the
+    /// harness cannot take, or one too long to start with, is refused here, before a session row exists; so is a
+    /// draft already starting or gone.
     pub(crate) fn settle(
         state: &AppState,
         provider: &dyn eliv_providers::HarnessProvider,
@@ -259,8 +272,42 @@ impl LaunchPlan {
         prompt: Option<&str>,
         draft_id: Option<&str>,
     ) -> Result<Self, ApiError> {
-        let prompt = prompt.map(str::trim).filter(|p| !p.is_empty()).map(str::to_string);
+        let text = prompt.map(str::trim).filter(|p| !p.is_empty());
         let delivery = provider.launch_prompt_delivery();
+        let draft_id = draft_id.map(str::trim).filter(|d| !d.is_empty());
+        let (claim, draft) = if let Some(id) = draft_id {
+            if !state.launch_prompts.claim_draft(id) {
+                return Err(ApiError::conflict("This draft is already starting."));
+            }
+            let guard = DraftClaim {
+                prompts: Arc::clone(&state.launch_prompts),
+                draft_id: Some(id.to_string()),
+            };
+            let Some(draft) = state.db.get_draft(id).map_err(core_error)? else {
+                return Err(ApiError::conflict("This draft was already sent or discarded."));
+            };
+            (Some(guard), Some(draft))
+        } else {
+            (None, None)
+        };
+        let (prompt, attachment_dir) = match draft.filter(|d| !d.attachments.is_empty()) {
+            None => (text.map(str::to_string), None),
+            Some(draft) => {
+                if delivery == LaunchPromptDelivery::Unsupported {
+                    return Err(ApiError::bad_request(format!(
+                        "{profile_label} takes no attachments. Remove them, or pick another profile."
+                    )));
+                }
+                let folder = crate::attachments::folder_path(state, &draft.id)
+                    .ok_or_else(|| ApiError::bad_request("This draft's files cannot be found"))?;
+                let paths: Vec<String> = draft
+                    .attachments
+                    .iter()
+                    .map(|a| crate::attachments::display_path(&folder.join(&a.name)))
+                    .collect();
+                (prompt_with_attachments(text, &paths), Some(folder))
+            }
+        };
         if let Some(text) = &prompt {
             if delivery == LaunchPromptDelivery::Unsupported {
                 return Err(ApiError::bad_request(format!(
@@ -271,30 +318,17 @@ impl LaunchPlan {
                 return Err(ApiError::bad_request(problem));
             }
         }
-        let draft_id = draft_id.map(str::trim).filter(|d| !d.is_empty());
-        let claim = if let Some(id) = draft_id {
-            if !state.launch_prompts.claim_draft(id) {
-                return Err(ApiError::conflict("This draft is already starting."));
-            }
-            let guard = DraftClaim {
-                prompts: Arc::clone(&state.launch_prompts),
-                draft_id: Some(id.to_string()),
-            };
-            if state.db.get_draft(id).map_err(core_error)?.is_none() {
-                return Err(ApiError::conflict("This draft was already sent or discarded."));
-            }
-            Some(guard)
-        } else {
-            None
-        };
         // A draft whose ID a session already holds (its prompt was never collected) starts under a new one.
         let session_id = match draft_id {
             Some(id) if state.db.get_session(id).map_err(core_error)?.is_none() => id.to_string(),
             _ => ulid::Ulid::new().to_string(),
         };
+        let attachments_id = attachment_dir.as_ref().and(draft_id).map(str::to_string);
         Ok(Self {
             session_id,
             prompt,
+            attachment_dir,
+            attachments_id,
             delivery,
             draft_id: draft_id.map(str::to_string),
             claim,

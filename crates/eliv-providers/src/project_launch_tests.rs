@@ -40,6 +40,7 @@ fn ctx<'a>(dir: &'a Path, args: &'a [String], env: &'a BTreeMap<String, String>)
         eliv_exe: None,
         project_args: args,
         project_env: env,
+        attachment_dir: None,
     }
 }
 
@@ -231,4 +232,35 @@ fn shim_unsafe_characters_are_the_ones_cmd_reads_as_syntax() {
     ] {
         assert_eq!(batch_shim_unsafe_char(arg), Some(bad), "{arg}");
     }
+}
+
+#[test]
+fn an_attachment_folder_follows_the_project_args_for_claude_and_agy_only() {
+    let attachments = Path::new(r"C:\eliv\attachments\d1");
+    let dir = data_dir();
+    let args = strings(&["--add-dir", SHARED]);
+    let env = BTreeMap::new();
+    let mut ctx = ctx(&dir, &args, &env);
+    ctx.attachment_dir = Some(attachments);
+    let folder = attachments.to_str().expect("utf-8");
+
+    let claude = provider_for(HarnessKind::Claude);
+    let claude_profile = profile(HarnessKind::Claude);
+    let prompted = claude.build_interactive_spec(&claude_profile, &ctx, Some("look"));
+    assert_eq!(tail(&prompted.args, 6), ["--add-dir", SHARED, "--add-dir", folder, "--", "look"]);
+    let resumed = claude.build_resume_spec(&claude_profile, &session(HarnessKind::Claude, Some("abc"), None), &ctx);
+    assert_eq!(tail(&resumed.args, 2), ["--add-dir", folder]);
+    let child = claude.build_delegate_spec(&claude_profile, &ctx, "task", None, None, 1);
+    assert!(!child.args.iter().any(|a| a == folder), "a delegated child has no draft");
+
+    let agy = provider_for(HarnessKind::Agy);
+    let agy_profile = profile(HarnessKind::Agy);
+    let prompted = agy.build_interactive_spec(&agy_profile, &ctx, Some("look"));
+    assert_eq!(tail(&prompted.args, 4), ["--add-dir", SHARED, "--add-dir", folder]);
+    let resumed = agy.build_resume_spec(&agy_profile, &session(HarnessKind::Agy, Some("conv-1"), None), &ctx);
+    assert_eq!(tail(&resumed.args, 2), ["--add-dir", folder]);
+
+    let pi = provider_for(HarnessKind::Pi);
+    let spec = pi.build_interactive_spec(&profile(HarnessKind::Pi), &ctx, Some("look"));
+    assert!(!spec.args.iter().any(|a| a == folder), "pi reads absolute paths without a flag");
 }

@@ -35,6 +35,20 @@ pub struct SessionContext<'a> {
     pub project_args: &'a [String],
     /// Environment variables the project sets, layered over the profile's `env` by `util::base_env`.
     pub project_env: &'a BTreeMap<String, String>,
+    /// The absolute folder holding the files attached to the draft the session started from
+    /// (`eliv_core::attachments`), while it exists. `claude` and `agy` add it with `--add-dir` so the session reads
+    /// the files without asking; `pi` reads the absolute paths in its prompt as they are.
+    pub attachment_dir: Option<&'a Path>,
+}
+
+impl SessionContext<'_> {
+    /// `--add-dir <folder>` for [`SessionContext::attachment_dir`], or nothing. A provider places it after the
+    /// project's arguments and before any `--` prompt separator.
+    pub fn attachment_dir_args(&self) -> Vec<String> {
+        self.attachment_dir
+            .map(|dir| vec!["--add-dir".to_string(), dir.to_string_lossy().into_owned()])
+            .unwrap_or_default()
+    }
 }
 
 /// How an interactive session's first prompt reaches the harness (`docs/providers.md` §1.1). ELIV never types it

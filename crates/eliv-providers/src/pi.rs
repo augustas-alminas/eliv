@@ -1097,6 +1097,7 @@ mod tests {
             eliv_exe: Some(exe),
             project_args: &[],
             project_env: &std::collections::BTreeMap::new(),
+            attachment_dir: None,
         };
         let spec = PiProvider.build_interactive_spec(&profile, &ctx, None);
         assert!(spec.assigned_native_id.is_some());

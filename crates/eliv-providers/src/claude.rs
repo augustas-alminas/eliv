@@ -194,6 +194,7 @@ impl HarnessProvider for ClaudeProvider {
         }
         args.extend(profile.interactive_args.iter().cloned());
         args.extend(ctx.project_args.iter().cloned());
+        args.extend(ctx.attachment_dir_args());
         // The positional prompt opens the interactive session with it; `--` keeps a leading dash from reading as a flag
         // and ends a variadic option such as `--add-dir <directories...>` before it.
         if let Some(prompt) = prompt {
@@ -238,6 +239,7 @@ impl HarnessProvider for ClaudeProvider {
         }
         args.extend(profile.interactive_args.iter().cloned());
         args.extend(ctx.project_args.iter().cloned());
+        args.extend(ctx.attachment_dir_args());
 
         SpawnSpec {
             program,
@@ -1319,6 +1321,7 @@ mod tests {
             eliv_exe: Some(exe),
             project_args: &[],
             project_env: &std::collections::BTreeMap::new(),
+            attachment_dir: None,
         };
         let spec = ClaudeProvider.build_interactive_spec(&profile, &ctx, None);
         assert!(spec.assigned_native_id.is_some());

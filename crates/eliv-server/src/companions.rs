@@ -129,6 +129,7 @@ fn build_companion_spec(
         eliv_exe: state.eliv_exe.as_deref(),
         project_args: &[],
         project_env: &project.env,
+        attachment_dir: None,
     };
     let env = base_env(&profile, &ctx, true);
     SpawnSpec {
