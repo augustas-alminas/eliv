@@ -13,6 +13,7 @@
     diff,
     onRename,
     onQuickAdd,
+    onAutoLayout,
     onUndo,
     onRedo,
     onValidate,
@@ -32,6 +33,7 @@
     diff: WorkflowGraphDiff;
     onRename: (nextName: string) => void;
     onQuickAdd: () => void;
+    onAutoLayout: () => void;
     onUndo: () => void;
     onRedo: () => void;
     onValidate: () => void;
@@ -111,6 +113,7 @@
 
     <div class="eliv-wf-bar-sep"></div>
     <Button variant="ghost" size="sm" icon="plus" disabled={!hasActiveGraph} onclick={onQuickAdd}>Quick add</Button>
+    <Button variant="ghost" size="sm" icon="sort" disabled={!hasActiveGraph} onclick={onAutoLayout}>Tidy</Button>
   </div>
 
   <div class="eliv-wf-row">

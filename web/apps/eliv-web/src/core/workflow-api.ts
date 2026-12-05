@@ -2,6 +2,7 @@ import { defaultBaseUrl, requestJson, requestVoid } from './api-transport';
 import type {
   ApiBackendKind,
   ApiBackendRecord,
+  CreatePresetInput,
   ModelPricing,
   ProjectWorkflowRecord,
   SecretMetadata,
@@ -11,6 +12,7 @@ import type {
   WorkflowApprovalStatus,
   WorkflowCatalogSnapshot,
   WorkflowGraph,
+  WorkflowPresetRecord,
   WorkflowRunDetail,
   WorkflowRunRecord,
   WorkflowStatusSummary,
@@ -180,6 +182,25 @@ export class WorkflowApi {
 
   deleteTemplate(id: string): Promise<void> {
     return requestVoid(this.baseUrl, `/api/workflows/templates/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      uiToken: true,
+    });
+  }
+
+  listPresets(): Promise<readonly WorkflowPresetRecord[]> {
+    return requestJson(this.baseUrl, '/api/workflows/presets');
+  }
+
+  createPreset(input: CreatePresetInput): Promise<WorkflowPresetRecord> {
+    return requestJson(this.baseUrl, '/api/workflows/presets', {
+      method: 'POST',
+      body: JSON.stringify(input),
+      uiToken: true,
+    });
+  }
+
+  deletePreset(id: string): Promise<void> {
+    return requestVoid(this.baseUrl, `/api/workflows/presets/${encodeURIComponent(id)}`, {
       method: 'DELETE',
       uiToken: true,
     });

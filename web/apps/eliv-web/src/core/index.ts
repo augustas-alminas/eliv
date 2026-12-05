@@ -373,6 +373,7 @@ export {
   type StudioSidebarPanel,
 } from './workflows.svelte';
 export * from './workflow-canvas-geometry';
+export * from './workflow-canvas-layout';
 export * from './workflow-canvas-ports';
 export * from './workflow-canvas-history';
 export * from './workflow-canvas-subgraph';

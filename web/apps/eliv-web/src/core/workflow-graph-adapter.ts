@@ -186,9 +186,16 @@ function toVeilEdge(
     (edge.kind === 'flow'
       ? srcStep.selected_ports.includes(edge.from_port)
       : srcStep.status === 'succeeded' && dstStep !== undefined && dstStep.status !== 'skipped');
+  const pulsing =
+    isTrace &&
+    ((dstStep?.status === 'running' &&
+      srcStep !== undefined &&
+      (edge.kind === 'flow' ? srcStep.selected_ports.includes(edge.from_port) : srcStep.status === 'succeeded')) ||
+      (edge.kind === 'flow' && srcStep?.status === 'running' && dstStep === undefined));
   const dimmed =
     isTrace &&
     !active &&
+    !pulsing &&
     (dstStep?.status === 'skipped' ||
       (edge.kind === 'flow' && srcStep !== undefined && !srcStep.selected_ports.includes(edge.from_port)));
 
@@ -201,6 +208,7 @@ function toVeilEdge(
     kind: edgeKindOf(edge.kind),
     tone: srcPort?.tone ?? (edge.kind === 'flow' ? 'neutral' : 'info'),
     active,
+    pulsing,
     dimmed,
   };
 }

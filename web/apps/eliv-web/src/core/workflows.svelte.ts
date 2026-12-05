@@ -3,10 +3,12 @@ import { captureUrlUiToken } from './ui-token';
 import { WorkflowApi } from './workflow-api';
 import type {
   ApiBackendRecord,
+  CreatePresetInput,
   ProjectWorkflowRecord,
   SecretMetadata,
   WorkflowApprovalRecord,
   WorkflowCatalogSnapshot,
+  WorkflowPresetRecord,
   WorkflowRunDetail,
   WorkflowRunRecord,
   WorkflowStatusSummary,
@@ -46,6 +48,7 @@ export class WorkflowsStore {
   status = $state<WorkflowStatusSummary>(DEFAULT_STATUS);
   catalog = $state.raw<WorkflowCatalogSnapshot | null>(null);
   templates = $state.raw<readonly WorkflowTemplateRecord[]>([]);
+  presets = $state.raw<readonly WorkflowPresetRecord[]>([]);
   bindings = $state.raw<readonly ProjectWorkflowRecord[]>([]);
   backends = $state.raw<readonly ApiBackendRecord[]>([]);
   secrets = $state.raw<readonly SecretMetadata[]>([]);
@@ -104,10 +107,11 @@ export class WorkflowsStore {
     if (this.loadingFull) return;
     this.loadingFull = true;
     try {
-      const [status, catalog, templates, bindings, backends, runs, approvals] = await Promise.all([
+      const [status, catalog, templates, presets, bindings, backends, runs, approvals] = await Promise.all([
         this.api.getStatus(),
         this.api.getCatalog(),
         this.api.listTemplates(),
+        this.api.listPresets().catch(() => [] as readonly WorkflowPresetRecord[]),
         this.api.listBindings(),
         this.api.listApiBackends(),
         this.api.listRuns(60),
@@ -116,6 +120,7 @@ export class WorkflowsStore {
       this.status = status;
       this.catalog = catalog;
       this.templates = templates;
+      this.presets = presets;
       this.bindings = bindings;
       this.backends = backends;
       this.runs = runs;
@@ -138,6 +143,17 @@ export class WorkflowsStore {
     }
   }
 
+  async savePreset(input: CreatePresetInput): Promise<WorkflowPresetRecord> {
+    const created = await this.api.createPreset(input);
+    this.presets = [...this.presets, created].toSorted((a, b) => a.name.localeCompare(b.name));
+    return created;
+  }
+
+  async deletePreset(id: string): Promise<void> {
+    await this.api.deletePreset(id);
+    this.presets = this.presets.filter((p) => p.id !== id);
+  }
+
   async loadRunDetail(runId: string): Promise<void> {
     this.selectedRunId = runId;
     this.section = 'run';
@@ -145,6 +161,17 @@ export class WorkflowsStore {
       this.activeRunDetail = await this.api.getRunDetail(runId);
     } catch {
       this.activeRunDetail = null;
+    }
+  }
+
+  async refreshRunDetail(runId: string): Promise<void> {
+    try {
+      const detail = await this.api.getRunDetail(runId);
+      if (this.selectedRunId === runId) {
+        this.activeRunDetail = detail;
+      }
+    } catch {
+      // Keep the currently visible run snapshot intact on transient poll errors.
     }
   }
 
@@ -186,7 +213,7 @@ export class WorkflowsStore {
     if (event.type === 'workflow.run_updated') {
       this.runs = upsertById(this.runs, event.run);
       if (this.selectedRunId === event.run.id) {
-        void this.loadRunDetail(event.run.id);
+        void this.refreshRunDetail(event.run.id);
       }
       void this.refreshLight();
       return true;
@@ -199,7 +226,7 @@ export class WorkflowsStore {
         if (this.activeApprovalId === event.approval.id) this.activeApprovalId = null;
       }
       if (this.selectedRunId === event.approval.run_id) {
-        void this.loadRunDetail(event.approval.run_id);
+        void this.refreshRunDetail(event.approval.run_id);
       }
       void this.refreshLight();
       return true;

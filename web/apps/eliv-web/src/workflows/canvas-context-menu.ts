@@ -14,10 +14,11 @@ export interface CanvasMenuCallbacks {
   readonly onOpenInfo?: (() => void) | undefined;
   readonly onEnterSubgraph?: ((nodeId: string) => void) | undefined;
   readonly onRequestAddNode?: ((worldPos: GraphPoint, screenPos: GraphPoint) => void) | undefined;
+  readonly onSavePreset?: (() => void) | undefined;
 }
 
 function stageEditEntries(cb: CanvasMenuCallbacks, worldPos: GraphPoint, screenPos: GraphPoint): MenuEntry[] {
-  const { graph, ctrl, onChange, onRequestAddNode } = cb;
+  const { graph, catalog, ctrl, onChange, onRequestAddNode } = cb;
   return [
     {
       label: 'Add node…',
@@ -25,6 +26,14 @@ function stageEditEntries(cb: CanvasMenuCallbacks, worldPos: GraphPoint, screenP
       shortcut: 'Shift+A',
       act: () => {
         onRequestAddNode?.(worldPos, screenPos);
+      },
+    },
+    {
+      label: 'Auto-layout graph',
+      icon: 'sort',
+      ...(graph.nodes.length === 0 ? { disabled: true as const } : {}),
+      act: () => {
+        ctrl.autoLayout(graph, catalog, onChange, false);
       },
     },
     {
@@ -125,33 +134,29 @@ function nodeStateEntries(cb: CanvasMenuCallbacks, node: GraphNode): MenuEntry[]
   ];
 }
 
-function nodeStructureEntries(cb: CanvasMenuCallbacks, node: GraphNode): MenuEntry[] {
+function selectionActionEntries(cb: CanvasMenuCallbacks, node: GraphNode): MenuEntry[] {
   const { graph, catalog, ctrl, onChange } = cb;
   const entries: MenuEntry[] = [];
-  if (node.kind === 'agent' || node.kind === 'logic.router') {
-    entries.push({
-      label: 'Add branch / exit port',
-      icon: 'plus',
-      act: () => {
-        ctrl.addDynamicBranch(graph, node.id, onChange);
-      },
-    });
-  }
-  entries.push('separator', {
-    label: 'Group selection',
-    icon: 'layers',
-    act: () => {
-      ctrl.groupSelection(graph, onChange);
-    },
-  });
   if (ctrl.view.selectedNodes.size >= 2) {
-    entries.push({
-      label: 'Pack into subgraph',
-      icon: 'box',
-      act: () => {
-        ctrl.packSelection(graph, catalog, onChange);
+    entries.push(
+      {
+        label: 'Tidy selection',
+        icon: 'sort',
+        act: () => {
+          ctrl.autoLayout(graph, catalog, onChange, true);
+        },
       },
-    });
+      {
+        label: 'Pack into subgraph',
+        icon: 'box',
+        act: () => {
+          ctrl.packSelection(graph, catalog, onChange);
+        },
+      },
+    );
+  }
+  if (cb.onSavePreset !== undefined) {
+    entries.push({ label: 'Save as preset…', icon: 'tag', act: cb.onSavePreset });
   }
   if (node.kind === 'workflow.subgraph') {
     entries.push({
@@ -162,15 +167,42 @@ function nodeStructureEntries(cb: CanvasMenuCallbacks, node: GraphNode): MenuEnt
       },
     });
   }
-  entries.push('separator', {
-    label: 'Delete',
-    icon: 'trash',
-    danger: true,
-    shortcut: 'Del',
-    act: () => {
-      ctrl.deleteSelection(graph, onChange);
+  return entries;
+}
+
+function nodeStructureEntries(cb: CanvasMenuCallbacks, node: GraphNode): MenuEntry[] {
+  const { graph, ctrl, onChange } = cb;
+  const entries: MenuEntry[] = [];
+  if (node.kind === 'agent' || node.kind === 'logic.router') {
+    entries.push({
+      label: 'Add branch / exit port',
+      icon: 'plus',
+      act: () => {
+        ctrl.addDynamicBranch(graph, node.id, onChange);
+      },
+    });
+  }
+  entries.push(
+    'separator',
+    {
+      label: 'Group selection',
+      icon: 'layers',
+      act: () => {
+        ctrl.groupSelection(graph, onChange);
+      },
     },
-  });
+    ...selectionActionEntries(cb, node),
+    'separator',
+    {
+      label: 'Delete',
+      icon: 'trash',
+      danger: true,
+      shortcut: 'Del',
+      act: () => {
+        ctrl.deleteSelection(graph, onChange);
+      },
+    },
+  );
   return entries;
 }
 

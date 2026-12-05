@@ -1,7 +1,13 @@
 <script lang="ts">
   import type { GraphPoint } from 'veil-graph';
-  import { ActivityRail, Button, Dialog, Empty, Notice, Textarea, useToaster, type ActivityRailItem } from 'veil-ui';
-  import { findNodeDescriptor, resolveNodeOutputs, useWorkbench } from '$core';
+  import { ActivityRail, Button, Dialog, Empty, Input, Notice, Textarea, useToaster, type ActivityRailItem } from 'veil-ui';
+  import {
+    extractPresetPayload,
+    findNodeDescriptor,
+    resolveNodeOutputs,
+    useWorkbench,
+    type WorkflowPresetRecord,
+  } from '$core';
   import BigTextModal from './BigTextModal.svelte';
   import NodeBrowserDrawer from './NodeBrowserDrawer.svelte';
   import { StudioControl } from './studio-control.svelte';
@@ -25,6 +31,10 @@
     readonly label: string;
     readonly isJson: boolean;
   } | null>(null);
+  let presetDialogOpen = $state(false);
+  let presetName = $state('');
+  let presetDesc = $state('');
+  let savingPreset = $state(false);
 
   $effect(() => {
     ctrl.loadTemplate(store, store.workflows.selectedTemplateId);
@@ -80,6 +90,43 @@
     ctrl.canvas.selectSingleNode(created.id, false);
   }
 
+  function insertPresetAt(preset: WorkflowPresetRecord, pos?: GraphPoint): void {
+    if (activeGraph === null) return;
+    const target = pos ?? ctrl.canvas.viewportSpawnPoint(activeGraph);
+    ctrl.canvas.insertPreset(activeGraph, preset, target, (next) => ctrl.updateActiveGraph(next));
+    toaster.show(`Inserted preset "${preset.name}"`);
+  }
+
+  function openSavePreset(): void {
+    if (activeGraph === null || ctrl.canvas.view.selectedNodes.size === 0) return;
+    const first = activeGraph.nodes.find((n) => ctrl.canvas.view.selectedNodes.has(n.id));
+    presetName =
+      ctrl.canvas.view.selectedNodes.size === 1 && first !== undefined ? `${first.label} preset` : 'Node snippet';
+    presetDesc = '';
+    presetDialogOpen = true;
+  }
+
+  async function confirmSavePreset(): Promise<void> {
+    if (activeGraph === null || presetName.trim() === '') return;
+    const payload = extractPresetPayload(activeGraph, ctrl.canvas.view.selectedNodes);
+    if (payload === null) return;
+    savingPreset = true;
+    try {
+      await store.workflows.savePreset({
+        name: presetName.trim(),
+        description: presetDesc.trim(),
+        nodes: payload.nodes,
+        edges: payload.edges,
+      });
+      presetDialogOpen = false;
+      toaster.show(`Saved preset "${presetName.trim()}"`);
+    } catch (err) {
+      toaster.show(err instanceof Error ? err.message : 'Failed to save preset');
+    } finally {
+      savingPreset = false;
+    }
+  }
+
   function renameTemplate(nextName: string): void {
     const clean = nextName.trim();
     if (ctrl.graph === null || clean === '' || clean === ctrl.graph.name) return;
@@ -125,6 +172,10 @@
       spawnPos = ctrl.canvas.viewportSpawnPoint(activeGraph);
       ctrl.browserOpen = true;
     }}
+    onAutoLayout={() => {
+      if (activeGraph === null) return;
+      ctrl.canvas.autoLayout(activeGraph, store.workflows.catalog, (next) => ctrl.updateActiveGraph(next), false);
+    }}
     onUndo={() => activeGraph && ctrl.canvas.undo(activeGraph, (next) => ctrl.updateActiveGraph(next))}
     onRedo={() => activeGraph && ctrl.canvas.redo(activeGraph, (next) => ctrl.updateActiveGraph(next))}
     onValidate={() => void ctrl.validate(store, toaster)}
@@ -163,6 +214,7 @@
       onResizeWidth={(w) => store.workflows.setStudioSidebarWidth(w)}
       onCreateBlank={() => ctrl.createBlank(store, toaster)}
       onInsertNode={insertNodeKind}
+      onInsertPreset={(preset) => insertPresetAt(preset)}
     />
 
     {#if activeGraph === null}
@@ -207,6 +259,11 @@
           const created = ctrl.canvas.addNode(activeGraph, desc, worldPos, (next) => ctrl.updateActiveGraph(next));
           ctrl.canvas.selectSingleNode(created.id, false);
         }}
+        onDropPresetId={(presetId, worldPos) => {
+          const preset = store.workflows.presets.find((p) => p.id === presetId);
+          if (preset !== undefined) insertPresetAt(preset, worldPos);
+        }}
+        onSavePreset={openSavePreset}
         onDropEmptyWire={(drag, screen) => {
           ctrl.pendingWire = drag;
           spawnPos = drag.cursorWorld;
@@ -284,6 +341,19 @@
     {#snippet foot()}
       <Button variant="secondary" onclick={() => (ctrl.importOpen = false)}>Cancel</Button>
       <Button variant="primary" onclick={() => void ctrl.importJson(store, toaster)}>Import</Button>
+    {/snippet}
+  </Dialog>
+
+  <Dialog bind:open={presetDialogOpen} title="Save node preset">
+    <div class="eliv-wf-col">
+      <Input label="Preset name" bind:value={presetName} placeholder="PR Review Agent + Rubric" />
+      <Input label="Description (optional)" bind:value={presetDesc} placeholder="Configured agent with wired tools" />
+    </div>
+    {#snippet foot()}
+      <Button variant="secondary" onclick={() => (presetDialogOpen = false)}>Cancel</Button>
+      <Button variant="primary" disabled={savingPreset || presetName.trim() === ''} onclick={() => void confirmSavePreset()}>
+        {savingPreset ? 'Saving…' : 'Save preset'}
+      </Button>
     {/snippet}
   </Dialog>
 </div>

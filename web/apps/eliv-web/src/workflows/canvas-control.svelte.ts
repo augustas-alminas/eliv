@@ -1,11 +1,13 @@
 /* oxlint-disable prefer-readonly-parameter-types -- workflow canvas controller bridging veil-graph */
 import { GraphCanvasControl, screenToWorld, type GraphPoint, type GraphTone, type GraphWireDraft } from 'veil-graph';
 import {
+  autoLayoutWorkflowGraph,
   connectGraphPorts,
   copyGraphSelection,
   deleteSelectionFromGraph,
   GraphHistory,
   groupSelectionIntoContainer,
+  insertPresetIntoGraph,
   packSelectionToSubgraph,
   pasteGraphClipboard,
   setSelectionNodeState,
@@ -16,6 +18,7 @@ import {
   type NodeState,
   type WorkflowCatalogSnapshot,
   type WorkflowGraph,
+  type WorkflowPresetRecord,
 } from '$core';
 import {
   appendDynamicBranchInGraph,
@@ -245,6 +248,35 @@ export class CanvasControl {
     this.#commit(graph, res.graph, onChange);
     this.view.clearSelection();
     this.view.selectedNodes = new Set(res.pastedIds);
+  }
+
+  autoLayout(
+    graph: WorkflowGraph,
+    catalog: WorkflowCatalogSnapshot | null,
+    onChange: GraphSink,
+    selectionOnly = false,
+  ): void {
+    const onlyNodeIds = selectionOnly && this.view.selectedNodes.size > 0 ? this.view.selectedNodes : undefined;
+    const next = autoLayoutWorkflowGraph(graph, catalog, {
+      ...(onlyNodeIds === undefined ? {} : { onlyNodeIds }),
+      snap: this.view.snapToGrid,
+    });
+    if (next !== graph) {
+      this.#commit(graph, next, onChange);
+    }
+  }
+
+  insertPreset(
+    graph: WorkflowGraph,
+    preset: WorkflowPresetRecord,
+    worldPos: GraphPoint,
+    onChange: GraphSink,
+  ): readonly string[] {
+    const res = insertPresetIntoGraph(graph, preset, worldPos, this.view.snapToGrid);
+    this.#commit(graph, res.graph, onChange);
+    this.view.clearSelection();
+    this.view.selectedNodes = new Set(res.insertedNodeIds);
+    return res.insertedNodeIds;
   }
 
   undo(graph: WorkflowGraph, onChange: GraphSink): void {

@@ -6,6 +6,7 @@
     STUDIO_SIDEBAR_MIN_WIDTH,
     useWorkbench,
     type StudioSidebarPanel,
+    type WorkflowPresetRecord,
   } from '$core';
   import StudioNodesPanel from './StudioNodesPanel.svelte';
   import StudioTemplatesPanel from './StudioTemplatesPanel.svelte';
@@ -20,6 +21,7 @@
     onResizeWidth,
     onCreateBlank,
     onInsertNode,
+    onInsertPreset,
   }: {
     activePanel: StudioSidebarPanel | null;
     width: number;
@@ -30,6 +32,7 @@
     onResizeWidth: (width: number) => void;
     onCreateBlank: () => Promise<void>;
     onInsertNode: (kind: string) => void;
+    onInsertPreset: (preset: WorkflowPresetRecord) => void;
   } = $props();
 
   const store = useWorkbench();
@@ -83,7 +86,7 @@
     {#if panelId === 'templates'}
       <StudioTemplatesPanel {loadedTemplateId} {dirty} />
     {:else}
-      <StudioNodesPanel disabled={!hasActiveGraph} {onInsertNode} />
+      <StudioNodesPanel disabled={!hasActiveGraph} {onInsertNode} {onInsertPreset} />
     {/if}
   {/snippet}
 </ActivityRail>

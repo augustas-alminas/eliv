@@ -245,6 +245,23 @@ export interface WorkflowTemplateRecord {
   readonly updated_at: number;
 }
 
+export interface WorkflowPresetRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly nodes: readonly GraphNode[];
+  readonly edges: readonly GraphEdge[];
+  readonly created_at: number;
+  readonly updated_at: number;
+}
+
+export interface CreatePresetInput {
+  readonly name: string;
+  readonly description?: string;
+  readonly nodes: readonly GraphNode[];
+  readonly edges: readonly GraphEdge[];
+}
+
 export interface ProjectWorkflowRecord {
   readonly id: string;
   readonly project_id: string | null;

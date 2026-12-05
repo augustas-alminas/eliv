@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Icon, Search, Segmented, type Segment } from 'veil-ui';
+  import { Button, Icon, Search, Segmented, useToaster, type Segment } from 'veil-ui';
   import {
     activeCatalogNodes,
     areaLabelOf,
@@ -7,28 +7,34 @@
     groupCatalogNodesByArea,
     useWorkbench,
     type NodeDescriptor,
+    type WorkflowPresetRecord,
   } from '$core';
   import NodePreviewCard from './NodePreviewCard.svelte';
 
   const DRAG_MIME = 'application/x-eliv-node-kind';
+  const PRESET_DRAG_MIME = 'application/x-eliv-preset-id';
   const FLYOUT_W = 324;
   const FLYOUT_EST_H = 340;
   const GROUP_SEGMENTS: readonly Segment[] = [
-    { value: 'area', label: 'By Area' },
-    { value: 'role', label: 'By Role' },
+    { value: 'area', label: 'Area' },
+    { value: 'role', label: 'Role' },
+    { value: 'presets', label: 'Presets' },
   ];
 
   let {
     disabled = false,
     onInsertNode,
+    onInsertPreset,
   }: {
     disabled?: boolean;
     onInsertNode: (kind: string) => void;
+    onInsertPreset?: (preset: WorkflowPresetRecord) => void;
   } = $props();
 
   const store = useWorkbench();
+  const toaster = useToaster();
   let query = $state('');
-  let groupBy = $state<'area' | 'role'>('area');
+  let groupBy = $state<'area' | 'role' | 'presets'>('area');
   let collapsed = $state<ReadonlySet<string>>(new Set());
   let hovered = $state<{
     readonly desc: NodeDescriptor;
@@ -57,6 +63,30 @@
     }
     return groupCatalogNodes(matchedNodes).map((g) => ({ title: g.category, nodes: g.nodes }));
   });
+
+  const matchedPresets = $derived.by(() => {
+    const q = query.trim().toLowerCase();
+    if (q === '') return store.workflows.presets;
+    return store.workflows.presets.filter(
+      (p) => p.name.toLowerCase().includes(q) || p.description.toLowerCase().includes(q),
+    );
+  });
+
+  function onPresetDragStart(event: DragEvent, preset: WorkflowPresetRecord): void {
+    hovered = null;
+    if (disabled || event.dataTransfer === null) return;
+    event.dataTransfer.setData(PRESET_DRAG_MIME, preset.id);
+    event.dataTransfer.effectAllowed = 'copy';
+  }
+
+  async function removePreset(preset: WorkflowPresetRecord): Promise<void> {
+    try {
+      await store.workflows.deletePreset(preset.id);
+      toaster.show(`Deleted preset "${preset.name}"`);
+    } catch (err) {
+      toaster.show(err instanceof Error ? err.message : 'Failed to delete preset');
+    }
+  }
 
   function toggleSection(title: string): void {
     const next = new Set(collapsed);
@@ -94,14 +124,57 @@
       value={groupBy}
       segments={GROUP_SEGMENTS}
       onchange={(v) => {
-        if (v === 'area' || v === 'role') groupBy = v;
+        if (v === 'area' || v === 'role' || v === 'presets') {
+          hovered = null;
+          groupBy = v;
+        }
       }}
     />
   </div>
 
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="eliv-wf-drawer-scroll" onpointerleave={() => (hovered = null)} onscroll={() => (hovered = null)}>
-    {#if sections.length === 0}
+    {#if groupBy === 'presets'}
+      {#if matchedPresets.length === 0}
+        <p class="eliv-wf-sub eliv-wf-pad-sm">
+          {store.workflows.presets.length === 0
+            ? 'No presets saved yet. Select one or more nodes on the canvas and click Save preset.'
+            : 'No matching presets.'}
+        </p>
+      {:else}
+        <div class="eliv-wf-lib-items">
+          {#each matchedPresets as preset (preset.id)}
+            <div class="eliv-wf-row">
+              <button
+                type="button"
+                class="eliv-wf-lib-row"
+                draggable={!disabled}
+                {disabled}
+                ondragstart={(e) => onPresetDragStart(e, preset)}
+                onclick={() => onInsertPreset?.(preset)}
+              >
+                <span class="eliv-wf-lib-row-label">{preset.name}</span>
+                <span class="eliv-wf-lib-row-tail">
+                  <span class="eliv-wf-lib-row-sub">
+                    {`${String(preset.nodes.length)} ${preset.nodes.length === 1 ? 'node' : 'nodes'}`}
+                  </span>
+                  {#if !disabled}
+                    <span class="eliv-wf-lib-row-add" aria-hidden="true"><Icon name="plus" /></span>
+                  {/if}
+                </span>
+              </button>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="trash"
+                label={`Delete preset ${preset.name}`}
+                onclick={() => void removePreset(preset)}
+              />
+            </div>
+          {/each}
+        </div>
+      {/if}
+    {:else if sections.length === 0}
       <p class="eliv-wf-sub eliv-wf-pad-sm">No matching nodes.</p>
     {:else}
       {#each sections as sec (sec.title)}

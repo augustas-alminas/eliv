@@ -15,6 +15,7 @@
   import CanvasNodeWidgets from './CanvasNodeWidgets.svelte';
 
   const DRAG_MIME = 'application/x-eliv-node-kind';
+  const PRESET_DRAG_MIME = 'application/x-eliv-preset-id';
 
   let {
     graph,
@@ -30,6 +31,8 @@
     onJumpBreadcrumb,
     onRequestAddNode,
     onDropNodeKind,
+    onDropPresetId,
+    onSavePreset,
     onDropEmptyWire,
   }: {
     graph: WorkflowGraph;
@@ -45,6 +48,8 @@
     onJumpBreadcrumb?: (depth: number) => void;
     onRequestAddNode?: (worldPos: GraphPoint, screenPos: GraphPoint) => void;
     onDropNodeKind?: (kind: string, worldPos: GraphPoint) => void;
+    onDropPresetId?: (presetId: string, worldPos: GraphPoint) => void;
+    onSavePreset?: () => void;
     onDropEmptyWire?: (drag: GraphWireDraft, screenPos: GraphPoint) => void;
   } = $props();
 
@@ -71,12 +76,13 @@
       onOpenInfo,
       onEnterSubgraph,
       onRequestAddNode,
+      onSavePreset,
     };
   }
 
   function onDragOver(event: DragEvent): void {
     if (readOnly || event.dataTransfer === null) return;
-    if (!event.dataTransfer.types.includes(DRAG_MIME)) return;
+    if (!event.dataTransfer.types.includes(DRAG_MIME) && !event.dataTransfer.types.includes(PRESET_DRAG_MIME)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'copy';
     dragOver = true;
@@ -85,11 +91,17 @@
   function onDrop(event: DragEvent): void {
     dragOver = false;
     if (readOnly || wrapEl === null || event.dataTransfer === null) return;
+    const rect = wrapEl.getBoundingClientRect();
+    const world = screenToWorld({ x: event.clientX - rect.left, y: event.clientY - rect.top }, ctrl.view.viewport);
+    const presetId = event.dataTransfer.getData(PRESET_DRAG_MIME);
+    if (presetId !== '') {
+      event.preventDefault();
+      onDropPresetId?.(presetId, world);
+      return;
+    }
     const kind = event.dataTransfer.getData(DRAG_MIME);
     if (kind === '') return;
     event.preventDefault();
-    const rect = wrapEl.getBoundingClientRect();
-    const world = screenToWorld({ x: event.clientX - rect.left, y: event.clientY - rect.top }, ctrl.view.viewport);
     onDropNodeKind?.(kind, world);
   }
 
@@ -179,6 +191,14 @@
 
     {#snippet selectionExtra()}
       {#if !readOnly && ctrl.view.selectedNodes.size >= 2}
+        <Button
+          variant="ghost"
+          size="sm"
+          icon="sort"
+          onclick={() => ctrl.autoLayout(graph, catalog, emitChange, true)}
+        >
+          Tidy
+        </Button>
         <Button variant="ghost" size="sm" icon="layers" onclick={() => ctrl.groupSelection(graph, emitChange)}>
           Group
         </Button>
@@ -190,6 +210,9 @@
         >
           Subgraph
         </Button>
+      {/if}
+      {#if !readOnly && onSavePreset !== undefined && ctrl.view.selectedNodes.size >= 1}
+        <Button variant="ghost" size="sm" icon="tag" label="Save as preset" onclick={onSavePreset} />
       {/if}
       {#if onOpenInfo !== undefined && ctrl.view.primaryNodeId !== null}
         <Button variant="ghost" size="sm" icon="sliders" label="Inspect node" onclick={onOpenInfo} />
