@@ -6,6 +6,7 @@
     checked = $bindable(false),
     indeterminate = $bindable(false),
     type = 'checkbox',
+    size = 'md',
     name,
     value,
     group = $bindable(),
@@ -19,6 +20,7 @@
     indeterminate?: boolean;
     /** radio: one of a set sharing `name`, bound through `group`. */
     type?: 'checkbox' | 'radio';
+    size?: 'md' | 'sm' | 'xs';
     name?: string;
     value?: string;
     group?: string;
@@ -31,7 +33,7 @@
   } = $props();
 </script>
 
-<label class="vl-choice" data-disabled={disabled ? '' : undefined}>
+<label class="vl-choice" data-size={size === 'md' ? undefined : size} data-disabled={disabled ? '' : undefined}>
   {#if type === 'radio'}
     <input class="vl-choice-mark" type="radio" {name} {value} bind:group {disabled} aria-label={label} />
   {:else}

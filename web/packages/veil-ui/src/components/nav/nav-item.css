@@ -3,12 +3,17 @@
   display: flex;
   align-items: center;
   gap: var(--vl-space-2);
+  width: 100%;
   min-height: var(--vl-nav-item);
   padding: 0 var(--vl-space-2);
+  border: 0;
   border-radius: var(--vl-radius);
+  background: transparent;
   color: var(--vl-ink-2);
   font: var(--vl-type-body);
+  text-align: left;
   text-decoration: none;
+  cursor: pointer;
 }
 
 .vl-nav-item:hover {

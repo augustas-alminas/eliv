@@ -49,7 +49,11 @@ describe('the scanner, on files it writes itself', () => {
 });
 
 describe('the workspace', () => {
-  const dirs = [...apps(WORKSPACE).map((app) => app.src), join(WORKSPACE, 'packages/veil-ui/src')];
+  const dirs = [
+    ...apps(WORKSPACE).map((app) => app.src),
+    join(WORKSPACE, 'packages/veil-ui/src'),
+    join(WORKSPACE, 'packages/veil-graph/src'),
+  ];
   const { sharedNames, miscased, examined } = readCaseCollisions(WORKSPACE, dirs);
 
   it('reads imports in every app and the library, so a silent pass cannot mean an empty scan', () => {

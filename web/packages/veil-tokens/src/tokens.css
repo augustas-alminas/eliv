@@ -96,6 +96,7 @@
   /* Sizes. Pointer-sized by default; coarse pointers get touch sizes below. */
   --vl-control-h: 32px;
   --vl-control-h-sm: 28px;
+  --vl-control-h-xs: 24px;
   --vl-row-min: 52px;
   --vl-tree-row: 28px;
   --vl-table-row: 36px;
@@ -129,7 +130,12 @@
   --vl-switch-h: 20px;
   --vl-switch-knob: 14px;
   --vl-switch-inset: 3px;
+  --vl-switch-w-sm: 28px;
+  --vl-switch-h-sm: 16px;
+  --vl-switch-knob-sm: 12px;
+  --vl-switch-inset-sm: 2px;
   --vl-choice: 16px;
+  --vl-choice-sm: 14px;
   --vl-slider-thumb: 14px;
   --vl-scrollbar-size: var(--vl-space-2);
   --vl-scrollbar-inset: var(--vl-space-half);
@@ -185,6 +191,28 @@
   --vl-matrix-cell: 8ch;
   --vl-matrix-swatch: 12px;
   --vl-tree-indent: 16px;
+  --vl-rail-strip: 44px;
+  --vl-side-pane-min: 200px;
+  --vl-side-pane-max: 440px;
+  --vl-side-pane-default: 260px;
+  --vl-graph-grid: 20px;
+  --vl-graph-node-w: 256px;
+  --vl-graph-node-min-w: 200px;
+  --vl-graph-node-max-w: 480px;
+  --vl-graph-head-h: 32px;
+  --vl-graph-row-h: 24px;
+  --vl-graph-socket: 9px;
+  --vl-graph-socket-hit: 6px;
+  --vl-graph-flow-pin: 13px;
+  --vl-graph-label-col: 64px;
+  --vl-graph-group-min: 180px;
+  --vl-graph-minimap-w: 176px;
+  --vl-graph-minimap-h: 112px;
+  --vl-graph-swatch: 18px;
+  --vl-graph-wire: 2px;
+  --vl-graph-wire-flow: 3px;
+  --vl-graph-wire-casing: 4px;
+  --vl-graph-wire-hit: 16px;
 
   /* Layers: the topbar over the page, the drawer and its scrim over everything but a modal. */
   --vl-z-raised: 1;
@@ -403,6 +431,7 @@
   :root {
     --vl-control-h: 44px;
     --vl-control-h-sm: 36px;
+    --vl-control-h-xs: 36px;
     --vl-table-row: 44px;
     --vl-tree-row: 44px;
     --vl-nav-item: 44px;
@@ -411,7 +440,12 @@
     --vl-switch-w: 46px;
     --vl-switch-h: 28px;
     --vl-switch-knob: 22px;
+    --vl-switch-w-sm: 40px;
+    --vl-switch-h-sm: 24px;
+    --vl-switch-knob-sm: 18px;
+    --vl-switch-inset-sm: 3px;
     --vl-choice: 20px;
+    --vl-choice-sm: 18px;
     --vl-slider-thumb: 22px;
   }
 }

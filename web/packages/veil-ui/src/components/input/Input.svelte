@@ -5,6 +5,7 @@
   let {
     value = $bindable(''),
     type = 'text',
+    size = 'md',
     wiring,
     label,
     placeholder,
@@ -14,11 +15,13 @@
     readonly = false,
     autocomplete,
     spellcheck,
+    oninput,
     onchange,
     onkeydown,
   }: {
     value?: string;
     type?: 'text' | 'search' | 'url' | 'email' | 'password' | 'number';
+    size?: 'md' | 'sm' | 'xs';
     /** From a Field: the id, the description and the invalid state. */
     wiring?: FieldWiring;
     /** The accessible name when no Field labels this input. */
@@ -32,6 +35,7 @@
     readonly?: boolean;
     autocomplete?: HTMLInputElement['autocomplete'];
     spellcheck?: boolean;
+    oninput?: (value: string) => void;
     onchange?: (value: string) => void;
     onkeydown?: (event: KeyboardEvent) => void;
   } = $props();
@@ -39,6 +43,7 @@
 
 <input
   class="vl-input"
+  data-size={size === 'md' ? undefined : size}
   data-mono={mono ? '' : undefined}
   data-fit={fit ? '' : undefined}
   {type}
@@ -52,6 +57,7 @@
   {readonly}
   {autocomplete}
   {spellcheck}
+  oninput={() => oninput?.(value)}
   onchange={() => onchange?.(value)}
   {onkeydown}
 />

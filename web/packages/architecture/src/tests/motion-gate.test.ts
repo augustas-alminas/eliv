@@ -88,7 +88,11 @@ describe('the scanner, on sheets it writes itself', () => {
 });
 
 describe('the workspace', () => {
-  const dirs = [...apps(WORKSPACE).map((app) => app.src), join(WORKSPACE, 'packages/veil-ui/src')];
+  const dirs = [
+    ...apps(WORKSPACE).map((app) => app.src),
+    join(WORKSPACE, 'packages/veil-ui/src'),
+    join(WORKSPACE, 'packages/veil-graph/src'),
+  ];
   const { examined, ungated } = readUngatedMotion(WORKSPACE, dirs);
 
   it('reads motions in every app and the library, so a silent pass cannot mean an empty scan', () => {

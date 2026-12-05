@@ -1,14 +1,16 @@
 # Web & Veil Guidelines
 
-Applies to `web/` (`veil-tokens`, `veil-ui`, `architecture`, and `eliv-web`).
+Applies to `web/` (`veil-tokens`, `veil-ui`, `veil-graph`, `architecture`, `eliv-web`, and `veil-specimen`).
 
 ## Package Roles
 
 - `spec/` — Design system specification (`foundations/`, `component-map.md`, `anti-patterns.md`) and `tools/scales.ts` OKLCH generator.
 - `packages/veil-tokens` — CSS custom properties (`--vl-*`), reset, bundled fonts (`OFL-*.txt`), and candidate registers.
 - `packages/veil-ui` — Reusable Svelte 5 UI components (`.vl-*` classes, logic in `.svelte.ts` controls).
+- `packages/veil-graph` — Optional Veil node-graph primitives and headless canvas engine (held to the same zero-literal, token, and architecture gates as `veil-ui`).
 - `packages/architecture` — Workspace-wide architectural invariant tests.
-- `apps/eliv-web` — ELIV Svelte 5 web workbench consuming `veil-tokens` and `veil-ui`.
+- `apps/eliv-web` — ELIV Svelte 5 web workbench consuming `veil-tokens`, `veil-ui`, and `veil-graph`.
+- `apps/veil-specimen` — Dev-only interactive component and graph specimen (`pnpm run specimen`).
 
 ## Hard Rules (Enforced by `pnpm run gate`)
 

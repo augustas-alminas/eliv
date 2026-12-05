@@ -13,16 +13,19 @@ app's frontend ends up.
 | `spec/`                 | the description: principles, foundations, the component map, anti-patterns. Start here.        |
 | `spec/tools/scales.ts`  | the OKLCH generator that writes the colour roles in `tokens.css`                               |
 | `packages/veil-tokens`  | every value as a CSS custom property (`--vl-*`), the reset, fonts, and the candidate registers |
-| `packages/veil-ui`      | 79 Svelte 5 components, one folder each: markup, stylesheet, control, `index.ts`               |
+| `packages/veil-ui`      | 81 Svelte 5 components, one folder each: markup, stylesheet, control, `index.ts`               |
+| `packages/veil-graph`   | optional Veil node-graph primitives and headless canvas engine (`veil-tokens` + `veil-ui`)     |
 | `packages/architecture` | workspace-wide rules no single package can see                                                 |
 | `apps/eliv-web`         | the ELIV Svelte 5 web workbench consuming `veil-tokens` and `veil-ui`                          |
+| `apps/veil-specimen`    | dev-only interactive component & `veil-graph` specimen across Light/Dark and all 3 registers   |
 
 ## Commands
 
 ```sh
 pnpm install
-pnpm dev     # eliv-web dev server
-pnpm gate    # format, type-aware lint, svelte-check, build, tests: the one definition of green
+pnpm dev      # eliv-web dev server
+pnpm specimen # veil-specimen interactive gallery
+pnpm gate     # format, type-aware lint, svelte-check, build, tests: the one definition of green
 ```
 
 ## What the tests hold

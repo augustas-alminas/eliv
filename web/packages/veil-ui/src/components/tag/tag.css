@@ -16,3 +16,29 @@
 .vl-tag[data-face='ui'] {
   font: var(--vl-type-caption);
 }
+
+.vl-tag[data-tone='accent'] {
+  background: var(--vl-accent-soft);
+  color: var(--vl-accent-soft-ink);
+  border-color: color-mix(in oklab, var(--vl-accent-edge) 28%, transparent);
+}
+.vl-tag[data-tone='ok'] {
+  background: var(--vl-ok-bg);
+  color: var(--vl-ok-ink);
+  border-color: color-mix(in oklab, var(--vl-ok-dot) 28%, transparent);
+}
+.vl-tag[data-tone='warn'] {
+  background: var(--vl-warn-bg);
+  color: var(--vl-warn-ink);
+  border-color: color-mix(in oklab, var(--vl-warn-dot) 28%, transparent);
+}
+.vl-tag[data-tone='fail'] {
+  background: var(--vl-fail-bg);
+  color: var(--vl-fail-ink);
+  border-color: color-mix(in oklab, var(--vl-fail-dot) 28%, transparent);
+}
+.vl-tag[data-tone='info'] {
+  background: var(--vl-info-bg);
+  color: var(--vl-info-ink);
+  border-color: color-mix(in oklab, var(--vl-info-dot) 28%, transparent);
+}

@@ -14,7 +14,7 @@ import { components } from '../core/script-mass';
  */
 
 const WORKSPACE = fileURLToPath(new URL('../../../../', import.meta.url));
-const ROOTS = ['packages/veil-ui/src'];
+const ROOTS = ['packages/veil-ui/src', 'packages/veil-graph/src'];
 
 /** Where logic stops belonging inline. */
 const FLOOR = 30;

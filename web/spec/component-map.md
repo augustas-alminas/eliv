@@ -8,6 +8,7 @@ commit that deletes it.
 | Component         | Family     | What it is for                                                                                                             |
 | ----------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `app-frame`       | frame      | the sidebar beside the working column; a drawer below 1000px, with focus moved into it                                     |
+| `activity-rail`   | frame      | a vertical icon strip beside a collapsible, resizable tool pane on the left or right edge                                  |
 | `nav`             | frame      | the sidebar: the app's mark and name, its places in lists, its own state at the foot                                       |
 | `top-bar`         | frame      | where you are (crumbs), and the view's own controls                                                                        |
 | `page`            | frame      | a page's width and the one rhythm its blocks stand on                                                                      |
@@ -24,6 +25,7 @@ commit that deletes it.
 | `layout`          | structure  | Stack and Cluster, the two spacing primitives                                                                              |
 | `button`          | action     | primary, secondary, ghost and danger acts, with an icon, a key hint, a busy state                                          |
 | `menu`            | action     | a short list of acts behind a trigger, over the native popover                                                             |
+| `context-menu`    | action     | a pointer-anchored list of acts over the native popover, flipped inside the window                                         |
 | `popover`         | action     | an anchored card behind a trigger for content that is not acts: a filter panel                                             |
 | `hover-card`      | status     | one shared top-layer floating card for rich hover previews beside dense list items and controls                            |
 | `copy-button`     | action     | copies a value and says it did, aloud too                                                                                  |

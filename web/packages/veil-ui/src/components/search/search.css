@@ -26,10 +26,46 @@
   color: var(--vl-ink);
   font: var(--vl-type-body);
   font-size: var(--vl-text-base);
+  text-overflow: ellipsis;
 }
 
 .vl-search-input::placeholder {
   color: var(--vl-ink-3);
+}
+
+.vl-search[data-size='sm'] .vl-search-glyph {
+  left: var(--vl-space-2);
+}
+
+.vl-search[data-size='sm'] .vl-search-input {
+  height: var(--vl-control-h-sm);
+  padding: 0 var(--vl-space-2) 0 var(--vl-space-6);
+  font: var(--vl-type-body-sm);
+}
+
+.vl-search[data-quiet] .vl-search-glyph {
+  left: var(--vl-space-1);
+}
+
+.vl-search[data-quiet]:focus-within .vl-search-glyph {
+  color: var(--vl-ink-2);
+}
+
+.vl-search[data-quiet] .vl-search-input {
+  height: var(--vl-control-h-sm);
+  padding: 0 var(--vl-space-2) 0 var(--vl-space-6);
+  border-color: transparent;
+  background: transparent;
+  font: var(--vl-type-body-sm);
+}
+
+.vl-search[data-quiet] .vl-search-input:hover:not(:disabled, :focus) {
+  border-color: transparent;
+}
+
+.vl-search[data-quiet] .vl-search-input:focus {
+  border-bottom-color: var(--vl-accent-edge);
+  box-shadow: var(--vl-ring-field);
 }
 
 /* Disabled as an input is: a faint outline, faded ink and no fill. */

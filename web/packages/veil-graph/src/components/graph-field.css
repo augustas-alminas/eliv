@@ -1,0 +1,34 @@
+/* Compact parameter row inside a Veil GraphNode aligning labels and controls on a 24px rhythm. */
+.vl-g-field {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  min-width: 0;
+}
+
+.vl-g-field[data-stacked] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--vl-space-1);
+}
+
+.vl-g-field-label {
+  width: var(--vl-graph-label-col);
+  flex-shrink: 0;
+  font: var(--vl-type-meta);
+  color: var(--vl-ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vl-g-field[data-stacked] .vl-g-field-label {
+  width: auto;
+}
+
+.vl-g-field-control {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}

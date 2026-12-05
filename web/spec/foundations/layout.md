@@ -27,8 +27,9 @@ Square is the system's identity.
 - **0px:** containers: panels, tables, logs, code, notices, cards, empty states.
 - **2px:** controls and floating layers: buttons, fields, segments, tags, chips, key caps, menus, dialogs, toasts.
 - **1px:** markers: status squares, step markers, timeline marks.
-- **Never past 3px**, which the token test enforces. Nothing is a pill, a circle or a bubble, except the radio, a circle
-  by a convention every reader knows.
+- **Never past 3px**, which the token test enforces. Nothing is a pill, a circle or a bubble, except the radio (a
+  convention every reader knows) and graph data sockets in `veil-graph` (distinguishing value connections from square
+  controls and chevron execution pins).
 
 ## Lines and elevation
 

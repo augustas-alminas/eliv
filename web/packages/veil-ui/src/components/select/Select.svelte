@@ -15,6 +15,7 @@
   let {
     value = $bindable(''),
     options,
+    size = 'md',
     wiring,
     label,
     fit = false,
@@ -24,6 +25,7 @@
   }: {
     value?: string;
     options: readonly SelectOption[];
+    size?: 'md' | 'sm' | 'xs';
     wiring?: FieldWiring;
     /** The accessible name when no Field labels this select. */
     label?: string;
@@ -50,7 +52,12 @@
   }
 </script>
 
-<span class="vl-select" data-fit={fit ? '' : undefined} data-quiet={quiet ? '' : undefined}>
+<span
+  class="vl-select"
+  data-size={size === 'md' ? undefined : size}
+  data-fit={fit ? '' : undefined}
+  data-quiet={quiet ? '' : undefined}
+>
   <button
     class="vl-select-control"
     type="button"

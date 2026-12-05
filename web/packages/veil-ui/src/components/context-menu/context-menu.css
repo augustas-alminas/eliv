@@ -1,0 +1,79 @@
+/* A pointer-anchored context menu: same square floating surface and row rhythm as Menu. */
+.vl-ctx-menu {
+  position: fixed;
+  inset: var(--vl-ctx-top, auto) auto auto var(--vl-ctx-left, auto);
+  min-width: var(--vl-menu-min);
+  max-height: calc(100dvh - 2 * var(--vl-float-margin));
+  overflow-y: auto;
+  margin: 0;
+  padding: var(--vl-space-1);
+  border: var(--vl-line-width) solid var(--vl-line-strong);
+  border-radius: var(--vl-radius);
+  background: var(--vl-surface);
+  color: var(--vl-ink);
+  box-shadow: var(--vl-shadow-pop);
+}
+
+.vl-ctx-item {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  width: 100%;
+  min-height: var(--vl-control-h-sm);
+  padding: 0 var(--vl-space-2);
+  border: 0;
+  border-radius: var(--vl-radius-sm);
+  background: none;
+  color: var(--vl-ink);
+  font: var(--vl-type-body-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.vl-ctx-item:hover,
+.vl-ctx-item:focus-visible {
+  background: var(--vl-hover);
+  outline: none;
+}
+
+.vl-ctx-item[data-danger] {
+  color: var(--vl-fail-ink);
+}
+
+.vl-ctx-item:disabled {
+  color: var(--vl-ink-disabled);
+  cursor: not-allowed;
+}
+
+.vl-ctx-tick {
+  display: flex;
+  width: var(--vl-icon);
+  color: var(--vl-accent-ink);
+}
+
+.vl-ctx-label {
+  flex: 1;
+}
+
+.vl-ctx-key {
+  color: var(--vl-ink-3);
+  font: var(--vl-type-mono-sm);
+}
+
+.vl-ctx-sep {
+  height: var(--vl-line-width);
+  margin: var(--vl-space-1) 0;
+  background: var(--vl-line);
+}
+
+@media (forced-colors: active) {
+  .vl-ctx-menu {
+    border-color: CanvasText;
+  }
+
+  .vl-ctx-item:focus-visible {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}

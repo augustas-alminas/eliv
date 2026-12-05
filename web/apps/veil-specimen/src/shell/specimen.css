@@ -1,0 +1,23 @@
+.sp-root {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.sp-top-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+}
+
+.sp-main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.sp-main[data-fill] {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}

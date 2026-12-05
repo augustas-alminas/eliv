@@ -1,13 +1,30 @@
 /* One record in a list: its title, its time at the end, a quiet line under it; the shown one on the selected ground. */
+.vl-list-entry {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+}
+
+.vl-list-entry:hover {
+  background: var(--vl-hover);
+}
+
+.vl-list-entry[data-current] {
+  background: var(--vl-selected);
+  box-shadow: inset var(--vl-focus-width) 0 0 var(--vl-accent-edge);
+}
+
 .vl-list-item {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: var(--vl-space-1) var(--vl-space-3);
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--vl-space-3);
   width: 100%;
   padding: var(--vl-space-3) var(--vl-space-4);
   border: 0;
-  border-bottom: var(--vl-line-width) solid var(--vl-line);
   background: none;
   color: var(--vl-ink);
   font: inherit;
@@ -15,13 +32,29 @@
   cursor: pointer;
 }
 
-.vl-list-item:hover {
-  background: var(--vl-hover);
+.vl-list-entry[data-dense] .vl-list-item {
+  padding: var(--vl-space-2) var(--vl-space-3);
 }
 
-.vl-list-item[aria-current='true'] {
-  background: var(--vl-selected);
-  box-shadow: inset var(--vl-focus-width) 0 0 var(--vl-accent-edge);
+.vl-list-entry[data-has-actions] .vl-list-item {
+  align-items: center;
+  padding-right: var(--vl-space-2);
+}
+
+.vl-list-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--vl-space-1);
+}
+
+.vl-list-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-half);
+  padding-right: var(--vl-space-2);
+  flex-shrink: 0;
 }
 
 /* The list scrolls inside itself, so the focus ring is drawn inside the item where the scroll cannot clip it. */
@@ -42,10 +75,10 @@
   font: var(--vl-type-meta);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .vl-list-meta {
-  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -57,13 +90,13 @@
 /* Forced colours drop the selected ground; the system's own highlight marks the current one there. What the item holds
    leaves forced colours with it, so it takes the highlight's text rather than keep its own ink. */
 @media (forced-colors: active) {
-  .vl-list-item[aria-current='true'] {
+  .vl-list-entry[data-current] {
     forced-color-adjust: none;
     background: Highlight;
     color: HighlightText;
   }
 
-  .vl-list-item[aria-current='true'] :is(.vl-list-side, .vl-list-meta, .vl-list-meta *) {
+  .vl-list-entry[data-current] :is(.vl-list-item, .vl-list-side, .vl-list-meta, .vl-list-meta *) {
     color: inherit;
   }
 }

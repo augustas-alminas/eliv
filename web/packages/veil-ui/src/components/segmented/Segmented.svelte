@@ -18,19 +18,30 @@
     value = $bindable(''),
     segments,
     label,
+    size = 'md',
+    full = false,
     onchange,
   }: {
     value?: string;
     segments: readonly Segment[];
     /** What the choice is about ("Theme", "Diff view"). */
     label: string;
+    size?: 'md' | 'sm';
+    /** Stretch segments equally across the available width. */
+    full?: boolean;
     onchange?: (value: string) => void;
   } = $props();
 
   const name = $props.id();
 </script>
 
-<div class="vl-segmented" role="radiogroup" aria-label={label}>
+<div
+  class="vl-segmented"
+  data-size={size === 'sm' ? 'sm' : undefined}
+  data-full={full ? '' : undefined}
+  role="radiogroup"
+  aria-label={label}
+>
   {#each segments as segment (segment.value)}
     <label class="vl-segment">
       <input

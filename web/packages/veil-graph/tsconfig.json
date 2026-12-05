@@ -1,0 +1,7 @@
+{
+  "extends": "../../tsconfig.svelte.json",
+  "compilerOptions": {
+    "types": ["svelte", "vite/client", "node"]
+  },
+  "include": ["src/**/*.ts", "src/**/*.js", "src/**/*.svelte"]
+}

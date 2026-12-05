@@ -104,7 +104,11 @@ describe('the scanner, on selector lists', () => {
 });
 
 describe('the workspace', () => {
-  const dirs = [...apps(WORKSPACE).map((app) => app.src), join(WORKSPACE, 'packages/veil-ui/src')];
+  const dirs = [
+    ...apps(WORKSPACE).map((app) => app.src),
+    join(WORKSPACE, 'packages/veil-ui/src'),
+    join(WORKSPACE, 'packages/veil-graph/src'),
+  ];
 
   it('scans every app and the library, so a silent pass cannot mean an empty scan', () => {
     expect(dirs.length).toBeGreaterThan(1);

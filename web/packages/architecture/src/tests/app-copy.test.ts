@@ -8,7 +8,7 @@ import { appCopy, breaches, shownCopy } from '../core/app-copy';
  */
 
 const WORKSPACE = fileURLToPath(new URL('../../../../', import.meta.url));
-const ROOTS = ['packages/veil-ui/src'];
+const ROOTS = ['packages/veil-ui/src', 'packages/veil-graph/src'];
 
 describe('what a template shows', () => {
   it('reads text between tags and the static values a reader meets, never script, style or expressions', () => {

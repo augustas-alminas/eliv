@@ -1,4 +1,11 @@
 export { default as ActionBar } from './components/action-bar/ActionBar.svelte';
+export { default as ActivityRail } from './components/activity-rail/ActivityRail.svelte';
+export {
+  ActivityRailControl,
+  clampPaneWidth,
+  nextActivitySelection,
+  type ActivityRailItem,
+} from './components/activity-rail/activity-rail-control.svelte';
 export { default as AppFrame } from './components/app-frame/AppFrame.svelte';
 export { Frame, useFrame } from './components/app-frame/frame.svelte';
 export { default as Badge } from './components/badge/Badge.svelte';
@@ -14,6 +21,13 @@ export { default as Command } from './components/command/Command.svelte';
 export { default as CommandPalette } from './components/command-palette/CommandPalette.svelte';
 export type { PaletteCommand } from './components/command-palette/palette.svelte';
 export { default as Compare } from './components/compare/Compare.svelte';
+export { default as ContextMenu } from './components/context-menu/ContextMenu.svelte';
+export {
+  ContextMenuControl,
+  normalizeMenuEntries,
+  placeContextMenu,
+  type ContextPoint,
+} from './components/context-menu/context-menu-control.svelte';
 export { default as CopyButton } from './components/copy-button/CopyButton.svelte';
 export { default as Delta } from './components/delta/Delta.svelte';
 export { default as DetailHead } from './components/detail-head/DetailHead.svelte';

@@ -1,0 +1,185 @@
+/* A vertical icon strip beside a collapsible, resizable tool pane on the left or right edge. */
+.vl-act {
+  display: flex;
+  flex: none;
+  min-height: 0;
+  min-width: 0;
+  user-select: none;
+}
+
+.vl-act[data-side='right'] {
+  flex-direction: row-reverse;
+}
+
+.vl-act-strip {
+  width: var(--vl-rail-strip);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--vl-space-2);
+  padding: var(--vl-space-2) 0;
+  background: var(--vl-nav);
+  border-right: var(--vl-line-width) solid var(--vl-line);
+}
+
+.vl-act[data-side='right'] .vl-act-strip {
+  border-right: 0;
+  border-left: var(--vl-line-width) solid var(--vl-line);
+}
+
+.vl-act-tab {
+  position: relative;
+  width: var(--vl-control-h);
+  height: var(--vl-control-h);
+  padding: 0;
+  border: 0;
+  border-radius: var(--vl-radius);
+  background: transparent;
+  color: var(--vl-ink-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.vl-act-tab:hover {
+  background: var(--vl-hover);
+  color: var(--vl-ink);
+}
+
+.vl-act-tab[aria-pressed='true'] {
+  background: var(--vl-selected);
+  color: var(--vl-accent-soft-ink);
+}
+
+.vl-act-tab[aria-pressed='true']::before {
+  content: '';
+  position: absolute;
+  left: calc((var(--vl-rail-strip) - var(--vl-control-h)) / -2);
+  top: var(--vl-space-1);
+  bottom: var(--vl-space-1);
+  width: var(--vl-rule-width);
+  background: var(--vl-accent-edge);
+}
+
+.vl-act[data-side='right'] .vl-act-tab[aria-pressed='true']::before {
+  left: auto;
+  right: calc((var(--vl-rail-strip) - var(--vl-control-h)) / -2);
+}
+
+.vl-act-dot {
+  position: absolute;
+  top: var(--vl-space-1);
+  right: var(--vl-space-1);
+  width: calc(var(--vl-dot) - var(--vl-space-half));
+  height: calc(var(--vl-dot) - var(--vl-space-half));
+  border-radius: var(--vl-radius-xs);
+  background: var(--vl-accent-edge);
+}
+
+.vl-act-strip-foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--vl-space-1);
+}
+
+.vl-act-pane {
+  width: var(--vl-act-pane-w, var(--vl-side-pane-default));
+  min-width: var(--vl-side-pane-min);
+  max-width: min(var(--vl-side-pane-max), 50vw);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--vl-nav);
+  border-right: var(--vl-line-width) solid var(--vl-line);
+}
+
+.vl-act[data-side='right'] .vl-act-pane {
+  border-right: 0;
+  border-left: var(--vl-line-width) solid var(--vl-line);
+}
+
+.vl-act-pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vl-space-2);
+  min-height: var(--vl-topbar-h);
+  padding: var(--vl-space-2) var(--vl-space-2) var(--vl-space-2) var(--vl-space-3);
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+  flex-shrink: 0;
+}
+
+.vl-act-pane-title-wrap {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--vl-space-2);
+  min-width: 0;
+}
+
+.vl-act-pane-title {
+  font: var(--vl-type-title-3);
+  color: var(--vl-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vl-act-pane-count {
+  font: var(--vl-type-meta);
+  font-variant-numeric: tabular-nums;
+  color: var(--vl-ink-3);
+}
+
+.vl-act-pane-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  flex-shrink: 0;
+}
+
+.vl-act-pane-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.vl-act-handle {
+  width: var(--vl-space-1);
+  margin: 0 calc(-1 * var(--vl-space-half));
+  flex: none;
+  cursor: col-resize;
+  z-index: var(--vl-z-raised);
+  background: transparent;
+}
+
+.vl-act-handle:hover,
+.vl-act-handle:focus-visible,
+.vl-act[data-resizing] .vl-act-handle {
+  background: var(--vl-accent-edge);
+  outline: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vl-act-tab,
+  .vl-act-handle {
+    transition:
+      background var(--vl-duration-1) var(--vl-ease),
+      color var(--vl-duration-1) var(--vl-ease);
+  }
+}
+
+@media (forced-colors: active) {
+  .vl-act-tab[aria-pressed='true'] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}

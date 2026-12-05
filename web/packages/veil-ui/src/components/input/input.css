@@ -14,6 +14,7 @@
   color: var(--vl-ink);
   font: var(--vl-type-body);
   font-size: var(--vl-text-base);
+  text-overflow: ellipsis;
 }
 
 .vl-input::placeholder {
@@ -29,6 +30,26 @@
 .vl-input[data-mono] {
   font: var(--vl-type-mono);
   font-size: var(--vl-text-base);
+}
+
+.vl-input[data-size='sm'] {
+  height: var(--vl-control-h-sm);
+  padding: 0 var(--vl-space-2);
+  font: var(--vl-type-body-sm);
+}
+
+.vl-input[data-size='sm'][data-mono] {
+  font: var(--vl-type-mono-sm);
+}
+
+.vl-input[data-size='xs'] {
+  height: var(--vl-control-h-xs);
+  padding: 0 var(--vl-space-2);
+  font: var(--vl-type-meta);
+}
+
+.vl-input[data-size='xs'][data-mono] {
+  font: var(--vl-type-mono-sm);
 }
 
 .vl-input[aria-invalid='true'] {

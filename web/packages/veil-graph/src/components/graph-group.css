@@ -1,0 +1,127 @@
+/* A movable, resizable container framing related graph nodes on Veil's square rules. */
+.vl-g-group {
+  position: absolute;
+  left: var(--vl-g-gx, 0);
+  top: var(--vl-g-gy, 0);
+  width: var(--vl-g-gw, var(--vl-graph-group-min));
+  height: var(--vl-g-gh, var(--vl-graph-group-min));
+  z-index: var(--vl-z-raised);
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+  border: var(--vl-line-width) solid var(--vl-line);
+  border-radius: var(--vl-radius-lg);
+  background: color-mix(in oklab, var(--vl-ground) 45%, transparent);
+}
+
+.vl-g-group[data-tone='accent'] {
+  background: var(--vl-accent-soft);
+  border-color: color-mix(in oklab, var(--vl-accent-edge) 45%, var(--vl-line-strong));
+}
+.vl-g-group[data-tone='ok'] {
+  background: var(--vl-ok-bg);
+  border-color: color-mix(in oklab, var(--vl-ok-dot) 42%, var(--vl-line-strong));
+}
+.vl-g-group[data-tone='warn'] {
+  background: var(--vl-warn-bg);
+  border-color: color-mix(in oklab, var(--vl-warn-dot) 42%, var(--vl-line-strong));
+}
+.vl-g-group[data-tone='fail'] {
+  background: var(--vl-fail-bg);
+  border-color: color-mix(in oklab, var(--vl-fail-dot) 42%, var(--vl-line-strong));
+}
+.vl-g-group[data-tone='info'] {
+  background: var(--vl-info-bg);
+  border-color: color-mix(in oklab, var(--vl-info-dot) 42%, var(--vl-line-strong));
+}
+
+.vl-g-group[data-selected] {
+  border-color: var(--vl-accent-edge);
+  box-shadow: 0 0 0 var(--vl-line-width) var(--vl-accent-edge);
+}
+
+.vl-g-group[data-state='bypass'] {
+  background: var(--vl-accent-soft);
+  border-color: var(--vl-accent-edge);
+  border-style: dashed;
+}
+
+.vl-g-group[data-state='mute'] {
+  border-style: dashed;
+  border-color: var(--vl-line);
+  background: var(--vl-sunken);
+}
+
+.vl-g-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vl-space-2);
+  height: var(--vl-graph-head-h);
+  padding: 0 var(--vl-space-3);
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+  cursor: move;
+}
+
+.vl-g-group-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  min-width: 0;
+}
+
+.vl-g-group-mark {
+  width: var(--vl-dot);
+  height: var(--vl-dot);
+  border-radius: var(--vl-radius-xs);
+  background: var(--vl-line-control);
+  flex-shrink: 0;
+}
+
+.vl-g-group[data-tone='accent'] .vl-g-group-mark {
+  background: var(--vl-accent-edge);
+}
+.vl-g-group[data-tone='ok'] .vl-g-group-mark {
+  background: var(--vl-ok-dot);
+}
+.vl-g-group[data-tone='warn'] .vl-g-group-mark {
+  background: var(--vl-warn-dot);
+}
+.vl-g-group[data-tone='fail'] .vl-g-group-mark {
+  background: var(--vl-fail-dot);
+}
+.vl-g-group[data-tone='info'] .vl-g-group-mark {
+  background: var(--vl-info-dot);
+}
+
+.vl-g-group-title {
+  font: var(--vl-type-label-sm);
+  color: var(--vl-ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vl-g-group[data-state='mute'] .vl-g-group-title {
+  color: var(--vl-ink-disabled);
+}
+
+.vl-g-group-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: var(--vl-space-4);
+  height: var(--vl-space-4);
+  cursor: nwse-resize;
+}
+
+.vl-g-group-resize::after {
+  content: '';
+  position: absolute;
+  right: var(--vl-space-1);
+  bottom: var(--vl-space-1);
+  width: var(--vl-space-2);
+  height: var(--vl-space-2);
+  border-right: var(--vl-line-width) solid var(--vl-line-control);
+  border-bottom: var(--vl-line-width) solid var(--vl-line-control);
+}

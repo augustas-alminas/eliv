@@ -1,0 +1,84 @@
+/* SVG wire layer for Veil graph connections: cubic Bezier curves with casing and directional flow arrows. */
+.vl-g-edges {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--vl-line-width);
+  height: var(--vl-line-width);
+  overflow: visible;
+  pointer-events: none;
+  z-index: var(--vl-z-pinned);
+}
+
+.vl-g-edges g[data-dimmed] {
+  opacity: var(--vl-spinner-low);
+}
+
+.vl-g-edge-casing {
+  fill: none;
+  stroke: var(--vl-sunken);
+  stroke-width: var(--vl-graph-wire-casing);
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.vl-g-edge-path {
+  fill: none;
+  stroke-width: var(--vl-graph-wire);
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.vl-g-edge-path[data-kind='flow'] {
+  stroke-width: var(--vl-graph-wire-flow);
+}
+
+.vl-g-edge-path[data-kind='dashed'] {
+  stroke-dasharray: var(--vl-chart-dash);
+}
+
+.vl-g-edge-path[data-kind='dotted'] {
+  stroke-dasharray: var(--vl-chart-dot);
+}
+
+.vl-g-edge-path[data-active] {
+  stroke-width: calc(var(--vl-graph-wire-flow) + var(--vl-line-width));
+}
+
+.vl-g-edge-draft {
+  fill: none;
+  stroke-width: var(--vl-graph-wire);
+  stroke-dasharray: var(--vl-chart-dash);
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.vl-g-edge-draft[data-kind='flow'] {
+  stroke-width: var(--vl-graph-wire-flow);
+}
+
+.vl-g-edge-draft[data-snapped] {
+  stroke-dasharray: none;
+  stroke-width: var(--vl-graph-wire-flow);
+}
+
+.vl-g-edge-arrow {
+  stroke: var(--vl-sunken);
+  stroke-width: var(--vl-line-width);
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.vl-g-edge-mid {
+  stroke: var(--vl-sunken);
+  stroke-width: var(--vl-line-width);
+  pointer-events: none;
+}
+
+.vl-g-edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: var(--vl-graph-wire-hit);
+  pointer-events: stroke;
+  cursor: pointer;
+}

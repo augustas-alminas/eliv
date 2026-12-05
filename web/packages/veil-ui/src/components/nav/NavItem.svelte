@@ -12,7 +12,8 @@
     children,
     end,
   }: {
-    href: string;
+    /** Destination URL; omit to render a view-switching button with the same NavItem styling. */
+    href?: string;
     icon: IconName;
     /** The place on screen now. */
     current?: boolean;
@@ -25,18 +26,32 @@
   const frame = useFrame();
 </script>
 
+{#snippet inner()}
+  <Icon name={icon} />
+  <span class="vl-nav-item-label">{@render children()}</span>
+  {#if end !== undefined}{@render end()}{/if}
+{/snippet}
+
 <li>
-  <a
-    class="vl-nav-item"
-    {href}
-    aria-current={current ? 'page' : undefined}
-    onclick={(event) => {
-      onclick?.(event);
-      frame?.close();
-    }}
-  >
-    <Icon name={icon} />
-    <span class="vl-nav-item-label">{@render children()}</span>
-    {#if end !== undefined}{@render end()}{/if}
-  </a>
+  {#if href !== undefined}
+    <a
+      class="vl-nav-item"
+      {href}
+      aria-current={current ? 'page' : undefined}
+      onclick={(event) => {
+        onclick?.(event);
+        frame?.close();
+      }}
+    >{@render inner()}</a>
+  {:else}
+    <button
+      class="vl-nav-item"
+      type="button"
+      aria-current={current ? 'page' : undefined}
+      onclick={(event) => {
+        onclick?.(event);
+        frame?.close();
+      }}
+    >{@render inner()}</button>
+  {/if}
 </li>

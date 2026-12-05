@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.svelte.json",
+  "compilerOptions": {
+    "types": ["svelte", "vite/client", "node"],
+    "paths": {
+      "$core": ["./src/core/index.ts"],
+      "$core/*": ["./src/core/*"]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.svelte", "vite.config.ts"]
+}

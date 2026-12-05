@@ -1,0 +1,72 @@
+.sp-graph-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sp-graph-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vl-space-3);
+  height: var(--vl-topbar-h);
+  padding: 0 var(--vl-space-3);
+  border-bottom: var(--vl-line-width) solid var(--vl-line);
+  background: var(--vl-surface);
+  flex-shrink: 0;
+}
+
+.sp-graph-bar-left,
+.sp-graph-bar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+}
+
+.sp-graph-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.sp-graph-canvas-wrap {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+}
+
+.sp-palette-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vl-space-2);
+  padding: var(--vl-space-3);
+}
+
+.sp-palette-note {
+  margin: var(--vl-space-2) 0 0;
+  font: var(--vl-type-meta);
+  color: var(--vl-ink-3);
+}
+
+.sp-outline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sp-insp-pad {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vl-space-3);
+  padding: var(--vl-space-3);
+}
+
+.sp-insp-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vl-space-2);
+}

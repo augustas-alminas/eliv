@@ -1,0 +1,38 @@
+/* Floating selection toolbar anchored above selected graph nodes or groups. */
+.vl-g-selbar {
+  position: absolute;
+  left: var(--vl-g-sel-x, 0);
+  top: var(--vl-g-sel-y, 0);
+  transform: translate(-50%, -100%);
+  z-index: var(--vl-z-drawer);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-half);
+  padding: var(--vl-space-half);
+  border: var(--vl-line-width) solid var(--vl-line-strong);
+  border-radius: var(--vl-radius);
+  background: var(--vl-surface);
+  box-shadow: var(--vl-shadow-pop);
+}
+
+.vl-g-swatches {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  padding: var(--vl-space-1);
+}
+
+.vl-g-swatch {
+  width: var(--vl-graph-swatch);
+  height: var(--vl-graph-swatch);
+  padding: 0;
+  border: var(--vl-line-width) solid var(--vl-line-strong);
+  border-radius: var(--vl-radius-sm);
+  background: var(--vl-g-swatch-dot, var(--vl-line-control));
+  cursor: pointer;
+}
+
+.vl-g-swatch[data-active] {
+  outline: var(--vl-focus-width) solid var(--vl-focus);
+  outline-offset: var(--vl-focus-offset);
+}

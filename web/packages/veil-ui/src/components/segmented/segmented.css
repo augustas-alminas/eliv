@@ -10,6 +10,25 @@
   background: var(--vl-sunken);
 }
 
+.vl-segmented[data-full] {
+  width: 100%;
+}
+
+.vl-segmented[data-full] .vl-segment {
+  flex: 1;
+}
+
+.vl-segmented[data-full] .vl-segment-face {
+  width: 100%;
+  justify-content: center;
+}
+
+.vl-segmented[data-size='sm'] .vl-segment-face {
+  height: calc(var(--vl-control-h-sm) - 2 * (var(--vl-space-half) + var(--vl-line-width)));
+  padding: 0 var(--vl-space-2);
+  font: var(--vl-type-caption);
+}
+
 .vl-segment {
   position: relative;
   display: inline-flex;

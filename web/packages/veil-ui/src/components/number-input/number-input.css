@@ -12,6 +12,54 @@
   background: var(--vl-surface);
 }
 
+.vl-number[data-full] {
+  width: 100%;
+}
+
+.vl-number[data-full] .vl-number-input {
+  flex: 1;
+  width: auto;
+}
+
+.vl-number[data-size='sm'] {
+  height: var(--vl-control-h-sm);
+}
+
+.vl-number[data-size='sm'] .vl-number-input {
+  padding: 0 var(--vl-space-1);
+  font: var(--vl-type-body-sm);
+}
+
+.vl-number[data-size='sm'] .vl-number-unit {
+  padding-right: var(--vl-space-1);
+  font: var(--vl-type-meta);
+}
+
+.vl-number[data-size='sm'] .vl-number-step {
+  width: var(--vl-control-h-sm);
+}
+
+.vl-number[data-size='xs'] {
+  height: var(--vl-control-h-xs);
+}
+
+.vl-number[data-size='xs'] .vl-number-input {
+  width: auto;
+  min-width: var(--vl-space-8);
+  flex: 1;
+  padding: 0 var(--vl-space-1);
+  font: var(--vl-type-meta);
+}
+
+.vl-number[data-size='xs'] .vl-number-unit {
+  padding-right: var(--vl-space-1);
+  font: var(--vl-type-meta);
+}
+
+.vl-number[data-size='xs'] .vl-number-step {
+  width: var(--vl-control-h-xs);
+}
+
 /* The figure's focus shows on the frame, as a field's does: the accent foot, 2px. A step button keeps its own inset
    ring instead, so focus never shows twice. */
 @media (hover: hover) {

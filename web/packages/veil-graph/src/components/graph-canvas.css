@@ -1,0 +1,110 @@
+/* Infinite pan/zoom canvas stage for veil-graph: crisp 2D transform (no will-change blur), Veil hairlines. */
+.vl-g-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--vl-sunken);
+  background-image:
+    linear-gradient(
+      color-mix(in oklab, var(--vl-line) 42%, transparent) var(--vl-line-width),
+      transparent var(--vl-line-width)
+    ),
+    linear-gradient(
+      90deg,
+      color-mix(in oklab, var(--vl-line) 42%, transparent) var(--vl-line-width),
+      transparent var(--vl-line-width)
+    ),
+    linear-gradient(
+      color-mix(in oklab, var(--vl-line) 16%, transparent) var(--vl-line-width),
+      transparent var(--vl-line-width)
+    ),
+    linear-gradient(
+      90deg,
+      color-mix(in oklab, var(--vl-line) 16%, transparent) var(--vl-line-width),
+      transparent var(--vl-line-width)
+    );
+  background-size:
+    var(--vl-g-grid-major, var(--vl-graph-grid)) var(--vl-g-grid-major, var(--vl-graph-grid)),
+    var(--vl-g-grid-major, var(--vl-graph-grid)) var(--vl-g-grid-major, var(--vl-graph-grid)),
+    var(--vl-g-grid-minor, var(--vl-graph-grid)) var(--vl-g-grid-minor, var(--vl-graph-grid)),
+    var(--vl-g-grid-minor, var(--vl-graph-grid)) var(--vl-g-grid-minor, var(--vl-graph-grid));
+  background-position: var(--vl-g-pan-x, 0) var(--vl-g-pan-y, 0);
+  user-select: none;
+  touch-action: none;
+  outline: none;
+}
+
+.vl-g-stage[data-tool='pan'] {
+  cursor: grab;
+}
+.vl-g-stage[data-panning] {
+  cursor: grabbing;
+}
+.vl-g-stage[data-wiring] {
+  cursor: crosshair;
+}
+.vl-g-stage[data-wires-dim] .vl-g-edges {
+  opacity: var(--vl-spinner-low);
+}
+
+.vl-g-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--vl-line-width);
+  height: var(--vl-line-width);
+  transform-origin: 0 0;
+  /* Omit will-change: transform so Chromium re-rasterizes text and SVG crisply at any zoom level. */
+}
+
+.vl-g-marquee {
+  position: absolute;
+  left: var(--vl-g-mx, 0);
+  top: var(--vl-g-my, 0);
+  width: var(--vl-g-mw, 0);
+  height: var(--vl-g-mh, 0);
+  border: var(--vl-line-width) dashed var(--vl-accent-edge);
+  background: var(--vl-selected);
+  opacity: var(--vl-spinner-mid);
+  pointer-events: none;
+  z-index: var(--vl-z-scrim);
+}
+
+.vl-g-edge-del {
+  position: absolute;
+  left: var(--vl-g-del-x, 0);
+  top: var(--vl-g-del-y, 0);
+  transform: translate(-50%, -50%);
+  z-index: var(--vl-z-drawer);
+}
+
+.vl-g-tip {
+  position: absolute;
+  left: var(--vl-g-tip-x, 0);
+  top: var(--vl-g-tip-y, 0);
+  transform: translate(0, -50%);
+  z-index: var(--vl-z-toast);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  padding: var(--vl-space-1) var(--vl-space-2);
+  border-radius: var(--vl-radius);
+  background: var(--vl-inverse);
+  color: var(--vl-on-inverse);
+  font: var(--vl-type-caption);
+  box-shadow: var(--vl-shadow-pop);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.vl-g-tip[data-side='input'] {
+  transform: translate(-100%, -50%);
+}
+
+.vl-g-tip-type {
+  font: var(--vl-type-mono-sm);
+}

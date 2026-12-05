@@ -3,12 +3,14 @@
 
   let {
     checked = $bindable(false),
+    size = 'md',
     label,
     labelledby,
     disabled = false,
     onchange,
   }: {
     checked?: boolean;
+    size?: 'md' | 'sm';
     /** The accessible name, or point at the row's title with `labelledby`. */
     label?: string;
     labelledby?: string;
@@ -19,6 +21,7 @@
 
 <input
   class="vl-switch"
+  data-size={size === 'md' ? undefined : size}
   type="checkbox"
   role="switch"
   bind:checked

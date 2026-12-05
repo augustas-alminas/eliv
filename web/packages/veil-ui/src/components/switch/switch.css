@@ -43,6 +43,22 @@
   translate: calc(var(--vl-switch-w) - var(--vl-switch-knob) - 2 * var(--vl-switch-inset)) 0;
 }
 
+.vl-switch[data-size='sm'] {
+  width: var(--vl-switch-w-sm);
+  height: var(--vl-switch-h-sm);
+}
+
+.vl-switch[data-size='sm']::after {
+  top: var(--vl-switch-inset-sm);
+  left: var(--vl-switch-inset-sm);
+  width: var(--vl-switch-knob-sm);
+  height: var(--vl-switch-knob-sm);
+}
+
+.vl-switch[data-size='sm']:checked::after {
+  translate: calc(var(--vl-switch-w-sm) - var(--vl-switch-knob-sm) - 2 * var(--vl-switch-inset-sm)) 0;
+}
+
 .vl-switch:disabled {
   background: var(--vl-line);
   cursor: not-allowed;

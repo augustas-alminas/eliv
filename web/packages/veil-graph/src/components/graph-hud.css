@@ -1,0 +1,72 @@
+/* Bottom-right Veil HUD and minimap overlay for GraphCanvas. */
+.vl-g-hud {
+  position: absolute;
+  right: var(--vl-space-3);
+  bottom: var(--vl-space-3);
+  z-index: var(--vl-z-scrim);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--vl-space-2);
+  pointer-events: none;
+}
+
+.vl-g-hud > * {
+  pointer-events: auto;
+}
+
+.vl-g-hud-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-half);
+  padding: var(--vl-space-half);
+  border: var(--vl-line-width) solid var(--vl-line-strong);
+  border-radius: var(--vl-radius);
+  background: var(--vl-surface);
+  box-shadow: var(--vl-shadow-pop);
+}
+
+.vl-g-hud-sep {
+  width: var(--vl-line-width);
+  height: var(--vl-space-4);
+  margin: 0 var(--vl-space-half);
+  background: var(--vl-line);
+}
+
+.vl-g-minimap {
+  width: var(--vl-graph-minimap-w);
+  height: var(--vl-graph-minimap-h);
+  border: var(--vl-line-width) solid var(--vl-line-strong);
+  border-radius: var(--vl-radius);
+  background: var(--vl-surface);
+  box-shadow: var(--vl-shadow-pop);
+  overflow: hidden;
+}
+
+.vl-g-minimap-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+.vl-g-minimap-group {
+  fill: var(--vl-hover);
+  stroke: var(--vl-line-strong);
+  stroke-width: var(--vl-line-width);
+}
+
+.vl-g-minimap-node {
+  fill: var(--vl-line-control);
+}
+
+.vl-g-minimap-node[data-selected] {
+  fill: var(--vl-accent-edge);
+}
+
+.vl-g-minimap-vp {
+  fill: var(--vl-selected);
+  fill-opacity: var(--vl-pulse-low);
+  stroke: var(--vl-accent-edge);
+  stroke-width: var(--vl-line-width);
+}

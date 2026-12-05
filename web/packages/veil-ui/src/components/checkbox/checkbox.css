@@ -9,6 +9,22 @@
   cursor: pointer;
 }
 
+.vl-choice[data-size='sm'] {
+  font: var(--vl-type-body-sm);
+}
+
+.vl-choice[data-size='xs'] {
+  min-height: var(--vl-control-h-xs);
+  gap: var(--vl-space-2);
+  font: var(--vl-type-meta);
+  color: var(--vl-ink-2);
+}
+
+.vl-choice[data-size='xs'] .vl-choice-mark {
+  width: var(--vl-choice-sm);
+  height: var(--vl-choice-sm);
+}
+
 .vl-choice[data-disabled] {
   color: var(--vl-ink-disabled);
   cursor: not-allowed;
