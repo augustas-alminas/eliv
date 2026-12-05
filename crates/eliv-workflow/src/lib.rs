@@ -14,6 +14,7 @@ pub mod cron;
 pub mod engine;
 pub mod expr;
 pub mod ir;
+pub mod managed_agent;
 pub mod packs;
 pub mod templates;
 pub mod tools;
@@ -28,7 +29,12 @@ pub use api_agent::{
 pub use cron::{CronError, CronSchedule, ScheduleDecision};
 pub use api_providers::{
     ApiBackendProvider, ApiExecutionMode, ApiProviderCapabilities, ApiProviderDescriptor,
-    ApiProviderRegistry, PreparedHttpRequest, ProviderFieldSpec,
+    ApiProviderRegistry, HttpMethod, ManagedCostNotice, ManagedOutputResult, ManagedPollResult,
+    ManagedSessionHandle, ManagedSessionState, ManagedStartRequest, PreparedHttpRequest,
+    ProviderFieldSpec,
+};
+pub use managed_agent::{
+    ManagedAgentEnv, ManagedProgressCallback, parse_managed_outcome, run_managed_agent,
 };
 pub use packs::{WorkflowPack, builtin_workflow_packs};
 pub use templates::{BuiltinTemplateSpec, builtin_templates};

@@ -127,6 +127,10 @@ pub struct StepContext {
     pub node_id: String,
     pub node_kind: String,
     pub label: String,
+    /// Persisted `workflow_run_steps.id` row for live checkpoint updates (e.g. managed remote IDs).
+    pub step_id: Option<i64>,
+    /// Trace from a prior attempt or interrupted resumable step for this node.
+    pub previous_trace: Option<Value>,
     /// Node config after applying wired inputs and `{{...}}` template substitution (preserving `{{secret.*}}`).
     pub inputs: Value,
     /// Capability descriptors wired into an agent's `tools` port.
@@ -153,6 +157,10 @@ pub enum StepOutcome {
         title: String,
         action_kind: String,
         preview: Value,
+    },
+    Cancelled {
+        reason: String,
+        trace: Option<Value>,
     },
     Failed {
         error: String,
@@ -790,8 +798,23 @@ impl WorkflowEngine {
                     continue;
                 }
 
-                let attempt = next_attempt(checkpoints, &node.id);
-                let step_id = if let Some(st) = store {
+                let existing_cp = checkpoints.get(&node.id);
+                let resumable_step_id = existing_cp.and_then(|prev| {
+                    let is_resumable = prev.status == WorkflowStepStatus::Running
+                        && prev
+                            .trace
+                            .as_ref()
+                            .and_then(|t| t.get("managed_resumable"))
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                    is_resumable.then_some(prev.id)
+                });
+                let previous_trace = existing_cp.and_then(|prev| prev.trace.clone());
+
+                let step_id = if let Some(existing_id) = resumable_step_id {
+                    Some(existing_id)
+                } else if let Some(st) = store {
+                    let attempt = next_attempt(checkpoints, &node.id);
                     Some(
                         st.record_step_start(NewWorkflowRunStep {
                             run_id: run_id.to_string(),
@@ -829,6 +852,8 @@ impl WorkflowEngine {
                 } else {
                     self.execute_single_node(
                         run_id,
+                        step_id,
+                        previous_trace,
                         node,
                         edges,
                         &node_map,
@@ -921,6 +946,29 @@ impl WorkflowEngine {
                             subgraph_output_flow_ports,
                         });
                     }
+                    StepOutcome::Cancelled { reason, trace } => {
+                        if let (Some(st), Some(sid)) = (store, step_id) {
+                            st.record_step_finish(
+                                sid,
+                                FinishWorkflowRunStep {
+                                    status: Some(WorkflowStepStatus::Cancelled),
+                                    trace,
+                                    error_message: Some(reason.clone()),
+                                    ..Default::default()
+                                },
+                            )
+                            .map_err(EngineError::Store)?;
+                        }
+                        return Ok(LayerOutcome {
+                            status: WorkflowRunStatus::Cancelled,
+                            error_message: Some(reason),
+                            node_outputs,
+                            skipped_nodes,
+                            pending_approval_node: None,
+                            subgraph_output_values,
+                            subgraph_output_flow_ports,
+                        });
+                    }
                     StepOutcome::Failed { error, trace } => {
                         if let (Some(st), Some(sid)) = (store, step_id) {
                             st.record_step_finish(
@@ -963,6 +1011,8 @@ impl WorkflowEngine {
     async fn execute_single_node(
         &self,
         run_id: &str,
+        step_id: Option<i64>,
+        previous_trace: Option<Value>,
         node: &GraphNode,
         edges: &[GraphEdge],
         node_map: &BTreeMap<&str, &GraphNode>,
@@ -1267,6 +1317,14 @@ impl WorkflowEngine {
                                 }),
                             });
                         }
+                        WorkflowRunStatus::Cancelled => {
+                            return Ok(StepOutcome::Cancelled {
+                                reason: inner
+                                    .error_message
+                                    .unwrap_or_else(|| "Workflow run cancelled".to_string()),
+                                trace: Some(json!({ "results": results })),
+                            });
+                        }
                         _ => {
                             failed_count += 1;
                             let err = inner
@@ -1426,6 +1484,8 @@ impl WorkflowEngine {
                     node_id: node.id.clone(),
                     node_kind: node.kind.clone(),
                     label: node.label.clone(),
+                    step_id,
+                    previous_trace,
                     inputs: resolved_inputs,
                     wired_tools,
                     wired_skills,
@@ -1488,6 +1548,12 @@ impl WorkflowEngine {
                 title: "Subgraph approval required".to_string(),
                 action_kind: "gate".to_string(),
                 preview: json!({ "pending_node": inner.pending_approval_node }),
+            }),
+            WorkflowRunStatus::Cancelled => Ok(StepOutcome::Cancelled {
+                reason: inner
+                    .error_message
+                    .unwrap_or_else(|| "Subgraph execution cancelled".to_string()),
+                trace: None,
             }),
             _ => Ok(StepOutcome::Failed {
                 error: inner

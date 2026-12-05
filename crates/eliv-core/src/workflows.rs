@@ -1935,6 +1935,19 @@ impl Db {
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
     }
 
+    /// Updates the in-flight `trace_json` checkpoint on an active step without altering its status.
+    /// Used by async cloud managed agents to persist `remote_id` immediately so polling survives
+    /// daemon restarts.
+    pub fn update_workflow_run_step_trace(&self, step_id: i64, trace: &Value) -> Result<bool> {
+        let trace_json = encode_bounded_json(trace, MAX_STEP_PAYLOAD_BYTES, "Step trace")?;
+        let conn = self.lock();
+        let updated = conn.execute(
+            "UPDATE workflow_run_steps SET trace_json = ?1 WHERE id = ?2",
+            params![trace_json, step_id],
+        )?;
+        Ok(updated > 0)
+    }
+
     pub fn finish_workflow_run_step(
         &self,
         step_id: i64,
@@ -2357,6 +2370,44 @@ mod tests {
             })
             .unwrap();
 
+        let managed_run = db
+            .create_workflow_run(NewWorkflowRun {
+                id: "run-managed".to_string(),
+                binding_id: Some(binding.id.clone()),
+                template_id: tpl.id.clone(),
+                project_id: Some(proj.id.clone()),
+                trigger_kind: WorkflowTriggerKind::Action,
+                trigger_summary: "Managed Research".to_string(),
+                trigger_payload: json!({}),
+                attachments: vec![],
+                dry_run: false,
+                status: WorkflowRunStatus::Running,
+                graph_snapshot: tpl.graph_json.clone(),
+            })
+            .unwrap();
+        let managed_step = db
+            .create_workflow_run_step(NewWorkflowRunStep {
+                run_id: managed_run.id.clone(),
+                node_id: "agent_managed".to_string(),
+                node_kind: "agent".to_string(),
+                attempt: 1,
+                status: WorkflowStepStatus::Running,
+                input: Some(json!({"runner": "managed_agent"})),
+                session_id: None,
+            })
+            .unwrap();
+        assert!(
+            db.update_workflow_run_step_trace(
+                managed_step.id,
+                &json!({
+                    "runner": "managed_agent",
+                    "managed_resumable": true,
+                    "remote_id": "sess_01resumable"
+                })
+            )
+            .unwrap()
+        );
+
         // Simulate daemon restart reconciliation
         db.reconcile_on_startup().unwrap();
 
@@ -2370,6 +2421,17 @@ mod tests {
         assert!(active_after.finished_at.is_some());
         let step_after = db.get_workflow_run_step(running_step.id).unwrap().unwrap();
         assert_eq!(step_after.status, WorkflowStepStatus::Failed);
+
+        // Managed async run + step with persisted remote_id survive restart intact for resume!
+        let managed_after = db.get_workflow_run(&managed_run.id).unwrap().unwrap();
+        assert_eq!(managed_after.status, WorkflowRunStatus::Running);
+        assert!(managed_after.finished_at.is_none());
+        let managed_step_after = db.get_workflow_run_step(managed_step.id).unwrap().unwrap();
+        assert_eq!(managed_step_after.status, WorkflowStepStatus::Running);
+        assert_eq!(
+            managed_step_after.trace.unwrap()["remote_id"],
+            "sess_01resumable"
+        );
 
         // Waiting approval run, step, and pending approval survive restart intact!
         let waiting_after = db.get_workflow_run(&waiting_run.id).unwrap().unwrap();

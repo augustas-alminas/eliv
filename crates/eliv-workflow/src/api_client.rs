@@ -6,7 +6,10 @@
 //! Strictly uses paid/local direct API keys (`{{secret.NAME}}` / `env:VAR`), never replays
 //! consumer OAuth tokens, and scrubs all resolved keys from error messages.
 
-use crate::api_providers::ApiProviderRegistry;
+use crate::api_providers::{
+    ApiProviderRegistry, HttpMethod, ManagedOutputResult, ManagedPollResult, ManagedSessionHandle,
+    ManagedStartRequest, PreparedHttpRequest,
+};
 use crate::engine::BoxFuture;
 use base64::Engine;
 use eliv_core::workflows::{ApiBackendKind, ModelPricing, SecretScrubber};
@@ -144,7 +147,7 @@ pub fn build_http_client(timeout_secs: u64) -> Result<reqwest::Client, ApiClient
         .map_err(|e| ApiClientError::Transport(e.to_string()))
 }
 
-/// Pluggable JSON POST transport (real `reqwest::Client` in production, deterministic mock in tests).
+/// Pluggable JSON HTTP transport (real `reqwest::Client` in production, deterministic mock in tests).
 pub trait ApiHttpTransport: Send + Sync {
     fn post_json<'a>(
         &'a self,
@@ -152,6 +155,39 @@ pub trait ApiHttpTransport: Send + Sync {
         headers: &'a [(String, String)],
         body: &'a Value,
     ) -> BoxFuture<'a, Result<(u16, String), String>>;
+
+    fn send_json<'a>(
+        &'a self,
+        method: HttpMethod,
+        url: &'a str,
+        headers: &'a [(String, String)],
+        body: Option<&'a Value>,
+    ) -> BoxFuture<'a, Result<(u16, String), String>> {
+        match method {
+            HttpMethod::Post => {
+                if let Some(payload) = body {
+                    self.post_json(url, headers, payload)
+                } else {
+                    Box::pin(async move {
+                        let empty = Value::Object(serde_json::Map::new());
+                        self.post_json(url, headers, &empty).await
+                    })
+                }
+            }
+            HttpMethod::Get | HttpMethod::Delete => {
+                let verb = match method {
+                    HttpMethod::Get => "GET",
+                    HttpMethod::Delete => "DELETE",
+                    HttpMethod::Post => "POST",
+                };
+                Box::pin(async move {
+                    Err(format!(
+                        "mock HTTP transport does not implement {verb} for {url}"
+                    ))
+                })
+            }
+        }
+    }
 }
 
 impl ApiHttpTransport for reqwest::Client {
@@ -161,12 +197,29 @@ impl ApiHttpTransport for reqwest::Client {
         headers: &'a [(String, String)],
         body: &'a Value,
     ) -> BoxFuture<'a, Result<(u16, String), String>> {
+        self.send_json(HttpMethod::Post, url, headers, Some(body))
+    }
+
+    fn send_json<'a>(
+        &'a self,
+        method: HttpMethod,
+        url: &'a str,
+        headers: &'a [(String, String)],
+        body: Option<&'a Value>,
+    ) -> BoxFuture<'a, Result<(u16, String), String>> {
         Box::pin(async move {
-            let mut builder = self.post(url);
+            let mut builder = match method {
+                HttpMethod::Get => self.get(url),
+                HttpMethod::Post => self.post(url),
+                HttpMethod::Delete => self.delete(url),
+            };
             for (k, v) in headers {
                 builder = builder.header(k.as_str(), v.as_str());
             }
-            let resp = builder.json(body).send().await.map_err(|e| e.to_string())?;
+            if let Some(payload) = body {
+                builder = builder.json(payload);
+            }
+            let resp = builder.send().await.map_err(|e| e.to_string())?;
             let status = resp.status().as_u16();
             let text = resp.text().await.map_err(|e| e.to_string())?;
             Ok((status, text))
@@ -217,34 +270,89 @@ impl DirectApiClient {
         req: &ApiChatRequest,
         scrubber: &SecretScrubber,
     ) -> Result<ApiChatResponse, ApiClientError> {
-        let provider = self.providers.get(cfg.kind).ok_or_else(|| {
+        let provider = self.provider_for(cfg.kind)?;
+        let prepared = provider.prepare_chat_request(cfg, req)?;
+        let raw_json = send_prepared_request(&*self.transport, &prepared, scrubber).await?;
+        provider.parse_chat_response(&raw_json)
+    }
+
+    pub async fn managed_start(
+        &self,
+        cfg: &ApiClientConfig,
+        req: &ManagedStartRequest,
+        scrubber: &SecretScrubber,
+    ) -> Result<ManagedSessionHandle, ApiClientError> {
+        let provider = self.provider_for(cfg.kind)?;
+        let prepared = provider.prepare_managed_start(cfg, req)?;
+        let raw_json = send_prepared_request(&*self.transport, &prepared, scrubber).await?;
+        provider.parse_managed_start(&raw_json)
+    }
+
+    pub async fn managed_poll(
+        &self,
+        cfg: &ApiClientConfig,
+        remote_id: &str,
+        scrubber: &SecretScrubber,
+    ) -> Result<ManagedPollResult, ApiClientError> {
+        let provider = self.provider_for(cfg.kind)?;
+        let prepared = provider.prepare_managed_poll(cfg, remote_id)?;
+        let raw_json = send_prepared_request(&*self.transport, &prepared, scrubber).await?;
+        provider.parse_managed_poll(remote_id, &raw_json)
+    }
+
+    pub async fn managed_fetch_output(
+        &self,
+        cfg: &ApiClientConfig,
+        remote_id: &str,
+        scrubber: &SecretScrubber,
+    ) -> Result<Option<ManagedOutputResult>, ApiClientError> {
+        let provider = self.provider_for(cfg.kind)?;
+        let Some(prepared) = provider.prepare_managed_output(cfg, remote_id)? else {
+            return Ok(None);
+        };
+        let raw_json = send_prepared_request(&*self.transport, &prepared, scrubber).await?;
+        provider.parse_managed_output(&raw_json).map(Some)
+    }
+
+    pub async fn managed_cancel(
+        &self,
+        cfg: &ApiClientConfig,
+        remote_id: &str,
+        scrubber: &SecretScrubber,
+    ) -> Result<bool, ApiClientError> {
+        let provider = self.provider_for(cfg.kind)?;
+        let Some(prepared) = provider.prepare_managed_cancel(cfg, remote_id)? else {
+            return Ok(false);
+        };
+        let _ = send_prepared_request(&*self.transport, &prepared, scrubber).await?;
+        Ok(true)
+    }
+
+    fn provider_for(
+        &self,
+        kind: ApiBackendKind,
+    ) -> Result<Arc<dyn crate::api_providers::ApiBackendProvider>, ApiClientError> {
+        self.providers.get(kind).ok_or_else(|| {
             ApiClientError::InvalidConfig(format!(
                 "No API provider registered for backend kind '{}'",
-                cfg.kind.as_str()
+                kind.as_str()
             ))
-        })?;
-        let prepared = provider.prepare_chat_request(cfg, req)?;
-        let raw_json = send_json_request(
-            &*self.transport,
-            &prepared.url,
-            &prepared.headers,
-            &prepared.body,
-            scrubber,
-        )
-        .await?;
-        provider.parse_chat_response(&raw_json)
+        })
     }
 }
 
-async fn send_json_request(
+async fn send_prepared_request(
     transport: &dyn ApiHttpTransport,
-    url: &str,
-    headers: &[(String, String)],
-    body: &Value,
+    prepared: &PreparedHttpRequest,
     scrubber: &SecretScrubber,
 ) -> Result<Value, ApiClientError> {
     let (status, raw_text) = transport
-        .post_json(url, headers, body)
+        .send_json(
+            prepared.method,
+            &prepared.url,
+            &prepared.headers,
+            prepared.body.as_ref(),
+        )
         .await
         .map_err(|e| ApiClientError::Transport(scrubber.scrub_str(&e)))?;
     if !(200..300).contains(&status) {
@@ -253,6 +361,9 @@ async fn send_json_request(
             status,
             body: scrubber.scrub_str(&truncated),
         });
+    }
+    if raw_text.trim().is_empty() {
+        return Ok(Value::Object(serde_json::Map::new()));
     }
     serde_json::from_str(&raw_text)
         .map_err(|e| ApiClientError::InvalidResponse(scrubber.scrub_str(&e.to_string())))

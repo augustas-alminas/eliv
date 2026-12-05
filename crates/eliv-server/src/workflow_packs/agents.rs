@@ -1,5 +1,4 @@
-//! Agents step pack: `agent` (`direct_api` via `ApiProviderRegistry`, `local_pty` via `eliv-pty`,
-//! and ready for Phase 2B `managed_agent`).
+//! Agents step pack: `agent` (`direct_api`, `local_pty`, and `managed_agent`).
 
 use super::ServerStepPack;
 use crate::workflow_runner::{StepRuntime, WorkflowPtyCompletion};
@@ -11,8 +10,9 @@ use eliv_core::workflows::{ApiBackendRecord, SecretScrubber};
 use eliv_providers::SessionContext;
 use eliv_workflow::tools::WorkspaceToolScope;
 use eliv_workflow::{
-    BoxFuture, DirectApiAgentEnv, ExitPortSpec, SecretRenderer, StepContext, StepOutcome,
-    parse_exit_ports, run_direct_api_agent, validate_json_schema,
+    ApiProviderRegistry, BoxFuture, DirectApiAgentEnv, ExitPortSpec, ManagedAgentEnv,
+    ManagedProgressCallback, SecretRenderer, StepContext, StepOutcome, parse_exit_ports,
+    run_direct_api_agent, run_managed_agent, validate_json_schema,
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -45,10 +45,11 @@ impl ServerStepPack for AgentsStepPack {
                 .unwrap_or("direct_api");
             match runner_kind {
                 "direct_api" => run_direct_api_agent_step(runtime, ctx).await,
+                "managed_agent" => run_managed_agent_step(runtime, ctx, None).await,
                 "local_pty" => run_local_pty_agent_step(runtime, ctx).await,
                 other => StepOutcome::Failed {
                     error: format!(
-                        "Unknown agent runner '{other}' (expected 'direct_api' or 'local_pty')"
+                        "Unknown agent runner '{other}' (expected 'direct_api', 'managed_agent', or 'local_pty')"
                     ),
                     trace: None,
                 },
@@ -58,40 +59,24 @@ impl ServerStepPack for AgentsStepPack {
 }
 
 async fn run_direct_api_agent_step(runtime: &StepRuntime, ctx: &StepContext) -> StepOutcome {
-    let backend = match resolve_backend(runtime, ctx) {
+    let backend = match resolve_backend(runtime, ctx, false) {
         Ok(b) => b,
         Err(msg) => return StepOutcome::Failed { error: msg, trace: None },
     };
 
-    let mut scrubber = SecretScrubber::new();
-    let api_key = match backend.secret_ref.clone() {
-        Some(secret_ref) => {
-            let secrets = runtime.state.secrets.clone();
-            let resolved = tokio::task::spawn_blocking(move || {
-                let mut sc = SecretScrubber::new();
-                secrets.resolve_ref(&secret_ref, &mut sc)
-            })
-            .await;
-            match resolved {
-                Ok(Ok(val)) => {
-                    scrubber.add_secret(val.clone());
-                    Some(val)
-                }
-                Ok(Err(err)) => {
-                    return StepOutcome::Failed {
-                        error: format!("Failed to resolve backend credential: {err}"),
-                        trace: None,
-                    };
-                }
-                Err(e) => {
-                    return StepOutcome::Failed {
-                        error: format!("Secret resolution task failed: {e}"),
-                        trace: None,
-                    };
-                }
-            }
-        }
-        None => None,
+    // If the user selected a ManagedAsync backend on an agent node while leaving runner as
+    // `direct_api`, route seamlessly to the managed async runner.
+    let providers = ApiProviderRegistry::with_builtins();
+    if providers
+        .get(backend.kind)
+        .is_some_and(|p| p.supports_managed_async())
+    {
+        return run_managed_agent_step(runtime, ctx, Some(backend)).await;
+    }
+
+    let (api_key, scrubber) = match resolve_backend_secret(runtime, &backend).await {
+        Ok(pair) => pair,
+        Err(err) => return StepOutcome::Failed { error: err, trace: None },
     };
 
     let _permit = runtime
@@ -131,6 +116,83 @@ async fn run_direct_api_agent_step(runtime: &StepRuntime, ctx: &StepContext) -> 
         secret_renderer: Some(secret_renderer),
     };
     run_direct_api_agent(ctx, env, scrubber).await
+}
+
+async fn run_managed_agent_step(
+    runtime: &StepRuntime,
+    ctx: &StepContext,
+    pre_resolved: Option<ApiBackendRecord>,
+) -> StepOutcome {
+    let backend = match pre_resolved {
+        Some(b) => b,
+        None => match resolve_backend(runtime, ctx, true) {
+            Ok(b) => b,
+            Err(msg) => return StepOutcome::Failed { error: msg, trace: None },
+        },
+    };
+
+    let (api_key, scrubber) = match resolve_backend_secret(runtime, &backend).await {
+        Ok(pair) => pair,
+        Err(err) => return StepOutcome::Failed { error: err, trace: None },
+    };
+
+    let _permit = runtime
+        .coordinator
+        .limiter()
+        .acquire(&backend.id, backend.max_concurrent)
+        .await;
+
+    let client = match runtime.coordinator.direct_api_client() {
+        Ok(c) => c,
+        Err(err) => return StepOutcome::Failed { error: err, trace: None },
+    };
+    let workspace = resolve_workspace_scope(runtime);
+    let day_start = start_of_utc_day_ms();
+    let spent_today_cents = runtime
+        .state
+        .db
+        .workflow_spend_cents_since(day_start)
+        .unwrap_or(0);
+
+    let on_progress: Option<ManagedProgressCallback> = ctx.step_id.map(|step_id| {
+        let state = Arc::clone(&runtime.state);
+        Arc::new(move |trace: &Value| {
+            let _ = state.db.update_workflow_run_step_trace(step_id, trace);
+        }) as ManagedProgressCallback
+    });
+
+    let env = ManagedAgentEnv {
+        client,
+        backend,
+        api_key,
+        workspace,
+        run_attachments: runtime.attachments.clone(),
+        spent_today_cents,
+        on_progress,
+        cancel_rx: runtime.cancel_rx.clone(),
+        poll_interval_override: runtime.coordinator.managed_poll_interval_override(),
+    };
+    run_managed_agent(ctx, env, scrubber).await
+}
+
+pub(crate) async fn resolve_backend_secret(
+    runtime: &StepRuntime,
+    backend: &ApiBackendRecord,
+) -> Result<(Option<String>, SecretScrubber), String> {
+    let mut scrubber = SecretScrubber::new();
+    let Some(secret_ref) = backend.secret_ref.clone() else {
+        return Ok((None, scrubber));
+    };
+    let secrets = runtime.state.secrets.clone();
+    let resolved = tokio::task::spawn_blocking(move || {
+        let mut sc = SecretScrubber::new();
+        secrets.resolve_ref(&secret_ref, &mut sc)
+    })
+    .await
+    .map_err(|e| format!("Secret resolution task failed: {e}"))?
+    .map_err(|err| format!("Failed to resolve backend credential: {err}"))?;
+    scrubber.add_secret(resolved.clone());
+    Ok((Some(resolved), scrubber))
 }
 
 async fn run_local_pty_agent_step(runtime: &StepRuntime, ctx: &StepContext) -> StepOutcome {
@@ -362,7 +424,11 @@ async fn run_local_pty_agent_step(runtime: &StepRuntime, ctx: &StepContext) -> S
     }
 }
 
-fn resolve_backend(runtime: &StepRuntime, ctx: &StepContext) -> Result<ApiBackendRecord, String> {
+fn resolve_backend(
+    runtime: &StepRuntime,
+    ctx: &StepContext,
+    prefer_managed: bool,
+) -> Result<ApiBackendRecord, String> {
     let requested = ctx
         .inputs
         .get("backend")
@@ -383,10 +449,29 @@ fn resolve_backend(runtime: &StepRuntime, ctx: &StepContext) -> Result<ApiBacken
         .db
         .list_api_backends()
         .map_err(|e| e.to_string())?;
+    if prefer_managed {
+        let providers = ApiProviderRegistry::with_builtins();
+        let managed: Vec<ApiBackendRecord> = all
+            .iter()
+            .filter(|b| {
+                providers
+                    .get(b.kind)
+                    .is_some_and(|p| p.supports_managed_async())
+            })
+            .cloned()
+            .collect();
+        if managed.len() == 1 {
+            return Ok(managed.into_iter().next().expect("len == 1"));
+        }
+    }
     if all.len() == 1 {
         return Ok(all.into_iter().next().expect("len == 1"));
     }
-    Err("Agent node must specify a configured API backend name".to_string())
+    Err(if prefer_managed {
+        "Managed agent node must specify a configured managed cloud backend name".to_string()
+    } else {
+        "Agent node must specify a configured API backend name".to_string()
+    })
 }
 
 fn resolve_workspace_scope(runtime: &StepRuntime) -> Option<WorkspaceToolScope> {

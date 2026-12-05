@@ -39,6 +39,7 @@ impl ApiBackendProvider for AnthropicMessagesProvider {
                 managed_async: false,
                 model_discovery: false,
             },
+            cost_notice: None,
             extra_fields: vec![
                 ProviderFieldSpec {
                     id: "enable_prompt_caching".to_string(),
@@ -113,7 +114,7 @@ impl ApiBackendProvider for AnthropicMessagesProvider {
         {
             headers.push(("anthropic-beta".to_string(), beta.to_string()));
         }
-        Ok(PreparedHttpRequest { url, headers, body })
+        Ok(PreparedHttpRequest::post(url, headers, body))
     }
 
     fn parse_chat_response(&self, val: &Value) -> Result<ApiChatResponse, ApiClientError> {

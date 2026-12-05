@@ -705,6 +705,14 @@ pub(crate) async fn retry_workflow_run(
     Ok(Json(run))
 }
 
+pub(crate) async fn cancel_workflow_run(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<WorkflowRunRecord>, ApiError> {
+    let run = state.workflows.cancel_run(Arc::clone(&state), &id).await?;
+    Ok(Json(run))
+}
+
 /// Agent-safe manual invocation endpoint (`eliv workflow run`). Only permits invoking bindings
 /// explicitly opted in via `agent_callable = true`; never permits editing policies or self-approving.
 pub(crate) async fn invoke_agent_callable_binding(
@@ -1966,5 +1974,437 @@ mod tests {
         )
         .unwrap();
         assert_eq!(dup_json["status"], json!("duplicate"));
+    }
+
+    #[tokio::test]
+    async fn managed_agent_run_restart_resume_and_cancel_end_to_end() {
+        use eliv_core::workflows::{
+            NewWorkflowRun, NewWorkflowRunStep, WorkflowStepStatus,
+        };
+        use eliv_workflow::{ApiHttpTransport, BoxFuture, HttpMethod};
+        use std::sync::Mutex;
+
+        struct MockManagedTransport {
+            events: Arc<Mutex<Vec<(String, String)>>>,
+        }
+
+        impl ApiHttpTransport for MockManagedTransport {
+            fn post_json<'a>(
+                &'a self,
+                url: &'a str,
+                headers: &'a [(String, String)],
+                body: &'a Value,
+            ) -> BoxFuture<'a, Result<(u16, String), String>> {
+                self.send_json(HttpMethod::Post, url, headers, Some(body))
+            }
+
+            fn send_json<'a>(
+                &'a self,
+                method: HttpMethod,
+                url: &'a str,
+                _headers: &'a [(String, String)],
+                _body: Option<&'a Value>,
+            ) -> BoxFuture<'a, Result<(u16, String), String>> {
+                self.events
+                    .lock()
+                    .unwrap()
+                    .push((format!("{method:?}"), url.to_string()));
+                let resp = if method == HttpMethod::Post && url.ends_with("/v1/sessions") {
+                    Ok((
+                        200,
+                        json!({ "id": "sess_e2e_1", "status": "running" }).to_string(),
+                    ))
+                } else if method == HttpMethod::Get && url.ends_with("/v1/sessions/sess_e2e_1") {
+                    Ok((
+                        200,
+                        json!({
+                            "id": "sess_e2e_1",
+                            "status": "idle",
+                            "usage": { "input_tokens": 500, "output_tokens": 200, "active_ms": 900_000 }
+                        })
+                        .to_string(),
+                    ))
+                } else if method == HttpMethod::Get
+                    && url.ends_with("/v1/sessions/sess_e2e_1/events")
+                {
+                    Ok((
+                        200,
+                        json!({
+                            "data": [{
+                                "type": "agent.message",
+                                "content": [{
+                                    "type": "text",
+                                    "text": "```json\n{\"port\":\"done\",\"payload\":{\"summary\":\"Managed run succeeded\"},\"summary\":\"Managed run succeeded\"}\n```"
+                                }]
+                            }]
+                        })
+                        .to_string(),
+                    ))
+                } else if method == HttpMethod::Post
+                    && url.ends_with("/v1/sessions/sess_e2e_1/archive")
+                {
+                    Ok((200, json!({ "status": "archived" }).to_string()))
+                } else if method == HttpMethod::Get
+                    && url.ends_with("/v1beta/interactions/v1_boot_resume")
+                {
+                    Ok((
+                        200,
+                        json!({
+                            "id": "v1_boot_resume",
+                            "status": "completed",
+                            "output_text": "Resumed after daemon reboot"
+                        })
+                        .to_string(),
+                    ))
+                } else if method == HttpMethod::Post
+                    && url.ends_with("/v1beta/interactions/v1_cancel_target/cancel")
+                {
+                    Ok((200, json!({ "status": "cancelled" }).to_string()))
+                } else {
+                    Err(format!("unexpected mock request: {method:?} {url}"))
+                };
+                Box::pin(async move { resp })
+            }
+        }
+
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let db = Db::open_in_memory().unwrap();
+        let state = Arc::new(
+            AppState::new(
+                ElivConfig::default(),
+                PathBuf::from("config.toml"),
+                std::env::temp_dir(),
+                None,
+                db,
+                PtyManager::new(1024),
+                "http://127.0.0.1:7420".to_string(),
+            )
+            .with_memory_secrets()
+            .with_workflow_api_transport(Arc::new(MockManagedTransport {
+                events: Arc::clone(&events),
+            })),
+        );
+        let token = state.ui_token.clone();
+        let app = router(Arc::clone(&state), None);
+
+        // Store mock secrets in memory keyring
+        state
+            .secrets
+            .set_secret(&state.db, "managed_anth", "sk-ant-managed-e2e-key")
+            .unwrap();
+        state
+            .secrets
+            .set_secret(&state.db, "managed_gem", "AIza-managed-e2e-key")
+            .unwrap();
+
+        // 1. Create Claude Managed backend + verify provider cost_notice metadata
+        let providers_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/api-backends/providers")
+                    .header("host", "127.0.0.1:7420")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(providers_resp.status(), StatusCode::OK);
+        let providers_json: Value = serde_json::from_slice(
+            &axum::body::to_bytes(providers_resp.into_body(), 128 * 1024)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let claude_desc = providers_json
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == "claude_managed")
+            .expect("claude_managed descriptor");
+        assert!(claude_desc["cost_notice"]["active_session_hour_usd"].as_f64().unwrap() > 0.0);
+
+        let mut claude_cfg = BTreeMap::new();
+        claude_cfg.insert("agent_id".into(), json!("agent_01e2e"));
+        state
+            .db
+            .create_api_backend(eliv_core::workflows::NewApiBackend {
+                id: "bk-claude-mgd".into(),
+                name: "Claude Cloud".into(),
+                kind: ApiBackendKind::ClaudeManaged,
+                base_url: None,
+                secret_ref: Some("{{secret.managed_anth}}".into()),
+                default_model: Some("claude-sonnet-4-6".into()),
+                models: vec![],
+                max_concurrent: 2,
+                daily_spend_cap_cents: None,
+                pricing: BTreeMap::new(),
+                provider_config: claude_cfg,
+            })
+            .unwrap();
+
+        let gemini_bk = state
+            .db
+            .create_api_backend(eliv_core::workflows::NewApiBackend {
+                id: "bk-gemini-mgd".into(),
+                name: "Gemini Cloud".into(),
+                kind: ApiBackendKind::GeminiManaged,
+                base_url: None,
+                secret_ref: Some("{{secret.managed_gem}}".into()),
+                default_model: Some("gemini-2.5-pro".into()),
+                models: vec![],
+                max_concurrent: 2,
+                daily_spend_cap_cents: None,
+                pricing: BTreeMap::new(),
+                provider_config: BTreeMap::new(),
+            })
+            .unwrap();
+
+        let claude_graph = json!({
+            "schema_version": 1,
+            "id": "g-mgd-claude",
+            "name": "Managed Claude",
+            "nodes": [
+                { "id": "trig", "kind": "trigger.action", "label": "Start", "config": {} },
+                {
+                    "id": "ag",
+                    "kind": "agent",
+                    "label": "Cloud Claude",
+                    "config": {
+                        "runner": "managed_agent",
+                        "backend": "Claude Cloud",
+                        "instructions": "Summarize",
+                        "outputs": [{ "port": "done", "label": "Done" }]
+                    }
+                }
+            ],
+            "edges": [
+                { "id": "e1", "kind": "flow", "from": "trig", "from_port": "out", "to": "ag", "to_port": "entry" }
+            ]
+        });
+        state
+            .db
+            .create_workflow_template(eliv_core::workflows::NewWorkflowTemplate {
+                id: "tpl-mgd-claude".into(),
+                slug: "mgd-claude".into(),
+                name: "Managed Claude".into(),
+                description: String::new(),
+                graph_json: claude_graph.to_string(),
+                schema_version: 1,
+                builtin: false,
+            })
+            .unwrap();
+
+        // 2. Run Claude Managed workflow end-to-end
+        let run_resp = app
+            .clone()
+            .oneshot(req_builder(
+                Method::POST,
+                "/api/workflows/runs",
+                Some(&token),
+                Some(json!({ "template_id": "tpl-mgd-claude", "wait": true })),
+            ))
+            .await
+            .unwrap();
+        let run_status = run_resp.status();
+        let run_bytes = axum::body::to_bytes(run_resp.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        assert_eq!(
+            run_status,
+            StatusCode::CREATED,
+            "unexpected status body: {}",
+            String::from_utf8_lossy(&run_bytes)
+        );
+        let run_rec: WorkflowRunRecord = serde_json::from_slice(&run_bytes).unwrap();
+        assert_eq!(run_rec.status, WorkflowRunStatus::Succeeded);
+        assert!(run_rec.est_cost_cents >= 2);
+
+        // 3. Restart-safe boot resume for Gemini Managed run (zero duplicate POST /interactions!)
+        let gemini_graph = json!({
+            "schema_version": 1,
+            "id": "g-mgd-gemini",
+            "name": "Managed Gemini",
+            "nodes": [
+                { "id": "trig", "kind": "trigger.action", "label": "Start", "config": {} },
+                {
+                    "id": "ag",
+                    "kind": "agent",
+                    "label": "Cloud Gemini",
+                    "config": {
+                        "runner": "managed_agent",
+                        "backend": "Gemini Cloud",
+                        "instructions": "Research",
+                        "outputs": [{ "port": "done", "label": "Done" }]
+                    }
+                }
+            ],
+            "edges": [
+                { "id": "e1", "kind": "flow", "from": "trig", "from_port": "out", "to": "ag", "to_port": "entry" }
+            ]
+        });
+        let resumed_run = state
+            .db
+            .create_workflow_run(NewWorkflowRun {
+                id: "run-boot-resume".into(),
+                binding_id: None,
+                template_id: "tpl-mgd-gemini".into(),
+                project_id: None,
+                trigger_kind: WorkflowTriggerKind::Action,
+                trigger_summary: "Boot Resume Test".into(),
+                trigger_payload: json!({}),
+                attachments: vec![],
+                dry_run: false,
+                status: WorkflowRunStatus::Running,
+                graph_snapshot: gemini_graph.to_string(),
+            })
+            .unwrap();
+        let trig_step = state
+            .db
+            .create_workflow_run_step(NewWorkflowRunStep {
+                run_id: resumed_run.id.clone(),
+                node_id: "trig".into(),
+                node_kind: "trigger.action".into(),
+                attempt: 1,
+                status: WorkflowStepStatus::Succeeded,
+                input: None,
+                session_id: None,
+            })
+            .unwrap();
+        state
+            .db
+            .finish_workflow_run_step(
+                trig_step.id,
+                eliv_core::workflows::FinishWorkflowRunStep {
+                    status: Some(WorkflowStepStatus::Succeeded),
+                    selected_ports: vec!["out".into()],
+                    output: Some(json!({})),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let ag_step = state
+            .db
+            .create_workflow_run_step(NewWorkflowRunStep {
+                run_id: resumed_run.id.clone(),
+                node_id: "ag".into(),
+                node_kind: "agent".into(),
+                attempt: 1,
+                status: WorkflowStepStatus::Running,
+                input: Some(json!({ "runner": "managed_agent" })),
+                session_id: None,
+            })
+            .unwrap();
+        state
+            .db
+            .update_workflow_run_step_trace(
+                ag_step.id,
+                &json!({
+                    "runner": "managed_agent",
+                    "managed_resumable": true,
+                    "backend_id": gemini_bk.id,
+                    "remote_id": "v1_boot_resume",
+                    "remote_status": "in_progress"
+                }),
+            )
+            .unwrap();
+
+        // Simulate reboot reconciliation + resume
+        state.db.reconcile_on_startup().unwrap();
+        let after_boot = state
+            .db
+            .get_workflow_run(&resumed_run.id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(after_boot.status, WorkflowRunStatus::Running);
+        state
+            .workflows
+            .resume_managed_run(Arc::clone(&state), after_boot)
+            .await;
+
+        let after_resume = state
+            .db
+            .get_workflow_run(&resumed_run.id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(after_resume.status, WorkflowRunStatus::Succeeded);
+        let resumed_steps = state.db.list_workflow_run_steps(&resumed_run.id).unwrap();
+        let ag_done = resumed_steps.iter().find(|s| s.node_id == "ag").unwrap();
+        assert_eq!(ag_done.id, ag_step.id, "reused existing step row on resume");
+        assert_eq!(ag_done.trace.as_ref().unwrap()["resumed"], true);
+
+        // 4. Cancel endpoint stops orphaned managed remote session and marks run Cancelled
+        let cancel_run = state
+            .db
+            .create_workflow_run(NewWorkflowRun {
+                id: "run-cancel-me".into(),
+                binding_id: None,
+                template_id: "tpl-mgd-gemini".into(),
+                project_id: None,
+                trigger_kind: WorkflowTriggerKind::Action,
+                trigger_summary: "Cancel Test".into(),
+                trigger_payload: json!({}),
+                attachments: vec![],
+                dry_run: false,
+                status: WorkflowRunStatus::Running,
+                graph_snapshot: gemini_graph.to_string(),
+            })
+            .unwrap();
+        let cancel_step = state
+            .db
+            .create_workflow_run_step(NewWorkflowRunStep {
+                run_id: cancel_run.id.clone(),
+                node_id: "ag".into(),
+                node_kind: "agent".into(),
+                attempt: 1,
+                status: WorkflowStepStatus::Running,
+                input: None,
+                session_id: None,
+            })
+            .unwrap();
+        state
+            .db
+            .update_workflow_run_step_trace(
+                cancel_step.id,
+                &json!({
+                    "runner": "managed_agent",
+                    "managed_resumable": true,
+                    "backend_id": gemini_bk.id,
+                    "remote_id": "v1_cancel_target",
+                    "remote_status": "in_progress"
+                }),
+            )
+            .unwrap();
+
+        let cancel_resp = app
+            .clone()
+            .oneshot(req_builder(
+                Method::POST,
+                "/api/workflows/runs/run-cancel-me/cancel",
+                Some(&token),
+                None,
+            ))
+            .await
+            .unwrap();
+        let cancel_status = cancel_resp.status();
+        let cancel_bytes = axum::body::to_bytes(cancel_resp.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        assert_eq!(
+            cancel_status,
+            StatusCode::OK,
+            "cancel body: {}",
+            String::from_utf8_lossy(&cancel_bytes)
+        );
+        let cancelled: WorkflowRunRecord = serde_json::from_slice(&cancel_bytes).unwrap();
+        assert_eq!(cancelled.status, WorkflowRunStatus::Cancelled);
+        assert!(
+            events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(m, u)| m == "Post" && u.ends_with("/v1beta/interactions/v1_cancel_target/cancel")),
+            "expected remote cancel call on POST /api/workflows/runs/:id/cancel"
+        );
     }
 }

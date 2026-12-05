@@ -40,6 +40,7 @@ impl ApiBackendProvider for GeminiInteractionsProvider {
                 managed_async: false,
                 model_discovery: false,
             },
+            cost_notice: None,
             extra_fields: vec![ProviderFieldSpec {
                 id: "thinking_budget".to_string(),
                 label: "Thinking budget".to_string(),
@@ -83,7 +84,7 @@ impl ApiBackendProvider for GeminiInteractionsProvider {
 
         // Pass API key strictly via header (never URL query parameter) to prevent log leakage.
         let headers = vec![("x-goog-api-key".to_string(), api_key.to_string())];
-        Ok(PreparedHttpRequest { url, headers, body })
+        Ok(PreparedHttpRequest::post(url, headers, body))
     }
 
     fn parse_chat_response(&self, val: &Value) -> Result<ApiChatResponse, ApiClientError> {

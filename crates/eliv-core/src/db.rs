@@ -557,22 +557,31 @@ impl Db {
              WHERE state IN ('queued', 'running')",
             params![ts],
         )?;
-        // Mid-flight workflow runs and steps reconcile to failed; waiting_approval runs, steps,
-        // and pending approval gates intentionally survive daemon restarts intact.
-        conn.execute(
-            "UPDATE workflow_runs
-             SET status = 'failed',
-                 error_message = COALESCE(error_message, 'Daemon restarted while workflow run was active'),
-                 finished_at = COALESCE(finished_at, ?1)
-             WHERE status IN ('queued', 'running')",
-            params![ts],
-        )?;
+        // Mid-flight non-resumable workflow runs and steps reconcile to failed; waiting_approval
+        // runs/steps/approvals and managed cloud agent steps with a persisted remote session ID
+        // (`"managed_resumable":true`) intentionally survive daemon restarts intact so the server
+        // can resume polling them on boot.
         conn.execute(
             "UPDATE workflow_run_steps
              SET status = 'failed',
                  error_message = COALESCE(error_message, 'Daemon restarted while step was running'),
                  finished_at = COALESCE(finished_at, ?1)
-             WHERE status = 'running'",
+             WHERE status = 'running'
+               AND COALESCE(trace_json, '') NOT LIKE '%\"managed_resumable\":true%'",
+            params![ts],
+        )?;
+        conn.execute(
+            "UPDATE workflow_runs
+             SET status = 'failed',
+                 error_message = COALESCE(error_message, 'Daemon restarted while workflow run was active'),
+                 finished_at = COALESCE(finished_at, ?1)
+             WHERE status IN ('queued', 'running')
+               AND NOT EXISTS (
+                   SELECT 1 FROM workflow_run_steps s
+                   WHERE s.run_id = workflow_runs.id
+                     AND s.status = 'running'
+                     AND COALESCE(s.trace_json, '') LIKE '%\"managed_resumable\":true%'
+               )",
             params![ts],
         )?;
         // Only live PTY sessions carry an unread "Done" badge; clear stale flags on boot.

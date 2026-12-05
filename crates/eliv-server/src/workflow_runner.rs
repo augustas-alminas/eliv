@@ -10,22 +10,24 @@ use crate::workflow_packs::ServerStepPackRegistry;
 use crate::workflows::build_live_type_registry;
 use eliv_core::types::{ProjectRecord, ServerEvent, SessionKind, SessionRecord};
 use eliv_core::workflows::{
-    DecideWorkflowApproval, NewWorkflowRun, ProjectWorkflowRecord, WorkflowApprovalRecord,
-    WorkflowApprovalStatus, WorkflowRunRecord, WorkflowRunStatus, WorkflowTriggerKind,
+    DecideWorkflowApproval, FinishWorkflowRunStep, NewWorkflowRun, ProjectWorkflowRecord,
+    SecretScrubber, WorkflowApprovalRecord, WorkflowApprovalStatus, WorkflowRunListQuery,
+    WorkflowRunRecord, WorkflowRunStatus, WorkflowStepStatus, WorkflowTriggerKind,
 };
 use eliv_providers::{NormalizedHookEvent, TurnHookEvent};
 use eliv_workflow::{
-    BackendLimiter, BoxFuture, DbCheckpointStore, DirectApiClient, ExecutionLimits, NodeRegistry,
-    ResumedApproval, RunOptions, SimulatedOutcome, StepContext, StepOutcome, StepRunner,
-    WorkflowEngine, WorkflowGraph, build_http_client, validate_graph,
+    ApiClientConfig, BackendLimiter, BoxFuture, DbCheckpointStore, DirectApiClient,
+    ExecutionLimits, NodeRegistry, ResumedApproval, RunOptions, SimulatedOutcome, StepContext,
+    StepOutcome, StepRunner, WorkflowEngine, WorkflowGraph, build_http_client, validate_graph,
 };
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use tokio::sync::oneshot;
-use tracing::warn;
+use std::time::Duration;
+use tokio::sync::{oneshot, watch};
+use tracing::{info, warn};
 
 #[derive(Debug, Clone)]
 pub(crate) enum WorkflowPtyCompletion {
@@ -44,8 +46,11 @@ pub struct WorkflowCoordinator {
     http: Option<reqwest::Client>,
     step_packs: ServerStepPackRegistry,
     pty_waiters: Arc<Mutex<HashMap<String, oneshot::Sender<WorkflowPtyCompletion>>>>,
+    active_cancels: Arc<Mutex<HashMap<String, watch::Sender<bool>>>>,
     #[cfg(test)]
     api_transport_override: Option<Arc<dyn eliv_workflow::ApiHttpTransport>>,
+    #[cfg(test)]
+    managed_poll_interval_override: Option<Duration>,
 }
 
 impl Default for WorkflowCoordinator {
@@ -62,8 +67,11 @@ impl WorkflowCoordinator {
             http,
             step_packs: ServerStepPackRegistry::with_builtins(),
             pty_waiters: Arc::new(Mutex::new(HashMap::new())),
+            active_cancels: Arc::new(Mutex::new(HashMap::new())),
             #[cfg(test)]
             api_transport_override: None,
+            #[cfg(test)]
+            managed_poll_interval_override: None,
         }
     }
 
@@ -73,7 +81,19 @@ impl WorkflowCoordinator {
         transport: Arc<dyn eliv_workflow::ApiHttpTransport>,
     ) -> Self {
         self.api_transport_override = Some(transport);
+        self.managed_poll_interval_override = Some(Duration::ZERO);
         self
+    }
+
+    pub(crate) fn managed_poll_interval_override(&self) -> Option<Duration> {
+        #[cfg(test)]
+        {
+            self.managed_poll_interval_override
+        }
+        #[cfg(not(test))]
+        {
+            None
+        }
     }
 
     pub(crate) fn direct_api_client(&self) -> Result<DirectApiClient, String> {
@@ -397,6 +417,214 @@ impl WorkflowCoordinator {
         Ok(decided)
     }
 
+    /// Cancels an active (`queued`, `running`, or `waiting_approval`) workflow run, signaling any
+    /// in-process managed agent polling task to invoke remote cancellation and updating SQLite.
+    pub(crate) async fn cancel_run(
+        &self,
+        state: Arc<AppState>,
+        run_id: &str,
+    ) -> Result<WorkflowRunRecord, ApiError> {
+        let run = state
+            .db
+            .get_workflow_run(run_id)
+            .map_err(|e| ApiError::internal(e.to_string()))?
+            .ok_or_else(|| ApiError::not_found(format!("Workflow run '{run_id}' not found")))?;
+        if run.status.is_terminal() {
+            return Err(ApiError::conflict(format!(
+                "Workflow run '{run_id}' is already {}",
+                run.status.as_str()
+            )));
+        }
+
+        // Signal any live execution task first so active managed loops cancel cleanly.
+        let signaled_live = {
+            let guard = self
+                .active_cancels
+                .lock()
+                .expect("workflow cancels mutex poisoned");
+            if let Some(tx) = guard.get(run_id) {
+                let _ = tx.send(true);
+                true
+            } else {
+                false
+            }
+        };
+
+        // Best-effort remote cancellation for any persisted resumable managed step when no
+        // in-process loop is actively polling it (or as immediate stop signal).
+        if !signaled_live {
+            self.cancel_orphaned_managed_steps(&state, run_id).await;
+        }
+
+        if let Ok(steps) = state.db.list_workflow_run_steps(run_id) {
+            for step in steps {
+                if matches!(
+                    step.status,
+                    WorkflowStepStatus::Running
+                        | WorkflowStepStatus::Pending
+                        | WorkflowStepStatus::WaitingApproval
+                ) {
+                    let _ = state.db.finish_workflow_run_step(
+                        step.id,
+                        FinishWorkflowRunStep {
+                            status: Some(WorkflowStepStatus::Cancelled),
+                            trace: step.trace,
+                            error_message: Some("Workflow run cancelled by user".to_string()),
+                            ..Default::default()
+                        },
+                    );
+                }
+            }
+        }
+        if let Ok(approvals) = state
+            .db
+            .list_workflow_approvals(Some(WorkflowApprovalStatus::Pending))
+        {
+            for appr in approvals.into_iter().filter(|a| a.run_id == run_id) {
+                if let Ok(Some(expired)) = state.db.decide_workflow_approval(
+                    &appr.id,
+                    DecideWorkflowApproval {
+                        status: WorkflowApprovalStatus::Expired,
+                        edited_payload: None,
+                    },
+                ) {
+                    let _ = state
+                        .events_tx
+                        .send(ServerEvent::WorkflowApprovalUpdated { approval: expired });
+                }
+            }
+        }
+
+        let updated = state
+            .db
+            .update_workflow_run_status(
+                run_id,
+                WorkflowRunStatus::Cancelled,
+                Some("Workflow run cancelled by user"),
+            )
+            .map_err(|e| ApiError::internal(e.to_string()))?
+            .unwrap_or(run);
+
+        let _ = state.events_tx.send(ServerEvent::WorkflowRunUpdated {
+            run: updated.clone(),
+        });
+        Ok(updated)
+    }
+
+    /// Scans SQLite on daemon boot for any `running` workflow runs whose active step persisted
+    /// a resumable cloud managed session (`managed_resumable: true`) and spawns background resume
+    /// tasks so polling continues seamlessly across restarts.
+    pub fn spawn_managed_resume_on_boot(&self, state: &Arc<AppState>) {
+        let runs = match state.db.list_workflow_runs(&WorkflowRunListQuery {
+            status: Some(WorkflowRunStatus::Running),
+            limit: Some(100),
+            ..Default::default()
+        }) {
+            Ok(list) => list,
+            Err(err) => {
+                warn!(error = %err, "failed to scan resumable managed workflow runs on boot");
+                return;
+            }
+        };
+        for run in runs {
+            let has_resumable = state
+                .db
+                .list_workflow_run_steps(&run.id)
+                .ok()
+                .is_some_and(|steps| {
+                    steps.iter().any(|s| {
+                        s.status == WorkflowStepStatus::Running
+                            && s.trace
+                                .as_ref()
+                                .and_then(|t| t.get("managed_resumable"))
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false)
+                    })
+                });
+            if !has_resumable {
+                continue;
+            }
+            info!(run_id = %run.id, "resuming cloud managed workflow run after daemon restart");
+            let coord = self.clone();
+            let st = Arc::clone(state);
+            tokio::spawn(async move {
+                coord.resume_managed_run(st, run).await;
+            });
+        }
+    }
+
+    pub(crate) async fn resume_managed_run(&self, state: Arc<AppState>, run: WorkflowRunRecord) {
+        let Ok(graph) = WorkflowGraph::from_json_str(&run.graph_snapshot) else {
+            let _ = state.db.update_workflow_run_status(
+                &run.id,
+                WorkflowRunStatus::Failed,
+                Some("Corrupt graph snapshot while resuming managed run"),
+            );
+            return;
+        };
+        let binding = run
+            .binding_id
+            .as_deref()
+            .and_then(|bid| state.db.get_project_workflow(bid).ok().flatten());
+        let options = build_run_options(run.dry_run, binding.as_ref(), BTreeMap::new(), None);
+        self.execute_run_to_settle(state, run, graph, options).await;
+    }
+
+    async fn cancel_orphaned_managed_steps(&self, state: &Arc<AppState>, run_id: &str) {
+        let Ok(steps) = state.db.list_workflow_run_steps(run_id) else {
+            return;
+        };
+        let Ok(client) = self.direct_api_client() else {
+            return;
+        };
+        for step in steps {
+            if step.status != WorkflowStepStatus::Running {
+                continue;
+            }
+            let Some(ref trace) = step.trace else {
+                continue;
+            };
+            let Some(remote_id) = trace
+                .get("remote_id")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            else {
+                continue;
+            };
+            let Some(backend_id) = trace.get("backend_id").and_then(Value::as_str) else {
+                continue;
+            };
+            let Ok(Some(backend)) = state.db.get_api_backend(backend_id) else {
+                continue;
+            };
+            let mut scrubber = SecretScrubber::new();
+            let api_key = match backend.secret_ref.clone() {
+                Some(secret_ref) => {
+                    let secrets = state.secrets.clone();
+                    tokio::task::spawn_blocking(move || {
+                        let mut sc = SecretScrubber::new();
+                        secrets.resolve_ref(&secret_ref, &mut sc)
+                    })
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                }
+                None => None,
+            };
+            if let Some(ref k) = api_key {
+                scrubber.add_secret(k.clone());
+            }
+            let cfg = ApiClientConfig {
+                kind: backend.kind,
+                base_url: backend.base_url.clone(),
+                api_key,
+                timeout_secs: 30,
+                provider_config: backend.provider_config.clone(),
+            };
+            let _ = client.managed_cancel(&cfg, remote_id, &scrubber).await;
+        }
+    }
+
     async fn execute_run_to_settle(
         &self,
         state: Arc<AppState>,
@@ -404,6 +632,14 @@ impl WorkflowCoordinator {
         graph: WorkflowGraph,
         options: RunOptions,
     ) {
+        let (cancel_tx, cancel_rx) = watch::channel(false);
+        {
+            self.active_cancels
+                .lock()
+                .expect("workflow cancels mutex poisoned")
+                .insert(run.id.clone(), cancel_tx);
+        }
+
         let types = build_live_type_registry(&state);
         let engine = WorkflowEngine::new(types, NodeRegistry::with_builtins());
         let runner = ServerStepRunner {
@@ -412,6 +648,7 @@ impl WorkflowCoordinator {
                 coordinator: self.clone(),
                 project_id: run.project_id.clone(),
                 attachments: run.attachments.clone(),
+                cancel_rx: Some(cancel_rx),
             },
             packs: self.step_packs.clone(),
         };
@@ -427,6 +664,13 @@ impl WorkflowCoordinator {
                 &store,
             )
             .await;
+
+        {
+            self.active_cancels
+                .lock()
+                .expect("workflow cancels mutex poisoned")
+                .remove(&run.id);
+        }
 
         if let Err(err) = res {
             warn!(run_id = %run.id, error = %err, "workflow execution error");
@@ -525,6 +769,7 @@ pub(crate) struct StepRuntime {
     pub(crate) coordinator: WorkflowCoordinator,
     pub(crate) project_id: Option<String>,
     pub(crate) attachments: Vec<String>,
+    pub(crate) cancel_rx: Option<watch::Receiver<bool>>,
 }
 
 impl StepRuntime {

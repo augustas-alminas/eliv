@@ -40,6 +40,7 @@ impl ApiBackendProvider for OpenAiCompatibleProvider {
                 managed_async: false,
                 model_discovery: true,
             },
+            cost_notice: None,
             extra_fields: vec![ProviderFieldSpec {
                 id: "reasoning_effort".to_string(),
                 label: "Reasoning effort".to_string(),
@@ -80,7 +81,7 @@ impl ApiBackendProvider for OpenAiCompatibleProvider {
         {
             headers.push(("authorization".to_string(), format!("Bearer {key}")));
         }
-        Ok(PreparedHttpRequest { url, headers, body })
+        Ok(PreparedHttpRequest::post(url, headers, body))
     }
 
     fn parse_chat_response(&self, val: &Value) -> Result<ApiChatResponse, ApiClientError> {

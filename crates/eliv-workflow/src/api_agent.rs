@@ -1007,7 +1007,7 @@ fn build_emit_outcome_tool_spec(exit_ports: &[ExitPortSpec]) -> ToolSpec {
 // Prompt assembly & exit-port JSON Schema validation
 // ---------------------------------------------------------------------------
 
-async fn assemble_system_prompt(
+pub(crate) async fn assemble_system_prompt(
     ctx: &StepContext,
     workspace: &Option<WorkspaceToolScope>,
     exit_ports: &[ExitPortSpec],
@@ -1255,7 +1255,7 @@ pub fn validate_json_schema(schema: &Value, value: &Value, path: &str) -> Result
     Ok(())
 }
 
-fn resolve_spend_cap_cents(backend_cap: Option<i64>, limits_cap: u64) -> i64 {
+pub(crate) fn resolve_spend_cap_cents(backend_cap: Option<i64>, limits_cap: u64) -> i64 {
     let b = backend_cap.unwrap_or(0).max(0);
     let l = i64::try_from(limits_cap).unwrap_or(0).max(0);
     match (b, l) {
@@ -1266,7 +1266,7 @@ fn resolve_spend_cap_cents(backend_cap: Option<i64>, limits_cap: u64) -> i64 {
     }
 }
 
-fn truncate_chars(text: &str, max_chars: usize) -> String {
+pub(crate) fn truncate_chars(text: &str, max_chars: usize) -> String {
     let mut chars = text.chars();
     let head: String = chars.by_ref().take(max_chars).collect();
     if chars.next().is_some() {
@@ -1393,6 +1393,8 @@ mod tests {
             node_id: "agent_1".into(),
             node_kind: "agent".into(),
             label: "Reviewer".into(),
+            step_id: None,
+            previous_trace: None,
             inputs: json!({
                 "instructions": "Verify answer() in src/lib.rs",
                 "outputs": [{
@@ -1478,6 +1480,8 @@ mod tests {
             node_id: "agent_2".into(),
             node_kind: "agent".into(),
             label: "Ops".into(),
+            step_id: None,
+            previous_trace: None,
             inputs: json!({ "instructions": "Deploy" }),
             wired_tools: vec![json!({
                 "kind": "tool.custom",

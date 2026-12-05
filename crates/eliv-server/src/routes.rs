@@ -76,6 +76,10 @@ pub fn router(state: Arc<AppState>, ui_dir: Option<PathBuf>) -> Router {
             post(crate::workflows::retry_workflow_run),
         )
         .route(
+            "/api/workflows/runs/{id}/cancel",
+            post(crate::workflows::cancel_workflow_run),
+        )
+        .route(
             "/api/workflows/approvals/{id}/decide",
             post(crate::workflows::decide_workflow_approval),
         )
