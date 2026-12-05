@@ -17,6 +17,8 @@ pub const MAX_STEP_PAYLOAD_BYTES: usize = 1024 * 1024;
 pub const REDACTED_MARKER: &str = "[REDACTED]";
 const MIN_SCRUB_SECRET_LEN: usize = 4;
 const KV_KEY_SECRET_METADATA: &str = "workflow_secret_names";
+const KV_KEY_WORKFLOW_PRESETS: &str = "workflow_node_presets";
+const MAX_WORKFLOW_PRESETS: usize = 200;
 
 /// Non-secret metadata for a named credential stored in the OS credential store.
 /// Secret values are never persisted in SQLite.
@@ -24,6 +26,29 @@ const KV_KEY_SECRET_METADATA: &str = "workflow_secret_names";
 pub struct SecretMetadata {
     pub name: String,
     pub updated_at: i64,
+}
+
+/// Reusable Studio node/snippet preset saved in `kv_state` (validated free of raw secrets).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkflowPresetRecord {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    pub nodes: Vec<Value>,
+    #[serde(default)]
+    pub edges: Vec<Value>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewWorkflowPreset {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub nodes: Vec<Value>,
+    pub edges: Vec<Value>,
 }
 
 // ---------------------------------------------------------------------------
@@ -1188,6 +1213,113 @@ impl Db {
                  VALUES (?1, ?2, ?3)
                  ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
                 params![KV_KEY_SECRET_METADATA, encoded, ts],
+            )?;
+        }
+        Ok(removed)
+    }
+
+    // -- workflow node presets (stored in kv_state; validated free of raw secrets) --
+
+    pub fn list_workflow_presets(&self) -> Result<Vec<WorkflowPresetRecord>> {
+        let conn = self.lock();
+        let raw: Option<String> = conn
+            .query_row(
+                "SELECT value_json FROM kv_state WHERE key = ?1",
+                params![KV_KEY_WORKFLOW_PRESETS],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let mut entries: Vec<WorkflowPresetRecord> = raw
+            .and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default();
+        entries.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
+        Ok(entries)
+    }
+
+    pub fn create_workflow_preset(&self, input: NewWorkflowPreset) -> Result<WorkflowPresetRecord> {
+        let clean_name = input.name.trim();
+        if clean_name.is_empty() || clean_name.len() > 80 {
+            return Err(CoreError::InvalidInput(
+                "Preset name must be between 1 and 80 characters".to_string(),
+            ));
+        }
+        if input.nodes.is_empty() {
+            return Err(CoreError::InvalidInput(
+                "Preset must include at least one node".to_string(),
+            ));
+        }
+        let payload_check = serde_json::to_string(&(&input.nodes, &input.edges))?;
+        if payload_check.len() > MAX_STEP_PAYLOAD_BYTES {
+            return Err(CoreError::InvalidInput(
+                "Preset payload exceeds maximum allowed size".to_string(),
+            ));
+        }
+        if let Some(kind) = looks_like_raw_secret(&payload_check) {
+            return Err(CoreError::InvalidInput(format!(
+                "Preset appears to contain a raw {kind}; use '{{{{secret.NAME}}}}' instead"
+            )));
+        }
+        let ts = now_ms();
+        let conn = self.lock();
+        let raw: Option<String> = conn
+            .query_row(
+                "SELECT value_json FROM kv_state WHERE key = ?1",
+                params![KV_KEY_WORKFLOW_PRESETS],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let mut entries: Vec<WorkflowPresetRecord> = raw
+            .and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default();
+        if entries.len() >= MAX_WORKFLOW_PRESETS {
+            return Err(CoreError::InvalidInput(format!(
+                "Maximum of {MAX_WORKFLOW_PRESETS} workflow presets reached"
+            )));
+        }
+        let rec = WorkflowPresetRecord {
+            id: input.id,
+            name: clean_name.to_string(),
+            description: input.description.trim().to_string(),
+            nodes: input.nodes,
+            edges: input.edges,
+            created_at: ts,
+            updated_at: ts,
+        };
+        entries.push(rec.clone());
+        entries.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
+        let encoded = serde_json::to_string(&entries)?;
+        conn.execute(
+            "INSERT INTO kv_state (key, value_json, updated_at)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
+            params![KV_KEY_WORKFLOW_PRESETS, encoded, ts],
+        )?;
+        Ok(rec)
+    }
+
+    pub fn delete_workflow_preset(&self, id: &str) -> Result<bool> {
+        let ts = now_ms();
+        let conn = self.lock();
+        let raw: Option<String> = conn
+            .query_row(
+                "SELECT value_json FROM kv_state WHERE key = ?1",
+                params![KV_KEY_WORKFLOW_PRESETS],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let mut entries: Vec<WorkflowPresetRecord> = raw
+            .and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default();
+        let before = entries.len();
+        entries.retain(|e| e.id != id);
+        let removed = entries.len() != before;
+        if removed {
+            let encoded = serde_json::to_string(&entries)?;
+            conn.execute(
+                "INSERT INTO kv_state (key, value_json, updated_at)
+                 VALUES (?1, ?2, ?3)
+                 ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
+                params![KV_KEY_WORKFLOW_PRESETS, encoded, ts],
             )?;
         }
         Ok(removed)
@@ -2454,6 +2586,30 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(decided.status, WorkflowApprovalStatus::Approved);
+
+        // Workflow node presets round-trip and reject raw secrets.
+        let bad_preset = db.create_workflow_preset(NewWorkflowPreset {
+            id: "pre-bad".into(),
+            name: "Leaked".into(),
+            description: String::new(),
+            nodes: vec![json!({ "id": "n1", "config": { "token": "sk-ant-1234567890abcdef" } })],
+            edges: vec![],
+        });
+        assert!(bad_preset.is_err());
+
+        let preset = db
+            .create_workflow_preset(NewWorkflowPreset {
+                id: "pre-1".into(),
+                name: "PR Review Pair".into(),
+                description: "Agent + read tool".into(),
+                nodes: vec![json!({ "id": "a1", "kind": "agent", "label": "Reviewer" })],
+                edges: vec![],
+            })
+            .unwrap();
+        assert_eq!(db.list_workflow_presets().unwrap().len(), 1);
+        assert_eq!(db.list_workflow_presets().unwrap()[0].id, preset.id);
+        assert!(db.delete_workflow_preset(&preset.id).unwrap());
+        assert!(db.list_workflow_presets().unwrap().is_empty());
         assert!(decided.decided_at.is_some());
         assert!(
             db.decide_workflow_approval(

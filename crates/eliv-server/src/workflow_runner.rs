@@ -14,19 +14,21 @@ use crate::workflow_packs::git::{
 use crate::workflows::build_live_type_registry;
 use eliv_core::types::{ProjectRecord, ServerEvent, SessionKind, SessionRecord};
 use eliv_core::workflows::{
-    DecideWorkflowApproval, FinishWorkflowRunStep, NewWorkflowRun, ProjectWorkflowRecord,
-    SecretScrubber, WorkflowApprovalRecord, WorkflowApprovalStatus, WorkflowRunListQuery,
-    WorkflowRunRecord, WorkflowRunStatus, WorkflowStepStatus, WorkflowTriggerKind,
+    DecideWorkflowApproval, FinishWorkflowRunStep, NewWorkflowApproval, NewWorkflowRun,
+    NewWorkflowRunStep, ProjectWorkflowRecord, SecretScrubber, TriggerCursorState,
+    WorkflowApprovalRecord, WorkflowApprovalStatus, WorkflowRunListQuery, WorkflowRunRecord,
+    WorkflowRunStatus, WorkflowRunStepRecord, WorkflowStepStatus, WorkflowTriggerKind,
 };
 use eliv_providers::{NormalizedHookEvent, TurnHookEvent};
 use eliv_workflow::{
     ApiClientConfig, BackendLimiter, BoxFuture, DbCheckpointStore, DirectApiClient,
-    ExecutionLimits, NodeRegistry, ResumedApproval, RunOptions, SimulatedOutcome, StepContext,
-    StepOutcome, StepRunner, WorkflowEngine, WorkflowGraph, build_http_client, validate_graph,
+    ExecutionLimits, NodeRegistry, ResumedApproval, RunCheckpointStore, RunOptions,
+    SimulatedOutcome, StepContext, StepOutcome, StepRunner, WorkflowEngine, WorkflowGraph,
+    build_http_client, validate_graph,
 };
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -728,8 +730,12 @@ impl WorkflowCoordinator {
             },
             packs: self.step_packs.clone(),
         };
-        let store = DbCheckpointStore::new(&state.db)
-            .with_scope(run.binding_id.clone(), Some(run.template_id.clone()));
+        let store = BroadcastingCheckpointStore {
+            inner: DbCheckpointStore::new(&state.db)
+                .with_scope(run.binding_id.clone(), Some(run.template_id.clone())),
+            state: &state,
+            run_id: &run.id,
+        };
         let res = engine
             .run_or_resume(
                 &run.id,
@@ -965,6 +971,79 @@ impl StepRuntime {
         }
 
         Ok(Some(canon_target))
+    }
+}
+
+struct BroadcastingCheckpointStore<'a> {
+    inner: DbCheckpointStore<'a>,
+    state: &'a AppState,
+    run_id: &'a str,
+}
+
+impl BroadcastingCheckpointStore<'_> {
+    fn broadcast_run(&self) {
+        if let Ok(Some(run)) = self.state.db.get_workflow_run(self.run_id) {
+            let _ = self
+                .state
+                .events_tx
+                .send(ServerEvent::WorkflowRunUpdated { run });
+        }
+    }
+}
+
+impl RunCheckpointStore for BroadcastingCheckpointStore<'_> {
+    fn load_steps(&self, run_id: &str) -> Result<Vec<WorkflowRunStepRecord>, String> {
+        self.inner.load_steps(run_id)
+    }
+
+    fn record_step_start(&self, step: NewWorkflowRunStep) -> Result<i64, String> {
+        let id = self.inner.record_step_start(step)?;
+        self.broadcast_run();
+        Ok(id)
+    }
+
+    fn record_step_finish(&self, step_id: i64, finish: FinishWorkflowRunStep) -> Result<(), String> {
+        self.inner.record_step_finish(step_id, finish)?;
+        self.broadcast_run();
+        Ok(())
+    }
+
+    fn record_approval(&self, approval: NewWorkflowApproval) -> Result<(), String> {
+        self.inner.record_approval(approval)
+    }
+
+    fn update_run_status(
+        &self,
+        run_id: &str,
+        status: WorkflowRunStatus,
+        error: Option<&str>,
+    ) -> Result<(), String> {
+        self.inner.update_run_status(run_id, status, error)?;
+        self.broadcast_run();
+        Ok(())
+    }
+
+    fn add_run_usage(
+        &self,
+        run_id: &str,
+        input_tokens: i64,
+        output_tokens: i64,
+        est_cost_cents: i64,
+    ) -> Result<(), String> {
+        self.inner
+            .add_run_usage(run_id, input_tokens, output_tokens, est_cost_cents)
+    }
+
+    fn load_dedup_state(&self, namespace: &str) -> Result<(bool, BTreeSet<String>), String> {
+        self.inner.load_dedup_state(namespace)
+    }
+
+    fn save_dedup_keys(
+        &self,
+        namespace: &str,
+        keys: &[(String, TriggerCursorState)],
+    ) -> Result<(), String> {
+        self.inner.save_dedup_keys(namespace, keys)
     }
 }
 

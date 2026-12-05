@@ -11,11 +11,12 @@ use eliv_core::config::slugify_id;
 use eliv_core::types::HarnessKind;
 use eliv_core::workflows::{
     ApiBackendKind, ApiBackendPatch, ApiBackendRecord, ModelPricing, NewApiBackend,
-    NewProjectWorkflow, NewWorkflowTemplate, NewWorkflowTool, ProjectWorkflowPatch,
-    ProjectWorkflowRecord, SecretScrubber, TriggerCursorState, UpsertTriggerCursor,
-    WorkflowApprovalRecord, WorkflowApprovalStatus, WorkflowRunListQuery, WorkflowRunRecord,
-    WorkflowRunStatus, WorkflowRunStepRecord, WorkflowTemplatePatch, WorkflowTemplateRecord,
-    WorkflowToolKind, WorkflowToolPatch, WorkflowToolRecord, WorkflowTriggerKind,
+    NewProjectWorkflow, NewWorkflowPreset, NewWorkflowTemplate, NewWorkflowTool,
+    ProjectWorkflowPatch, ProjectWorkflowRecord, SecretScrubber, TriggerCursorState,
+    UpsertTriggerCursor, WorkflowApprovalRecord, WorkflowApprovalStatus, WorkflowPresetRecord,
+    WorkflowRunListQuery, WorkflowRunRecord, WorkflowRunStatus, WorkflowRunStepRecord,
+    WorkflowTemplatePatch, WorkflowTemplateRecord, WorkflowToolKind, WorkflowToolPatch,
+    WorkflowToolRecord, WorkflowTriggerKind,
 };
 use eliv_workflow::{
     ApiProviderDescriptor, ApiProviderRegistry, EnumOption, NodeRegistry, ParsedGithubPrEvent,
@@ -583,6 +584,72 @@ pub(crate) async fn delete_project_workflow(
     } else {
         Err(ApiError::not_found(format!(
             "Workflow binding '{id}' not found"
+        )))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Studio Node Presets / Snippets
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct CreatePresetReq {
+    pub id: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    pub nodes: Vec<Value>,
+    #[serde(default)]
+    pub edges: Vec<Value>,
+}
+
+pub(crate) async fn list_workflow_presets(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<Vec<WorkflowPresetRecord>>, ApiError> {
+    state
+        .db
+        .list_workflow_presets()
+        .map(Json)
+        .map_err(map_core_err)
+}
+
+pub(crate) async fn create_workflow_preset(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<CreatePresetReq>,
+) -> Result<(StatusCode, Json<WorkflowPresetRecord>), ApiError> {
+    let id = req
+        .id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| ulid::Ulid::new().to_string());
+    let rec = state
+        .db
+        .create_workflow_preset(NewWorkflowPreset {
+            id,
+            name: req.name,
+            description: req.description,
+            nodes: req.nodes,
+            edges: req.edges,
+        })
+        .map_err(map_core_err)?;
+    Ok((StatusCode::CREATED, Json(rec)))
+}
+
+pub(crate) async fn delete_workflow_preset(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    if state
+        .db
+        .delete_workflow_preset(&id)
+        .map_err(map_core_err)?
+    {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(ApiError::not_found(format!(
+            "Workflow preset '{id}' not found"
         )))
     }
 }
@@ -1341,6 +1408,68 @@ mod tests {
             .unwrap();
         let catalog: WorkflowCatalogSnapshot = serde_json::from_slice(&cat_bytes).unwrap();
         assert_eq!(catalog.api_providers.len(), 5);
+
+        // 3b. Node presets enforce UI token on mutations and round-trip cleanly.
+        let preset_unauth = app
+            .clone()
+            .oneshot(req_builder(
+                Method::POST,
+                "/api/workflows/presets",
+                None,
+                Some(json!({ "name": "Unauth", "nodes": [{ "id": "n1" }], "edges": [] })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(preset_unauth.status(), StatusCode::FORBIDDEN);
+
+        let preset_create = app
+            .clone()
+            .oneshot(req_builder(
+                Method::POST,
+                "/api/workflows/presets",
+                Some(&token),
+                Some(json!({
+                    "name": "Reviewer Pair",
+                    "description": "Agent + GitHub read",
+                    "nodes": [{ "id": "a1", "kind": "agent", "label": "Review" }],
+                    "edges": []
+                })),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(preset_create.status(), StatusCode::CREATED);
+        let created_preset: WorkflowPresetRecord = serde_json::from_slice(
+            &axum::body::to_bytes(preset_create.into_body(), 16 * 1024)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let preset_list = app
+            .clone()
+            .oneshot(req_builder(Method::GET, "/api/workflows/presets", None, None))
+            .await
+            .unwrap();
+        assert_eq!(preset_list.status(), StatusCode::OK);
+        let listed_presets: Vec<WorkflowPresetRecord> = serde_json::from_slice(
+            &axum::body::to_bytes(preset_list.into_body(), 32 * 1024)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(listed_presets.len(), 1);
+        assert_eq!(listed_presets[0].id, created_preset.id);
+
+        let preset_del = app
+            .clone()
+            .oneshot(req_builder(
+                Method::DELETE,
+                &format!("/api/workflows/presets/{}", created_preset.id),
+                Some(&token),
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(preset_del.status(), StatusCode::NO_CONTENT);
         assert!(catalog.api_providers.iter().any(|p| p.id == "anthropic_messages"));
 
         let prov_resp = app

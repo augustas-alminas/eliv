@@ -53,6 +53,14 @@ pub fn router(state: Arc<AppState>, ui_dir: Option<PathBuf>) -> Router {
                 .delete(crate::workflows::delete_workflow_template),
         )
         .route(
+            "/api/workflows/presets",
+            post(crate::workflows::create_workflow_preset),
+        )
+        .route(
+            "/api/workflows/presets/{id}",
+            delete(crate::workflows::delete_workflow_preset),
+        )
+        .route(
             "/api/workflows/tools",
             post(crate::workflows::create_workflow_tool),
         )
@@ -113,6 +121,10 @@ pub fn router(state: Arc<AppState>, ui_dir: Option<PathBuf>) -> Router {
         .route(
             "/api/workflows/templates/{id}",
             get(crate::workflows::get_workflow_template),
+        )
+        .route(
+            "/api/workflows/presets",
+            get(crate::workflows::list_workflow_presets),
         )
         .route("/api/workflows/tools", get(crate::workflows::list_workflow_tools))
         .route(
