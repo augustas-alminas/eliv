@@ -87,3 +87,12 @@ export function attachmentsLabel(files: readonly Pick<DraftAttachment, 'name'>[]
   if (rest.length === 0) return first.name;
   return `${first.name} + ${String(rest.length)} ${rest.length === 1 ? 'file' : 'files'}`;
 }
+
+/** Short uppercase extension label for a file card badge (`PNG`, `LOG`, `JSON`), or `null` when none fits. */
+export function attachmentExtension(name: string): string | null {
+  const dot = name.lastIndexOf('.');
+  if (dot <= 0 || dot === name.length - 1) return null;
+  const ext = name.slice(dot + 1).trim();
+  if (ext.length === 0 || ext.length > 5 || !/^[a-z0-9]+$/iu.test(ext)) return null;
+  return ext.toUpperCase();
+}

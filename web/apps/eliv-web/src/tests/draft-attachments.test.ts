@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ApiClient,
   ATTACHMENT_MAX_BYTES,
+  attachmentExtension,
   attachDesktopFileDrop,
   attachDropLabel,
   attachmentProblem,
@@ -100,6 +101,14 @@ describe('attachment limits and names', () => {
   it('takes the last part of a dropped path', () => {
     expect(baseName('C:\\Users\\me\\assets\\')).toBe('assets');
     expect(baseName('/home/me/error.log')).toBe('error.log');
+  });
+
+  it('extracts a short uppercase extension for file card badges', () => {
+    expect(attachmentExtension('Snip 2026-12-06.png')).toBe('PNG');
+    expect(attachmentExtension('trace.json')).toBe('JSON');
+    expect(attachmentExtension('.env')).toBeNull();
+    expect(attachmentExtension('Makefile')).toBeNull();
+    expect(attachmentExtension('archive.tarball')).toBeNull();
   });
 });
 

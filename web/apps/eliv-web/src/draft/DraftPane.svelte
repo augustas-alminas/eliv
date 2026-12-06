@@ -89,6 +89,7 @@
         ondragleave={files.onDragLeave}
         ondrop={files.onDrop}
       >
+        <DraftAttachments {files} />
         <textarea
           class="eliv-dr-input"
           rows={2}
@@ -102,7 +103,6 @@
           onpaste={files.onPaste}
         ></textarea>
 
-        <DraftAttachments {files} />
         <input
           class="eliv-dr-picker"
           type="file"
@@ -172,16 +172,6 @@
               <span class="eliv-dr-notice" data-tone={notice.tone}>{notice.text}</span>
             {/each}
           </div>
-        {:else}
-          <span class="eliv-dr-hint">
-            <span class="eliv-dr-key">Enter</span> send
-            <span class="eliv-dr-hint-sep" aria-hidden="true">·</span>
-            <span class="eliv-dr-key">Shift+Enter</span> new line
-            {#if files.takesFiles}
-              <span class="eliv-dr-hint-sep" aria-hidden="true">·</span>
-              {files.usage ?? 'Paste or drop files to attach'}
-            {/if}
-          </span>
         {/if}
       </div>
     {/if}

@@ -129,24 +129,6 @@
   color: var(--vl-ink-3);
 }
 
-.eliv-dr-hint {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--vl-space-1);
-  opacity: 0.72;
-}
-
-.eliv-dr-key {
-  font: var(--vl-weight-mono-strong) 11.5px / 16px var(--vl-font-mono);
-  color: var(--vl-ink-2);
-}
-
-.eliv-dr-hint-sep {
-  margin: 0 var(--vl-space-1);
-  opacity: 0.6;
-}
-
 .eliv-dr-notice {
   font: var(--vl-type-body-sm);
 }

@@ -73,6 +73,7 @@ export {
 export { DraftsStore, type AttachHold, type DraftHost } from './drafts.svelte';
 export {
   ATTACHMENT_MAX_BYTES,
+  attachmentExtension,
   attachmentProblem,
   attachmentsLabel,
   attachmentUsage,

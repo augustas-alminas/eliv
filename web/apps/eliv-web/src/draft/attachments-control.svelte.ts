@@ -2,7 +2,6 @@
 import { SvelteMap } from 'svelte/reactivity';
 import {
   attachmentProblem,
-  attachmentUsage,
   baseName,
   isImageAttachment,
   loadOf,
@@ -20,6 +19,8 @@ export interface PendingUpload {
   readonly draftId: string;
   readonly name: string;
   readonly size: number;
+  /** Local object URL while an image uploads, so its tile keeps the same shape from start to finish. */
+  readonly preview: string | null;
   /** Share sent so far, 0 to 1; `null` while a desktop copy runs, which reports none. */
   readonly progress: number | null;
   readonly abort: (() => void) | null;
@@ -72,7 +73,6 @@ export class AttachmentsControl {
   /** Files are still on their way: the session cannot start yet. */
   readonly busy = $derived(this.pending.length > 0);
   readonly hasFiles = $derived(this.saved.length > 0 || this.pending.length > 0);
-  readonly usage = $derived(attachmentUsage([...this.saved, ...this.pending]));
   readonly takesFiles = $derived.by((): boolean => {
     const profile = this.#store.profiles.find((p) => p.name === this.#store.drafts.working.profile);
     return profile?.harness !== 'shell';
@@ -257,7 +257,7 @@ export class AttachmentsControl {
   async #upload(draftId: string, candidate: Candidate): Promise<void> {
     const { file, name } = candidate;
     const preview = isImageAttachment({ name, mime: file.type }) ? URL.createObjectURL(file) : null;
-    const key = this.#begin({ draftId, name, size: file.size, progress: 0 });
+    const key = this.#begin({ draftId, name, size: file.size, preview, progress: 0 });
     const handle = this.#store.api.attachments.upload(draftId, file, name, (share) => {
       this.#patch(key, { progress: share });
     });
@@ -287,9 +287,14 @@ export class AttachmentsControl {
   }
 
   /** Shows a file on its way; a desktop copy reports no progress. */
-  #begin(entry: Pick<PendingUpload, 'draftId' | 'name' | 'size'> & { readonly progress?: number }): string {
+  #begin(
+    entry: Pick<PendingUpload, 'draftId' | 'name' | 'size'> & {
+      readonly preview?: string | null;
+      readonly progress?: number;
+    },
+  ): string {
     const key = nextKey();
-    this.uploads = [...this.uploads, { key, progress: null, abort: null, ...entry }];
+    this.uploads = [...this.uploads, { key, preview: null, progress: null, abort: null, ...entry }];
     return key;
   }
 
