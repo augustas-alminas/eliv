@@ -186,7 +186,11 @@ export function withAttachment(
   return list.map((draft) =>
     draft.id !== draftId || draft.attachments.some((a) => a.id === attachment.id)
       ? draft
-      : { ...draft, attachments: [...draft.attachments, attachment] },
+      : {
+          ...draft,
+          updated_at: Math.max(draft.updated_at, attachment.created_at),
+          attachments: [...draft.attachments, attachment],
+        },
   );
 }
 
@@ -207,6 +211,17 @@ export const UNTITLED_DRAFT = 'Untitled draft';
 /** A draft's name in the rail: its text's first line, else its files, else `Untitled draft`. */
 export function draftLabel(draft: Pick<DraftRecord, 'body' | 'attachments'>): string {
   return draftTitle(draft.body) ?? attachmentsLabel(draft.attachments) ?? UNTITLED_DRAFT;
+}
+
+/** Whether Undo can restore a discarded draft (files are deleted with it, so attachment-only drafts cannot be undone). */
+export function canRestoreDiscardedDraft(draft: Pick<DraftRecord, 'body'>): boolean {
+  return draft.body.trim() !== '';
+}
+
+/** Toast copy after discarding a draft, noting when its attachments were removed and will not return on Undo. */
+export function discardDraftMessage(draft: Pick<DraftRecord, 'body' | 'attachments'>): string {
+  if (draft.attachments.length === 0 || !canRestoreDiscardedDraft(draft)) return 'Draft discarded';
+  return 'Draft discarded (attachments were removed)';
 }
 
 /** The drafts the rail shows: of the filtered project, matching the search in their text or project name. */

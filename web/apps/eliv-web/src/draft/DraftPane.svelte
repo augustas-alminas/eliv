@@ -24,6 +24,13 @@
     return attachDesktopFileDrop(globalThis, box, files.onDesktopDrop, files.onDesktopHover);
   });
 
+  $effect(() => {
+    const list = drafts.list;
+    untrack(() => {
+      files.pruneGoneDrafts(list);
+    });
+  });
+
   $effect(() => () => {
     files.dispose();
   });

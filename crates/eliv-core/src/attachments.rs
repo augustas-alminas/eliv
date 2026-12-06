@@ -75,6 +75,17 @@ pub fn is_plain_id(id: &str) -> bool {
         && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+fn fallback_name(mime: Option<&str>) -> String {
+    match extension_for_mime(mime) {
+        Some(ext) => format!("{FALLBACK_NAME}.{ext}"),
+        None => FALLBACK_NAME.to_string(),
+    }
+}
+
+fn has_usable_name(name: &str) -> bool {
+    name.chars().any(|c| c != '.' && c != '_')
+}
+
 /// A file name that is safe to create in a draft's folder and still reads as the original: the last path component
 /// only, characters Windows refuses replaced, trailing dots and spaces trimmed, a reserved device name prefixed with
 /// `_`, and a long name shortened with its extension kept. A file with no usable name is called `attachment`, with an
@@ -86,16 +97,21 @@ pub fn sanitize_attachment_name(raw: &str, mime: Option<&str>) -> String {
         .map(|c| if c.is_control() || FORBIDDEN_CHARS.contains(c) { '_' } else { c })
         .collect();
     let trimmed = trim_name(&replaced);
-    let named = if trimmed.chars().any(|c| c != '.' && c != '_') {
+    let named = if has_usable_name(trimmed) {
         trimmed.to_string()
     } else {
-        match extension_for_mime(mime) {
-            Some(ext) => format!("{FALLBACK_NAME}.{ext}"),
-            None => FALLBACK_NAME.to_string(),
-        }
+        fallback_name(mime)
     };
     let unreserved = if is_reserved(&named) { format!("_{named}") } else { named };
-    shorten(&unreserved)
+    let shortened = shorten(&unreserved);
+    if !has_usable_name(&shortened) {
+        return fallback_name(mime);
+    }
+    if is_reserved(&shortened) {
+        shorten(&format!("_{shortened}"))
+    } else {
+        shortened
+    }
 }
 
 /// `name`, or `name (2)`, `name (3)`… before its extension: the first one no name in `taken` matches, ignoring case
@@ -431,6 +447,13 @@ mod tests {
 
         let odd_extension = format!("a.{}", "y".repeat(300));
         assert_eq!(sanitize_attachment_name(&odd_extension, None).chars().count(), NAME_MAX_CHARS);
+
+        let dots_then_long_ext = format!("{}.{}", ".".repeat(120), "y".repeat(17));
+        assert_eq!(sanitize_attachment_name(&dots_then_long_ext, Some("image/png")), "attachment.png");
+        let dots_and_spaces = format!("..{}x", " ".repeat(118));
+        assert_eq!(sanitize_attachment_name(&dots_and_spaces, None), "attachment");
+        let hidden_reserved = format!("CON{}x", " ".repeat(117));
+        assert_eq!(sanitize_attachment_name(&hidden_reserved, None), "_CON");
     }
 
     #[test]

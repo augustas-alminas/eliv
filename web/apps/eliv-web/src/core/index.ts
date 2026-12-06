@@ -49,7 +49,9 @@ export {
 } from './sidebar-sections';
 export { CompanionActionsStore, type ActionToastSink, type OpenSideTerminalOptions } from './companion-actions.svelte';
 export {
+  canRestoreDiscardedDraft,
   defaultProfileFor,
+  discardDraftMessage,
   draftInputOf,
   draftLabel,
   draftTitle,

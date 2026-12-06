@@ -9,7 +9,9 @@ import {
   attachmentsLabel,
   attachmentUsage,
   baseName,
+  canRestoreDiscardedDraft,
   DESKTOP_FILE_DROP_EVENT,
+  discardDraftMessage,
   DRAFT_ATTACHMENTS_MAX_BYTES,
   DRAFT_ATTACHMENTS_MAX_COUNT,
   draftLabel,
@@ -109,12 +111,26 @@ describe('the drafts list with attachments', () => {
     expect(upsertDraft([stale], newer)[0]?.attachments).toHaveLength(1);
   });
 
-  it('adds an attachment once and removes it', () => {
-    const list = [record('d1', 'x'), record('d2', 'y')];
-    const once = withAttachment(list, 'd1', attachment('a', 'shot.png'));
-    expect(withAttachment(once, 'd1', attachment('a', 'shot.png'))[0]?.attachments).toHaveLength(1);
+  it('adds an attachment once, advances updated_at so a stale save cannot wipe it, and removes it', () => {
+    const list = [{ ...record('d1', 'x'), updated_at: 10 }, record('d2', 'y')];
+    const added = { ...attachment('a', 'shot.png'), created_at: 20 };
+    const once = withAttachment(list, 'd1', added);
+    expect(withAttachment(once, 'd1', added)[0]?.attachments).toHaveLength(1);
+    expect(once[0]?.updated_at).toBe(20);
+    expect(upsertDraft(once, { ...record('d1', 'x'), updated_at: 15 })[0]?.attachments).toHaveLength(1);
     expect(once[1]?.attachments).toHaveLength(0);
     expect(withoutAttachment(once, 'd1', 'a')[0]?.attachments).toHaveLength(0);
+  });
+
+  it('offers Undo on discard only when text can be restored, and notes when attachments were removed', () => {
+    expect(canRestoreDiscardedDraft(record('d1', 'fix it'))).toBe(true);
+    expect(discardDraftMessage(record('d1', 'fix it'))).toBe('Draft discarded');
+    expect(canRestoreDiscardedDraft(record('d1', 'fix it', [attachment('a', 'shot.png')]))).toBe(true);
+    expect(discardDraftMessage(record('d1', 'fix it', [attachment('a', 'shot.png')]))).toBe(
+      'Draft discarded (attachments were removed)',
+    );
+    expect(canRestoreDiscardedDraft(record('d1', '   ', [attachment('a', 'shot.png')]))).toBe(false);
+    expect(discardDraftMessage(record('d1', '   ', [attachment('a', 'shot.png')]))).toBe('Draft discarded');
   });
 
   it('labels the drop indicator', () => {
@@ -138,7 +154,11 @@ class FakeApi extends ApiClient {
   override saveDraft(input: DraftInput, id?: string): Promise<DraftRecord> {
     this.calls.push(id === undefined ? 'create' : `update ${id}`);
     const draftId = id ?? `d${String(this.#next++)}`;
-    const saved = { ...record(draftId, input.body, this.drafts.get(draftId)?.attachments), updated_at: this.#tick() };
+    const saved = {
+      ...record(draftId, input.body, this.drafts.get(draftId)?.attachments),
+      project_id: input.project_id,
+      updated_at: this.#tick(),
+    };
     this.drafts.set(draftId, saved);
     return Promise.resolve(saved);
   }
@@ -242,6 +262,43 @@ describe('a draft holding files', () => {
   it('cannot be held without a project to save it under', async () => {
     const { drafts } = setup(false);
     expect(await drafts.holdForAttachments()).toBeNull();
+  });
+});
+
+describe('a pinned empty draft', () => {
+  it('is not treated as untouched when openFresh runs', async () => {
+    let releaseCreate!: () => void;
+    const api = new FakeApi();
+    const originalSave = api.saveDraft.bind(api);
+    api.saveDraft = (input, id) =>
+      new Promise((resolve) => {
+        releaseCreate = () => {
+          void originalSave(input, id).then(resolve);
+        };
+      });
+    const host: DraftHost = {
+      projects: [project('app'), project('other')],
+      profiles: [claude()],
+      selectedSession: undefined,
+      view: 'draft',
+      activeSheet: null,
+      isProfileReadyForProject: () => true,
+      createSession: () => Promise.reject(new Error('not in these tests')),
+    };
+    const drafts = new DraftsStore(api);
+    drafts.openFresh(host, 'app');
+    const pendingHold = drafts.holdForAttachments();
+    // Opening a fresh composer for another project while the hold is creating a draft starts a new slot instead of
+    // overwriting the pinned slot's project.
+    drafts.openFresh(host, 'other');
+    expect(drafts.working.projectId).toBe('other');
+    await Promise.resolve();
+    releaseCreate();
+    const hold = await pendingHold;
+    expect(hold?.draftId).toBe('d1');
+    expect(api.drafts.get('d1')?.project_id).toBe('app');
+    hold?.release();
+    await drafts.settled();
   });
 });
 

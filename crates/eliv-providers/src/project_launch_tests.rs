@@ -274,5 +274,10 @@ fn an_attachment_folder_goes_in_claude_settings_and_after_agy_project_args() {
     let pi = provider_for(HarnessKind::Pi);
     let spec = pi.build_interactive_spec(&profile(HarnessKind::Pi), &ctx, Some("look"));
     assert!(!spec.args.iter().any(|a| a == folder), "pi reads absolute paths without a flag");
+
+    let bad = dir.join("attachments").join("bad.name");
+    ctx.attachment_dir = Some(&bad);
+    let skipped = claude.build_interactive_spec(&claude_profile, &ctx, Some("look"));
+    assert!(!skipped.args.iter().any(|a| a.contains("bad.name")));
     let _ = std::fs::remove_dir_all(&dir);
 }

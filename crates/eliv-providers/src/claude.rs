@@ -54,7 +54,11 @@ impl ClaudeProvider {
         eliv_exe: Option<&Path>,
         folder: &Path,
     ) -> Result<Option<PathBuf>> {
-        let Some(id) = folder.file_name().and_then(|name| name.to_str()) else {
+        let Some(id) = folder
+            .file_name()
+            .and_then(|name| name.to_str())
+            .filter(|id| eliv_core::attachments::is_plain_id(id))
+        else {
             return Ok(None);
         };
         let mut payload = match eliv_exe {

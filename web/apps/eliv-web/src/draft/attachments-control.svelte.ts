@@ -10,6 +10,7 @@ import {
   pastedFileName,
   type AttachHold,
   type DraftAttachment,
+  type DraftRecord,
   type WorkbenchStore,
 } from '$core';
 
@@ -105,8 +106,8 @@ export class AttachmentsControl {
   onDragOver = (event: DragEvent): void => {
     if (!draggedFiles(event)) return;
     event.preventDefault();
-    if (event.dataTransfer !== null) event.dataTransfer.dropEffect = 'copy';
-    this.dragCount = Math.max(1, event.dataTransfer?.items.length ?? 1);
+    if (event.dataTransfer !== null) event.dataTransfer.dropEffect = this.takesFiles ? 'copy' : 'none';
+    this.dragCount = this.takesFiles ? Math.max(1, event.dataTransfer?.items.length ?? 1) : 0;
   };
 
   onDragLeave = (event: DragEvent): void => {
@@ -122,9 +123,13 @@ export class AttachmentsControl {
     event.preventDefault();
     this.dragCount = 0;
     this.notices = [];
+    if (!this.takesFiles) {
+      this.#notify('warn', 'Shell takes no attachments. Pick another profile to attach files.');
+      return;
+    }
     const files: File[] = [];
     for (const item of Array.from(event.dataTransfer?.items ?? [])) {
-      const entry = item.webkitGetAsEntry();
+      const entry = typeof item.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null;
       const file = item.getAsFile();
       if (entry?.isDirectory === true) this.#notify('warn', `${entry.name}: Folders cannot be attached yet`);
       else if (file !== null) files.push(file);
@@ -162,13 +167,14 @@ export class AttachmentsControl {
     const keys = new Set(paths.map((path) => this.#begin({ draftId: hold.draftId, name: baseName(path), size: 0 })));
     try {
       const result = await this.#store.api.attachments.attachPaths(hold.draftId, paths);
+      if (!this.#hasDraft(hold.draftId)) return;
       for (const attachment of result.added) this.#store.drafts.noteAttachment(hold.draftId, attachment);
       for (const refused of result.refused) {
         const tone = refused.reason.startsWith('Folders') ? 'warn' : 'fail';
-        this.#notify(tone, `${baseName(refused.path)}: ${refused.reason}`);
+        this.#notifyFor(hold.draftId, tone, `${baseName(refused.path)}: ${refused.reason}`);
       }
     } catch (err) {
-      this.#notify('fail', messageOf(err));
+      this.#notifyFor(hold.draftId, 'fail', messageOf(err));
     } finally {
       this.uploads = this.uploads.filter((upload) => !keys.has(upload.key));
       hold.release();
@@ -183,13 +189,29 @@ export class AttachmentsControl {
       this.#store.drafts.dropAttachment(draftId, attachment.id);
       this.#forgetPreview(attachment.id);
     } catch (err) {
-      this.#notify('fail', `${attachment.name}: ${messageOf(err)}`);
+      this.#notifyFor(draftId, 'fail', `${attachment.name}: ${messageOf(err)}`);
     }
   };
 
   cancel = (upload: PendingUpload): void => {
     upload.abort?.();
   };
+
+  /** Aborts uploads for drafts that were discarded or sent, and releases image previews no draft still holds. */
+  pruneGoneDrafts(list: readonly DraftRecord[]): void {
+    const draftIds = new Set(list.map((draft) => draft.id));
+    for (const upload of this.uploads) {
+      if (!draftIds.has(upload.draftId)) upload.abort?.();
+    }
+    if (this.#previews.size === 0) return;
+    const attachmentIds = new Set<string>();
+    for (const draft of list) {
+      for (const attachment of draft.attachments) attachmentIds.add(attachment.id);
+    }
+    for (const id of Array.from(this.#previews.keys())) {
+      if (!attachmentIds.has(id)) this.#forgetPreview(id);
+    }
+  }
 
   /** Another draft is in the composer: what was said about the last one no longer applies. */
   reset(): void {
@@ -242,14 +264,26 @@ export class AttachmentsControl {
     this.#patch(key, { abort: handle.abort });
     try {
       const attachment = await handle.done;
+      if (!this.#hasDraft(draftId)) {
+        if (preview !== null) URL.revokeObjectURL(preview);
+        return;
+      }
       if (preview !== null) this.#previews.set(attachment.id, preview);
       this.#store.drafts.noteAttachment(draftId, attachment);
     } catch (err) {
       if (preview !== null) URL.revokeObjectURL(preview);
-      if (!isUploadAborted(err)) this.#notify('fail', `${name}: ${messageOf(err)}`);
+      if (!isUploadAborted(err)) this.#notifyFor(draftId, 'fail', `${name}: ${messageOf(err)}`);
     } finally {
       this.uploads = this.uploads.filter((upload) => upload.key !== key);
     }
+  }
+
+  #hasDraft(draftId: string): boolean {
+    return this.#store.drafts.list.some((draft) => draft.id === draftId);
+  }
+
+  #notifyFor(draftId: string, tone: AttachNotice['tone'], text: string): void {
+    if (this.#store.drafts.activeId === draftId) this.#notify(tone, text);
   }
 
   /** Shows a file on its way; a desktop copy reports no progress. */

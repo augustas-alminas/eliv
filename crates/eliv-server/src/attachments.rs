@@ -27,6 +27,10 @@ use tracing::warn;
 /// How many names past a clash to try before giving up on a free one.
 const NAME_ATTEMPTS: usize = 64;
 
+/// Serializes the brief check-and-create of a unique file name so concurrent uploads with names that differ only by
+/// letter case cannot both reserve disk entries on a case-sensitive filesystem before colliding in SQLite.
+static NAME_RESERVE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 fn core_error(err: CoreError) -> ApiError {
     match err {
         CoreError::InvalidInput(msg) => ApiError::bad_request(msg),
@@ -35,11 +39,12 @@ fn core_error(err: CoreError) -> ApiError {
     }
 }
 
-/// The absolute folder for `attachments_id` (a relative `--data-dir` made absolute), or `None` for an ID that names
-/// no folder.
+/// The absolute folder for `attachments_id` (a relative `--data-dir` made absolute, without any Windows `\\?\`
+/// verbatim prefix), or `None` for an ID that names no folder.
 pub(crate) fn folder_path(state: &AppState, attachments_id: &str) -> Option<PathBuf> {
     let dir = attachment_dir(&state.data_dir, attachments_id)?;
-    Some(std::path::absolute(&dir).unwrap_or(dir))
+    let abs = std::path::absolute(&dir).unwrap_or(dir);
+    Some(PathBuf::from(display_path(&abs)))
 }
 
 /// A path as a harness should read it: no `\\?\` prefix, which some tools do not understand.
@@ -54,9 +59,9 @@ pub(crate) fn display_path(path: &FsPath) -> String {
     }
 }
 
-/// The folder a session reads its attachments from, while it still exists: what its resume adds with `--add-dir`.
-/// Left out when `binary` is a batch shim and the path holds a character `cmd.exe` would read as syntax
-/// (`eliv_providers::batch_shim_unsafe_char`): the session then resumes without its attachments.
+/// The folder a session reads its attachments from, while it still exists (passed through Claude's per-session
+/// settings or `agy`'s `--add-dir`). Left out when `binary` is a batch shim and the path holds a character `cmd.exe`
+/// would read as syntax (`eliv_providers::batch_shim_unsafe_char`): the session then resumes without its attachments.
 pub(crate) fn resume_folder(state: &AppState, session_id: &str, binary: &str) -> Option<PathBuf> {
     let attachments_id = state.db.session_attachments_id(session_id).ok().flatten()?;
     let dir = folder_path(state, &attachments_id).filter(|dir| dir.is_dir())?;
@@ -100,9 +105,12 @@ pub fn spawn_startup_sweep(state: &Arc<AppState>) {
     let state = Arc::clone(state);
     tokio::task::spawn_blocking(move || {
         let root = attachments_root(&state.data_dir);
-        let Ok(entries) = std::fs::read_dir(&root) else {
+        let settings_dir = ClaudeProvider::attachment_settings_dir(&state.data_dir);
+        let dirs = std::fs::read_dir(&root).ok();
+        let settings = std::fs::read_dir(&settings_dir).ok();
+        if dirs.is_none() && settings.is_none() {
             return;
-        };
+        }
         let in_use = match state.db.attachments_ids_in_use() {
             Ok(ids) => ids,
             Err(err) => {
@@ -110,14 +118,13 @@ pub fn spawn_startup_sweep(state: &Arc<AppState>) {
                 return;
             }
         };
-        for entry in entries.flatten() {
+        for entry in dirs.into_iter().flatten().flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
             let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
             if is_dir && is_plain_id(&name) && !in_use.contains(&name) {
                 remove_dir(&entry.path());
             }
         }
-        let settings = std::fs::read_dir(ClaudeProvider::attachment_settings_dir(&state.data_dir));
         for entry in settings.into_iter().flatten().flatten() {
             let path = entry.path();
             let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
@@ -184,13 +191,20 @@ fn broadcast_draft(state: &AppState, draft_id: &str) {
     }
 }
 
-/// Creates a new file in `dir` under `name`, or under `name (2)`… when the draft or the folder already has one.
+/// Creates a new file in `dir` under `name`, or under `name (2)`… when the draft or the folder already has one
+/// (case-insensitively, so concurrent uploads cannot collide in SQLite on case-sensitive filesystems).
 async fn create_unique_file(
     dir: &FsPath,
     name: &str,
     existing: &[AttachmentRecord],
 ) -> Result<(PathBuf, String, tokio::fs::File), ApiError> {
+    let _guard = NAME_RESERVE_LOCK.lock().await;
     let mut taken: Vec<String> = existing.iter().map(|a| a.name.clone()).collect();
+    if let Ok(mut entries) = tokio::fs::read_dir(dir).await {
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            taken.push(entry.file_name().to_string_lossy().into_owned());
+        }
+    }
     for _ in 0..NAME_ATTEMPTS {
         let candidate = unique_attachment_name(name, &taken);
         let path = dir.join(&candidate);
@@ -256,6 +270,9 @@ async fn record_file(
     mime: Option<&str>,
 ) -> Result<AttachmentRecord, ApiError> {
     let recorded = async {
+        if state.launch_prompts.is_claimed(draft_id) {
+            return Err(ApiError::conflict("This draft is starting; its attachments can no longer change."));
+        }
         let root = attachments_root(&state.data_dir);
         let (Ok(root), Ok(real)) = (tokio::fs::canonicalize(&root).await, tokio::fs::canonicalize(path).await) else {
             return Err(ApiError::internal("Could not resolve the stored file"));
@@ -365,12 +382,11 @@ async fn copy_path(
     let file_name = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let mime = mime_guess::from_path(&source).first().map(|m| m.essence_str().to_string());
     let name = sanitize_attachment_name(&file_name, mime.as_deref());
+    let reader = tokio::fs::File::open(&source)
+        .await
+        .map_err(|err| format!("Could not read the file: {err}"))?;
     let (path, stored, file) = create_unique_file(dir, &name, existing).await.map_err(|e| e.message().to_string())?;
-    let copied = match tokio::fs::File::open(&source).await {
-        Ok(reader) => write_copy(file, reader, ATTACHMENT_MAX_BYTES).await,
-        Err(err) => Err(ApiError::bad_request(format!("Could not read the file: {err}"))),
-    };
-    let size = match copied {
+    let size = match write_copy(file, reader, ATTACHMENT_MAX_BYTES).await {
         Ok(size) => size,
         Err(err) => {
             let _ = tokio::fs::remove_file(&path).await;
@@ -752,6 +768,50 @@ mod tests {
         assert!(kept_settings.is_file(), "a draft still reads d1");
         assert!(root.join("d1").join("kept.txt").is_file());
         assert!(root.join("stray.txt").is_file(), "only folders are swept");
+        let _ = std::fs::remove_dir_all(&state.data_dir);
+    }
+
+    #[tokio::test]
+    async fn the_startup_sweep_still_cleans_orphan_settings_without_an_attachments_root() {
+        let state = setup();
+        let orphan_settings = ClaudeProvider::attachment_settings_path(&state.data_dir, "orphan");
+        std::fs::create_dir_all(orphan_settings.parent().expect("parent")).expect("settings dir");
+        std::fs::write(&orphan_settings, "{}").expect("orphan settings");
+        assert!(!attachments_root(&state.data_dir).exists());
+        spawn_startup_sweep(&state);
+        assert!(gone(&orphan_settings).await);
+        let _ = std::fs::remove_dir_all(&state.data_dir);
+    }
+
+    #[tokio::test]
+    async fn a_claimed_draft_cannot_record_a_late_file_or_be_discarded() {
+        let state = setup();
+        let dir = draft_folder(&state, "d1").await.expect("dir");
+        let path = dir.join("late.txt");
+        std::fs::write(&path, b"late").expect("write");
+
+        let plan = LaunchPlan::settle(&state, provider_for(HarnessKind::Pi), "Pi", Some("hi"), Some("d1"))
+            .expect("plan");
+        let rec = record_file(&state, "d1", &path, "late.txt", 4, Some("text/plain")).await;
+        assert_eq!(status_of(rec), StatusCode::CONFLICT);
+        assert!(!path.exists(), "a refused file is removed from disk");
+        let del = crate::drafts::delete_draft(State(Arc::clone(&state)), Path("d1".to_string())).await;
+        assert_eq!(status_of(del), StatusCode::CONFLICT);
+        drop(plan);
+        let _ = std::fs::remove_dir_all(&state.data_dir);
+    }
+
+    #[tokio::test]
+    async fn concurrent_case_colliding_uploads_get_distinct_names() {
+        let state = setup();
+        let (a, b) = tokio::join!(
+            upload(&state, "d1", "Shot.png", b"first"),
+            upload(&state, "d1", "shot.png", b"second"),
+        );
+        let first = a.expect("first upload");
+        let second = b.expect("second upload");
+        assert_ne!(first.name.to_lowercase(), second.name.to_lowercase());
+        assert_eq!(state.db.list_draft_attachments("d1").expect("list").len(), 2);
         let _ = std::fs::remove_dir_all(&state.data_dir);
     }
 }

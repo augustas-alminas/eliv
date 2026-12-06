@@ -112,7 +112,7 @@ export class DraftsStore {
   openFresh(host: DraftHost, projectId: string | null): void {
     const wasDraft = host.view === 'draft';
     this.#show(host);
-    const untouched = this.#slot.id === null && this.working.body === '';
+    const untouched = this.#slot.id === null && this.#slot.pins === 0 && this.working.body === '';
     if (!untouched) {
       this.#load(slotFor(null, initialWorking(host, projectId)));
     } else if (!wasDraft || (projectId !== null && projectId !== this.working.projectId)) {

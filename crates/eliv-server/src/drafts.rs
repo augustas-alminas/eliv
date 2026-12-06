@@ -200,6 +200,9 @@ pub(crate) async fn delete_draft(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
+    if state.launch_prompts.is_claimed(&id) {
+        return Err(ApiError::conflict("This draft is already starting."));
+    }
     if !state.db.delete_draft(&id).map_err(core_error)? {
         return Err(ApiError::not_found(format!("Draft {id} not found")));
     }
@@ -251,7 +254,7 @@ pub(crate) struct LaunchPlan {
     pub session_id: String,
     /// The first prompt, when the session starts with one; it ends with the draft's `<attachments>` block, if any.
     pub prompt: Option<String>,
-    /// The folder of the draft's attached files, which the harness adds with `--add-dir`.
+    /// The folder of the draft's attached files (passed through Claude's settings or `agy`'s `--add-dir`).
     pub attachment_dir: Option<PathBuf>,
     /// The draft ID that names that folder, stored on the session so a resume and the cleanup can find it.
     pub attachments_id: Option<String>,

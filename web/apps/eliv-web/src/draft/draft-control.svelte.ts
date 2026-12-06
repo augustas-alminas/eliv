@@ -1,6 +1,8 @@
 /* oxlint-disable prefer-readonly-parameter-types -- reads the live WorkbenchStore and drives its drafts */
 import type { IconName, MenuEntry, Toaster } from 'veil-ui';
 import {
+  canRestoreDiscardedDraft,
+  discardDraftMessage,
   effortChoicesFrom,
   modelChoicesForProfile,
   pickDraftHeading,
@@ -162,7 +164,12 @@ export class DraftControl {
     this.cwdOpen = false;
     void drafts.discardActive().then((removed) => {
       if (removed === null) return;
-      toaster.show('Draft discarded', {
+      const message = discardDraftMessage(removed);
+      if (!canRestoreDiscardedDraft(removed)) {
+        toaster.show(message);
+        return;
+      }
+      toaster.show(message, {
         label: 'Undo',
         act: () => {
           void drafts.restore(removed).then((restored) => {
