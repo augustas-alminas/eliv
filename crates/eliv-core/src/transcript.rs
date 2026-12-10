@@ -118,6 +118,10 @@ pub struct TranscriptDocument {
     pub suggested_title_is_custom: bool,
     pub total_input_tokens: u64,
     pub total_output_tokens: u64,
+    #[serde(default)]
+    pub total_cache_read_tokens: u64,
+    #[serde(default)]
+    pub total_cache_write_tokens: u64,
     pub total_items: usize,
     pub start_index: usize,
     pub has_more: bool,
@@ -150,6 +154,8 @@ impl TranscriptDocument {
             suggested_title_is_custom: false,
             total_input_tokens: 0,
             total_output_tokens: 0,
+            total_cache_read_tokens: 0,
+            total_cache_write_tokens: 0,
             total_items: 0,
             start_index: 0,
             has_more: false,
@@ -198,6 +204,8 @@ impl TranscriptDocument {
             suggested_title_is_custom: self.suggested_title_is_custom,
             total_input_tokens: self.total_input_tokens,
             total_output_tokens: self.total_output_tokens,
+            total_cache_read_tokens: self.total_cache_read_tokens,
+            total_cache_write_tokens: self.total_cache_write_tokens,
             total_items: total,
             start_index: start,
             has_more: start > 0,

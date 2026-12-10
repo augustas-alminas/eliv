@@ -949,6 +949,7 @@ mod tests {
             is_batch_shim: false,
             hook_mode: crate::types::HookMode::EphemeralCli,
             supports_import: true,
+            supports_usage: harness != HarnessKind::Shell,
             supports_delegation: false,
             allow_delegation: false,
             model: None,

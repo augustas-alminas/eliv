@@ -137,6 +137,7 @@ pub fn profile_to_public(name: &str, profile: &ProfileConfig) -> ProfilePublic {
     let is_batch_shim = is_batch_shim_binary(&profile.binary);
     let hook_mode = hook_mode_for(profile.harness);
     let supports_import = !matches!(profile.harness, HarnessKind::Shell);
+    let supports_usage = !matches!(profile.harness, HarnessKind::Shell);
     let supports_update = supports_update_for(profile.harness);
     let supports_delegation = profile.harness_supports_delegation();
     let allow_delegation = profile.allows_delegation();
@@ -159,6 +160,7 @@ pub fn profile_to_public(name: &str, profile: &ProfileConfig) -> ProfilePublic {
         is_batch_shim,
         hook_mode,
         supports_import,
+        supports_usage,
         supports_delegation,
         allow_delegation,
         model: profile.model.clone(),

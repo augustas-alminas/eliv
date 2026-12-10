@@ -627,6 +627,8 @@ pub struct ProfilePublic {
     pub is_batch_shim: bool,
     pub hook_mode: HookMode,
     pub supports_import: bool,
+    #[serde(default)]
+    pub supports_usage: bool,
     pub supports_delegation: bool,
     pub allow_delegation: bool,
     pub model: Option<String>,
@@ -858,4 +860,6 @@ pub enum ServerEvent {
         session_id: String,
         state: crate::preferences::SessionUiState,
     },
+    #[serde(rename = "usage.updated")]
+    UsageUpdated,
 }
