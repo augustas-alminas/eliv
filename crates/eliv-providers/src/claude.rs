@@ -179,7 +179,7 @@ impl HarnessProvider for ClaudeProvider {
             supports_transcript: true,
             supports_delegation: true,
             supports_import: true,
-            supports_usage: false,
+            supports_usage: true,
         }
     }
 
@@ -604,6 +604,20 @@ impl HarnessProvider for ClaudeProvider {
         Some(NativeTitleProbe { title, cursor })
     }
 
+    fn discover_usage_files(&self, profile: &ProfileConfig) -> Vec<crate::UsageTranscriptFile> {
+        crate::usage::discover_claude_usage_files(profile)
+    }
+
+    fn parse_usage_lines(
+        &self,
+        lines: &[String],
+        base_line: u64,
+        is_subagent: bool,
+        fallback_ts_ms: i64,
+    ) -> Vec<eliv_core::usage::UsageEvent> {
+        crate::usage::parse_claude_usage_lines(lines, base_line, is_subagent, fallback_ts_ms)
+    }
+
     fn parse_transcript_lines(
         &self,
         session_id: &str,
@@ -616,6 +630,9 @@ impl HarnessProvider for ClaudeProvider {
         let mut custom_title: Option<String> = None;
         let mut total_in = 0u64;
         let mut total_out = 0u64;
+        let mut total_cache_read = 0u64;
+        let mut total_cache_write = 0u64;
+        let mut seen_usage_msg_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut skip_compact_output = false;
 
         for (idx, line) in lines.iter().enumerate() {
@@ -736,8 +753,17 @@ impl HarnessProvider for ClaudeProvider {
                     model = Some(m.to_string());
                 }
                 if let Some(usage) = msg.get("usage") {
-                    total_in += usage.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
-                    total_out += usage.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
+                    let count_it = match msg.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                        Some(mid) => seen_usage_msg_ids.insert(mid.to_string()),
+                        None => true,
+                    };
+                    if count_it {
+                        let t = crate::usage::extract_claude_tokens(usage);
+                        total_in += t.total_prompt();
+                        total_cache_read += t.cache_read;
+                        total_cache_write += t.cache_write_total();
+                        total_out += t.output;
+                    }
                 }
                 let blocks = parse_anthropic_blocks(msg.get("content"));
                 if !blocks.is_empty() {
@@ -779,6 +805,8 @@ impl HarnessProvider for ClaudeProvider {
             suggested_title_is_custom,
             total_input_tokens: total_in,
             total_output_tokens: total_out,
+            total_cache_read_tokens: total_cache_read,
+            total_cache_write_tokens: total_cache_write,
             total_items,
             start_index: 0,
             has_more: false,
@@ -788,7 +816,7 @@ impl HarnessProvider for ClaudeProvider {
     }
 }
 
-fn claude_config_dir(profile: Option<&ProfileConfig>) -> Option<PathBuf> {
+pub(crate) fn claude_config_dir(profile: Option<&ProfileConfig>) -> Option<PathBuf> {
     if let Some(explicit) = profile.and_then(|p| p.env.get("CLAUDE_CONFIG_DIR")) {
         return Some(PathBuf::from(expand_tilde(explicit)));
     }

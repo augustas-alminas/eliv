@@ -81,7 +81,7 @@ impl HarnessProvider for AgyProvider {
             supports_transcript: true,
             supports_delegation: false,
             supports_import: true,
-            supports_usage: false,
+            supports_usage: true,
         }
     }
 
@@ -485,6 +485,20 @@ impl HarnessProvider for AgyProvider {
         results
     }
 
+    fn discover_usage_files(&self, profile: &ProfileConfig) -> Vec<crate::UsageTranscriptFile> {
+        crate::usage::discover_agy_usage_files(profile)
+    }
+
+    fn parse_usage_lines(
+        &self,
+        lines: &[String],
+        base_line: u64,
+        is_subagent: bool,
+        fallback_ts_ms: i64,
+    ) -> Vec<eliv_core::usage::UsageEvent> {
+        crate::usage::parse_agy_usage_lines(lines, base_line, is_subagent, fallback_ts_ms)
+    }
+
     fn parse_transcript_lines(
         &self,
         session_id: &str,
@@ -495,6 +509,7 @@ impl HarnessProvider for AgyProvider {
         let mut model: Option<String> = None;
         let mut total_in = 0u64;
         let mut total_out = 0u64;
+        let mut total_cache_read = 0u64;
         let mut pending_tool_names: Vec<String> = Vec::new();
 
         for (idx, line) in lines.iter().enumerate() {
@@ -546,7 +561,13 @@ impl HarnessProvider for AgyProvider {
                 if let Some(m) = v.get("model").and_then(Value::as_str) {
                     model = Some(m.to_string());
                 }
-                total_in += v.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
+                let raw_in = v.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
+                total_in += raw_in;
+                total_cache_read += v
+                    .get("cache_read_tokens")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+                    .min(raw_in);
                 total_out += v.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
 
                 let mut blocks = Vec::new();
@@ -627,6 +648,8 @@ impl HarnessProvider for AgyProvider {
             suggested_title_is_custom: false,
             total_input_tokens: total_in,
             total_output_tokens: total_out,
+            total_cache_read_tokens: total_cache_read,
+            total_cache_write_tokens: 0,
             total_items,
             start_index: 0,
             has_more: false,
@@ -654,9 +677,14 @@ fn agy_env(profile: &ProfileConfig, ctx: &SessionContext<'_>) -> BTreeMap<String
     env
 }
 
-fn agy_app_data_dirs(profile: Option<&ProfileConfig>) -> Vec<PathBuf> {
+pub(crate) fn agy_app_data_dirs(profile: Option<&ProfileConfig>) -> Vec<PathBuf> {
     let mut dirs_out = Vec::new();
-    if let Some(explicit) = profile.and_then(|p| p.env.get("ANTIGRAVITY_APP_DATA_DIR")) {
+    if let Some(explicit) = profile
+        .and_then(|p| p.env.get("ANTIGRAVITY_APP_DATA_DIR"))
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         dirs_out.push(PathBuf::from(expand_tilde(explicit)));
     }
     if let Some(home) = dirs::home_dir() {
@@ -668,6 +696,21 @@ fn agy_app_data_dirs(profile: Option<&ProfileConfig>) -> Vec<PathBuf> {
         }
     }
     dirs_out
+}
+
+/// Returns the Antigravity app data directories owned by `profile` for usage scanning.
+/// When `ANTIGRAVITY_APP_DATA_DIR` is explicitly set, only that folder is scanned so isolated
+/// profiles do not pull in transcripts from the default `~/.gemini/*` directories.
+pub(crate) fn agy_usage_app_data_dirs(profile: Option<&ProfileConfig>) -> Vec<PathBuf> {
+    if let Some(explicit) = profile
+        .and_then(|p| p.env.get("ANTIGRAVITY_APP_DATA_DIR"))
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return vec![PathBuf::from(expand_tilde(explicit))];
+    }
+    agy_app_data_dirs(None)
 }
 
 fn resolve_agy_summaries_db(profile: Option<&ProfileConfig>) -> Option<PathBuf> {
@@ -732,7 +775,7 @@ fn agy_summaries_db_cursor(db_path: &Path) -> Option<TitleCursor> {
     Some(TitleCursor { file_len, mtime_ms })
 }
 
-fn open_agy_summaries_ro(db_path: &Path) -> Option<Connection> {
+pub(crate) fn open_agy_summaries_ro(db_path: &Path) -> Option<Connection> {
     let has_sidecars = sqlite_sidecar_path(db_path, "-wal").exists()
         || sqlite_sidecar_path(db_path, "-shm").exists();
     let conn = if !has_sidecars
@@ -770,7 +813,7 @@ fn query_agy_summary_title(conn: &Connection, native_id: &str) -> Option<NativeT
     })
 }
 
-fn resolve_agy_brain_transcript(app_dir: &Path, native_id: &str) -> Option<PathBuf> {
+pub(crate) fn resolve_agy_brain_transcript(app_dir: &Path, native_id: &str) -> Option<PathBuf> {
     let logs = app_dir
         .join("brain")
         .join(native_id)

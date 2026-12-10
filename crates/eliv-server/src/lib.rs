@@ -15,6 +15,7 @@ pub mod routes;
 pub mod search;
 pub mod state;
 pub mod titles;
+pub mod usage;
 pub mod watcher;
 
 use anyhow::Result;
@@ -92,6 +93,7 @@ pub async fn serve(options: ServeOptions) -> Result<()> {
     titles::spawn_startup_sweep(&state);
     attachments::spawn_startup_sweep(&state);
     search::spawn_indexer(&state);
+    usage::spawn_indexer(&state);
     let ui_dir = options.ui_dir.or_else(discover_ui_dir);
     state.delegations.spawn_idle_child_sweeper(&state);
     let app = build_router(Arc::clone(&state), ui_dir.clone());
