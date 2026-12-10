@@ -1,6 +1,7 @@
 //! Session drafts: a new session being composed. A draft holds the prompt as written so far and where it will start;
 //! it has no terminal and no harness session until it is sent (`docs/architecture.md` "Session Drafts").
 
+use crate::attachments::{AttachmentRecord, attachments_by_draft_locked, list_attachments_locked};
 use crate::db::Db;
 use crate::error::{CoreError, Result};
 use crate::types::{double_option, now_ms};
@@ -34,6 +35,9 @@ pub struct DraftRecord {
     pub editor_state: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
+    /// Files attached so far, in the order they were added (`crate::attachments`).
+    #[serde(default)]
+    pub attachments: Vec<AttachmentRecord>,
 }
 
 pub struct NewDraft<'a> {
@@ -109,17 +113,23 @@ fn map_draft(row: &Row<'_>) -> rusqlite::Result<DraftRecord> {
         editor_state: row.get(7)?,
         created_at: row.get(8)?,
         updated_at: row.get(9)?,
+        attachments: Vec::new(),
     })
 }
 
 fn get_draft_locked(conn: &rusqlite::Connection, id: &str) -> Result<Option<DraftRecord>> {
-    conn.query_row(
-        &format!("SELECT {DRAFT_COLUMNS} FROM session_drafts WHERE id = ?1"),
-        params![id],
-        map_draft,
-    )
-    .optional()
-    .map_err(Into::into)
+    let found = conn
+        .query_row(
+            &format!("SELECT {DRAFT_COLUMNS} FROM session_drafts WHERE id = ?1"),
+            params![id],
+            map_draft,
+        )
+        .optional()?;
+    let Some(mut draft) = found else {
+        return Ok(None);
+    };
+    draft.attachments = list_attachments_locked(conn, id)?;
+    Ok(Some(draft))
 }
 
 impl Db {
@@ -161,7 +171,12 @@ impl Db {
              ORDER BY updated_at DESC, id DESC"
         ))?;
         let rows = stmt.query_map([], map_draft)?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+        let mut drafts = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut attachments = attachments_by_draft_locked(&conn)?;
+        for draft in &mut drafts {
+            draft.attachments = attachments.remove(&draft.id).unwrap_or_default();
+        }
+        Ok(drafts)
     }
 
     /// Applies a change under one lock; `None` when the draft does not exist.

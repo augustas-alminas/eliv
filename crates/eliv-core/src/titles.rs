@@ -1,5 +1,6 @@
 //! Session title provenance, precedence rules, and shared prompt/native title normalization.
 
+use crate::attachments::{ATTACHMENTS_CLOSE_TAG, ATTACHMENTS_OPEN_TAG};
 use crate::types::TitleSource;
 use serde::{Deserialize, Serialize};
 
@@ -101,9 +102,8 @@ pub fn clean_manual_title(raw: &str) -> Option<String> {
 /// Cleans a harness-provided native title or summary (e.g. Claude `ai-title`/`custom-title`,
 /// Antigravity `conversation_summaries.title`, Pi `session_info`).
 pub fn clean_native_title(raw: &str) -> Option<String> {
-    let stripped = strip_tag_blocks(raw, "<system-reminder>", "</system-reminder>");
-    let unwrapped = unwrap_tag(&stripped, "<USER_REQUEST>", "</USER_REQUEST>");
-    let line = unwrapped
+    let text = person_text(raw);
+    let line = text
         .lines()
         .map(sanitize_single_line)
         .find(|line| {
@@ -117,9 +117,8 @@ pub fn clean_native_title(raw: &str) -> Option<String> {
 /// Derives a concise single-line title from a prompt: the first substantive line with wrapper tags
 /// and Markdown formatting marks stripped, bounded by [`MAX_PROMPT_TITLE_CHARS`].
 pub fn extract_prompt_title(raw: &str) -> Option<String> {
-    let stripped = strip_tag_blocks(raw, "<system-reminder>", "</system-reminder>");
-    let unwrapped = unwrap_tag(&stripped, "<USER_REQUEST>", "</USER_REQUEST>");
-    let line = unwrapped.lines().map(str::trim).find(|line| {
+    let text = person_text(raw);
+    let line = text.lines().map(str::trim).find(|line| {
         if line.is_empty() || line.starts_with("```") || is_command_echo_line(line) {
             return false;
         }
@@ -145,12 +144,12 @@ pub fn extract_prompt_title(raw: &str) -> Option<String> {
 /// and trivial conversational openers (`"hi"`, `"ok"`, `"continue"`, …) so a live session keeps
 /// waiting for a substantive prompt or native harness title.
 pub fn extract_live_prompt_title(raw: &str) -> Option<String> {
-    let stripped = strip_tag_blocks(raw, "<system-reminder>", "</system-reminder>");
-    let unwrapped = unwrap_tag(&stripped, "<USER_REQUEST>", "</USER_REQUEST>").trim();
-    if is_bare_slash_command(unwrapped) {
+    let text = person_text(raw);
+    let trimmed = text.trim();
+    if is_bare_slash_command(trimmed) {
         return None;
     }
-    let candidate = extract_prompt_title(unwrapped)?;
+    let candidate = extract_prompt_title(trimmed)?;
     if is_trivial_opener(&candidate) {
         return None;
     }
@@ -238,6 +237,29 @@ fn is_trivial_opener(title: &str) -> bool {
             | "good"
             | "please"
     )
+}
+
+/// Blocks added around what the person wrote, dropped whole before a title is taken: a harness's `<system-reminder>`
+/// notes, and the `<attachments>` list a draft's files arrive in (`crate::attachments`). Each entry is an
+/// `(opening tag, closing tag)` pair.
+const ADDED_BLOCKS: &[(&str, &str)] = &[
+    ("<system-reminder>", "</system-reminder>"),
+    (ATTACHMENTS_OPEN_TAG, ATTACHMENTS_CLOSE_TAG),
+];
+
+/// Wrappers a harness puts around what the person wrote, such as Antigravity's `<USER_REQUEST>`: the tags go, their
+/// content stays. Each entry is an `(opening tag, closing tag)` pair.
+const WRAPPERS: &[(&str, &str)] = &[("<USER_REQUEST>", "</USER_REQUEST>")];
+
+/// What the person wrote: every [`ADDED_BLOCKS`] block dropped, then each [`WRAPPERS`] wrapper found reduced to its
+/// content. Every title rule starts from this text.
+fn person_text(raw: &str) -> String {
+    let stripped = ADDED_BLOCKS
+        .iter()
+        .fold(raw.to_string(), |text, (open, close)| strip_tag_blocks(&text, open, close));
+    WRAPPERS
+        .iter()
+        .fold(stripped, |text, (open, close)| unwrap_tag(&text, open, close).to_string())
 }
 
 fn strip_tag_blocks(input: &str, open: &str, close: &str) -> String {
@@ -334,6 +356,30 @@ mod tests {
             Some("Fix the flaky test")
         );
         assert_eq!(extract_live_prompt_title("fix it").as_deref(), Some("fix it"));
+    }
+
+    #[test]
+    fn an_attachment_block_never_becomes_the_title() {
+        let block = "<attachments>\nC:\\data\\attachments\\d1\\screen shot.png\n</attachments>";
+        assert_eq!(
+            extract_live_prompt_title(&format!("Fix the overflow\n\n{block}")).as_deref(),
+            Some("Fix the overflow")
+        );
+        assert_eq!(extract_live_prompt_title(block), None);
+        assert_eq!(extract_prompt_title(block), None);
+        assert_eq!(extract_live_prompt_title(&format!("/review\n\n{block}")), None);
+        assert_eq!(clean_native_title(&format!("{block}\nFix login")).as_deref(), Some("Fix login"));
+        assert_eq!(clean_native_title(block), None);
+    }
+
+    #[test]
+    fn every_title_rule_drops_added_blocks_and_unwraps_wrappers() {
+        let raw = "<system-reminder>noise</system-reminder>\n<USER_REQUEST>\nFix login\n</USER_REQUEST>\n\
+                   <attachments>\nC:\\a\\shot.png\n</attachments>";
+        assert_eq!(person_text(raw).trim(), "Fix login");
+        assert_eq!(clean_native_title(raw).as_deref(), Some("Fix login"));
+        assert_eq!(extract_prompt_title(raw).as_deref(), Some("Fix login"));
+        assert_eq!(extract_live_prompt_title(raw).as_deref(), Some("Fix login"));
     }
 
     #[test]

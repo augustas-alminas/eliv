@@ -1,6 +1,7 @@
 //! Project launch arguments and environment (`docs/providers.md` §1.2) across every provider and launch kind: they
 //! follow the profile's own arguments and precede any `--` prompt separator; the project env sits over the profile's.
 
+use crate::claude::ClaudeProvider;
 use crate::{SessionContext, batch_shim_unsafe_char, provider_for};
 use eliv_core::config::ProfileConfig;
 use eliv_core::types::{HarnessKind, SessionKind, SessionRecord, SessionStatus, TitleSource};
@@ -40,6 +41,7 @@ fn ctx<'a>(dir: &'a Path, args: &'a [String], env: &'a BTreeMap<String, String>)
         eliv_exe: None,
         project_args: args,
         project_env: env,
+        attachment_dir: None,
     }
 }
 
@@ -231,4 +233,51 @@ fn shim_unsafe_characters_are_the_ones_cmd_reads_as_syntax() {
     ] {
         assert_eq!(batch_shim_unsafe_char(arg), Some(bad), "{arg}");
     }
+}
+
+#[test]
+fn an_attachment_folder_goes_in_claude_settings_and_after_agy_project_args() {
+    let dir = data_dir();
+    let attachments = dir.join("attachments").join("d1");
+    let args = strings(&["--add-dir", SHARED]);
+    let env = BTreeMap::new();
+    let mut ctx = ctx(&dir, &args, &env);
+    ctx.attachment_dir = Some(&attachments);
+    let folder = attachments.to_str().expect("utf-8");
+
+    // Claude: no `--add-dir` (interactive Claude asks to trust every new one); the one `--settings` lists the folder.
+    let claude = provider_for(HarnessKind::Claude);
+    let claude_profile = profile(HarnessKind::Claude);
+    let settings = ClaudeProvider::attachment_settings_path(&dir, "d1");
+    let settings_arg = settings.to_str().expect("utf-8");
+    let prompted = claude.build_interactive_spec(&claude_profile, &ctx, Some("look"));
+    assert_eq!(prompted.args[2..4], ["--settings", settings_arg]);
+    assert_eq!(prompted.args.iter().filter(|a| *a == "--settings").count(), 1);
+    assert_eq!(tail(&prompted.args, 4), ["--add-dir", SHARED, "--", "look"]);
+    assert!(!prompted.args.iter().any(|a| a == folder));
+    let written: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&settings).expect("settings file")).expect("json");
+    assert_eq!(written["permissions"]["additionalDirectories"], serde_json::json!([folder]));
+    let resumed = claude.build_resume_spec(&claude_profile, &session(HarnessKind::Claude, Some("abc"), None), &ctx);
+    assert!(resumed.args.windows(2).any(|w| w[0] == "--settings" && w[1] == settings_arg));
+    assert!(!resumed.args.iter().any(|a| a == folder));
+    let child = claude.build_delegate_spec(&claude_profile, &ctx, "task", None, None, 1);
+    assert!(!child.args.iter().any(|a| a == folder || a == settings_arg), "a delegated child has no draft");
+
+    let agy = provider_for(HarnessKind::Agy);
+    let agy_profile = profile(HarnessKind::Agy);
+    let prompted = agy.build_interactive_spec(&agy_profile, &ctx, Some("look"));
+    assert_eq!(tail(&prompted.args, 4), ["--add-dir", SHARED, "--add-dir", folder]);
+    let resumed = agy.build_resume_spec(&agy_profile, &session(HarnessKind::Agy, Some("conv-1"), None), &ctx);
+    assert_eq!(tail(&resumed.args, 2), ["--add-dir", folder]);
+
+    let pi = provider_for(HarnessKind::Pi);
+    let spec = pi.build_interactive_spec(&profile(HarnessKind::Pi), &ctx, Some("look"));
+    assert!(!spec.args.iter().any(|a| a == folder), "pi reads absolute paths without a flag");
+
+    let bad = dir.join("attachments").join("bad.name");
+    ctx.attachment_dir = Some(&bad);
+    let skipped = claude.build_interactive_spec(&claude_profile, &ctx, Some("look"));
+    assert!(!skipped.args.iter().any(|a| a.contains("bad.name")));
+    let _ = std::fs::remove_dir_all(&dir);
 }

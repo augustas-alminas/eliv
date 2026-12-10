@@ -159,6 +159,20 @@ pub fn router(state: Arc<AppState>, ui_dir: Option<PathBuf>) -> Router {
             "/api/drafts/{id}",
             patch(crate::drafts::update_draft).delete(crate::drafts::delete_draft),
         )
+        // The upload streams its body with its own 50 MiB cap: axum's 2 MB default applies to buffered extractors,
+        // not to `Body`.
+        .route(
+            "/api/drafts/{id}/attachments",
+            post(crate::attachments::upload_attachment),
+        )
+        .route(
+            "/api/drafts/{id}/attachments/from-paths",
+            post(crate::attachments::attach_from_paths),
+        )
+        .route(
+            "/api/drafts/{id}/attachments/{attachment_id}",
+            delete(crate::attachments::delete_attachment),
+        )
         .route(
             "/api/delegations",
             get(list_delegations).post(create_delegation),
@@ -326,6 +340,16 @@ impl ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             message: msg.into(),
         }
+    }
+    pub(crate) fn payload_too_large(msg: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::PAYLOAD_TOO_LARGE,
+            message: msg.into(),
+        }
+    }
+    /// What the error says, for a caller that reports several outcomes in one response.
+    pub(crate) fn message(&self) -> &str {
+        &self.message
     }
 }
 
@@ -887,6 +911,7 @@ async fn create_session(
         eliv_exe: state.eliv_exe.as_deref(),
         project_args: launch.args_for(profile.harness),
         project_env: &launch.env,
+        attachment_dir: plan.attachment_dir.as_deref(),
     };
     let spec = provider.build_interactive_spec(&profile, &ctx, plan.prompt.as_deref());
     plan.check_program(&spec.program, &label)?;
@@ -919,6 +944,9 @@ async fn create_session(
             mtime_ms: 0,
         },
     );
+    if let Some(attachments_id) = plan.attachments_id.as_deref() {
+        let _ = state.db.set_session_attachments_id(&session_id, Some(attachments_id));
+    }
 
     let cols = req.cols.unwrap_or(120);
     let rows = req.rows.unwrap_or(36);
@@ -1177,6 +1205,7 @@ async fn import_session(
             existing = reopened;
         }
         if req.resume && !state.pty.is_alive(&existing.id) {
+            let attachment_dir = crate::attachments::resume_folder(&state, &existing.id, &profile.binary);
             let ctx = SessionContext {
                 session_id: &existing.id,
                 project_id: &existing.project_id,
@@ -1187,6 +1216,7 @@ async fn import_session(
                 eliv_exe: state.eliv_exe.as_deref(),
                 project_args: launch.args_for(profile.harness),
                 project_env: &launch.env,
+                attachment_dir: attachment_dir.as_deref(),
             };
             let spec = provider.build_resume_spec(&profile, &existing, &ctx);
             state
@@ -1279,6 +1309,7 @@ async fn import_session(
             eliv_exe: state.eliv_exe.as_deref(),
             project_args: launch.args_for(profile.harness),
             project_env: &launch.env,
+            attachment_dir: None,
         };
         let spec = provider.build_resume_spec(&profile, &record, &ctx);
         if let Err(err) = state.spawn_session_pty(
@@ -1596,7 +1627,9 @@ async fn update_session(
         {
             record = updated;
         }
-        if !settled {
+        if settled {
+            crate::attachments::release_session_folder(&state, &id);
+        } else {
             reopen_settled_descendants(&state, &id);
         }
     }
@@ -1674,6 +1707,7 @@ async fn resume_session(
         .check_shim(&profile, label)
         .map_err(ApiError::bad_request)?;
 
+    let attachment_dir = crate::attachments::resume_folder(&state, &session.id, &profile.binary);
     let ctx = SessionContext {
         session_id: &session.id,
         project_id: &session.project_id,
@@ -1684,6 +1718,7 @@ async fn resume_session(
         eliv_exe: state.eliv_exe.as_deref(),
         project_args: launch.args_for(profile.harness),
         project_env: &launch.env,
+        attachment_dir: attachment_dir.as_deref(),
     };
     let provider = eliv_providers::provider_for(profile.harness);
     let spec = if session.kind == SessionKind::Delegated {
@@ -1804,6 +1839,10 @@ async fn delete_session(
         .list_descendant_session_ids(&id)
         .map_err(|e| ApiError::internal(e.to_string()))?;
     tree.push(id.clone());
+    let attachment_folders: Vec<String> = tree
+        .iter()
+        .filter_map(|sid| state.db.session_attachments_id(sid).ok().flatten())
+        .collect();
     for sid in &tree {
         state.delegations.cancel_if_active_sync(&state, sid);
         state.clear_session_subagents(sid);
@@ -1819,6 +1858,9 @@ async fn delete_session(
         .map_err(|e| ApiError::internal(e.to_string()))?;
     if deleted.is_empty() {
         return Err(ApiError::not_found(format!("Session {id} not found")));
+    }
+    for attachments_id in &attachment_folders {
+        crate::attachments::release_folder(&state, attachments_id);
     }
     state.search.forget(deleted.clone());
     crate::titles::forget_sessions(&state, &deleted);

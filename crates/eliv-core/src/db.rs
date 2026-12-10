@@ -246,6 +246,24 @@ CREATE TABLE IF NOT EXISTS session_titles (
 );
 "#;
 
+/// Files attached to a draft (`crate::attachments`), and the draft folder a session started from it reads.
+const MIGRATION_V4: &str = r#"
+CREATE TABLE IF NOT EXISTS draft_attachments (
+    id         TEXT PRIMARY KEY,
+    draft_id   TEXT NOT NULL REFERENCES session_drafts(id) ON DELETE CASCADE,
+    name       TEXT NOT NULL,
+    size       INTEGER NOT NULL,
+    mime       TEXT,
+    created_at INTEGER NOT NULL,
+    UNIQUE (draft_id, name COLLATE NOCASE)
+);
+
+CREATE INDEX IF NOT EXISTS idx_draft_attachments_draft
+    ON draft_attachments(draft_id, created_at);
+
+ALTER TABLE sessions ADD COLUMN attachments_id TEXT;
+"#;
+
 /// One `session_titles` row: how the current title was produced and the backing file/DB cursor last checked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SessionTitleMeta {
@@ -350,6 +368,13 @@ impl Db {
             conn.execute_batch(MIGRATION_V3)?;
             conn.execute(
                 "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (3, ?1)",
+                params![now_ms()],
+            )?;
+        }
+        if current_version < 4 {
+            conn.execute_batch(MIGRATION_V4)?;
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (4, ?1)",
                 params![now_ms()],
             )?;
         }
@@ -2367,7 +2392,7 @@ mod tests {
             .lock()
             .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0))
             .expect("schema version");
-        assert_eq!(ver, 3);
+        assert!(ver >= 3);
 
         let project = db.upsert_project("p1", "Demo", "/tmp/demo", None).expect("project");
         let created = db
@@ -2462,6 +2487,48 @@ mod tests {
         db.delete_session("s-title").expect("delete");
         assert!(db.get_session_title_meta("s-title").expect("after del").is_none());
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn migrates_v3_to_v4_with_draft_attachments_and_a_session_folder() {
+        let dir = std::env::temp_dir().join(format!(
+            "eliv-mig-v4-{}",
+            ulid::Ulid::new().to_string().to_lowercase()
+        ));
+        let path = dir.join("eliv.db");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        {
+            let conn = Connection::open(&path).expect("raw open");
+            conn.execute_batch(MIGRATION_V1).expect("v1");
+            conn.execute_batch(MIGRATION_V2).expect("v2");
+            conn.execute_batch(MIGRATION_V3).expect("v3");
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (3, 100)",
+                [],
+            )
+            .expect("v3 mark");
+        }
+        let db = Db::open(&path).expect("upgrade to v4");
+        let ver: i64 = db
+            .lock()
+            .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0))
+            .expect("schema version");
+        assert!(ver >= 4);
+        let attachments_id: Option<String> = db
+            .lock()
+            .query_row("SELECT attachments_id FROM sessions LIMIT 0", [], |r| r.get(0))
+            .optional()
+            .expect("sessions.attachments_id exists")
+            .flatten();
+        assert_eq!(attachments_id, None);
+        let rows: i64 = db
+            .lock()
+            .query_row("SELECT COUNT(*) FROM draft_attachments", [], |r| r.get(0))
+            .expect("draft_attachments exists");
+        assert_eq!(rows, 0);
+        drop(db);
+        assert!(Db::open(&path).is_ok(), "reopening a v4 database migrates nothing twice");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

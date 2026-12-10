@@ -1,0 +1,209 @@
+/* Files attached to a draft: framed preview tiles for images and matching file cards above the prompt. */
+.eliv-dr-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vl-space-2);
+  margin: 0;
+  padding: var(--vl-space-3) var(--vl-space-4) 0;
+  list-style: none;
+}
+
+.eliv-dr-files[data-disabled] {
+  opacity: 0.55;
+}
+
+.eliv-dr-tile {
+  position: relative;
+  flex: none;
+  width: 64px;
+  height: 52px;
+}
+
+.eliv-dr-tile-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border: var(--vl-line-width) solid var(--vl-line-strong);
+  border-radius: var(--vl-radius-lg);
+  background: var(--vl-neutral-bg);
+}
+
+.eliv-dr-tile:hover .eliv-dr-tile-frame,
+.eliv-dr-tile:focus-within .eliv-dr-tile-frame {
+  border-color: var(--vl-line-control);
+}
+
+.eliv-dr-tile-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.eliv-dr-tile[data-pending] .eliv-dr-tile-img {
+  opacity: 0.65;
+}
+
+.eliv-dr-file {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 148px;
+  max-width: 216px;
+  height: 52px;
+  padding: 0 10px 0 9px;
+  border: var(--vl-line-width) solid var(--vl-line);
+  border-radius: var(--vl-radius-lg);
+  background: var(--vl-neutral-bg);
+}
+
+.eliv-dr-file:hover,
+.eliv-dr-file:focus-within {
+  border-color: var(--vl-line-control);
+}
+
+.eliv-dr-file-badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: var(--vl-line-width) solid var(--vl-line);
+  border-radius: var(--vl-radius-sm);
+  background: var(--vl-surface);
+  font: var(--vl-weight-ui) 10px / 1 var(--vl-font-mono);
+  letter-spacing: 0.03em;
+  color: var(--vl-ink-3);
+}
+
+.eliv-dr-file-meta {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.eliv-dr-file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--vl-weight-body) 12.5px / 16px var(--vl-font-ui);
+  color: var(--vl-ink);
+}
+
+.eliv-dr-file[data-pending] .eliv-dr-file-name {
+  color: var(--vl-ink-2);
+}
+
+.eliv-dr-file-size {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--vl-weight-mono) 11px / 14px var(--vl-font-mono);
+  color: var(--vl-ink-3);
+}
+
+.eliv-dr-file-x {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: var(--vl-line-width) solid var(--vl-line-strong);
+  border-radius: var(--vl-radius-sm);
+  background: var(--vl-surface);
+  color: var(--vl-ink-2);
+  opacity: 0;
+  cursor: pointer;
+}
+
+.eliv-dr-tile:hover .eliv-dr-file-x,
+.eliv-dr-tile:focus-within .eliv-dr-file-x,
+.eliv-dr-tile[data-pending] .eliv-dr-file-x,
+.eliv-dr-file:hover .eliv-dr-file-x,
+.eliv-dr-file:focus-within .eliv-dr-file-x,
+.eliv-dr-file[data-pending] .eliv-dr-file-x {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .eliv-dr-file-x {
+    opacity: 1;
+  }
+}
+
+.eliv-dr-file-x:hover {
+  border-color: var(--vl-ink-3);
+  background: var(--vl-neutral-bg);
+  color: var(--vl-ink);
+}
+
+.eliv-dr-file-x:focus-visible {
+  outline: var(--vl-line-width) solid var(--vl-accent-edge);
+  outline-offset: 1px;
+}
+
+.eliv-dr-file-bar {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 0 0 0 var(--vl-radius-lg);
+  background: var(--vl-accent-edge);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .eliv-dr-tile-frame,
+  .eliv-dr-file {
+    transition: border-color 100ms ease;
+  }
+
+  .eliv-dr-file-x {
+    transition: opacity 100ms ease;
+  }
+
+  .eliv-dr-file-bar {
+    transition: width 120ms linear;
+  }
+}
+
+/* Files dragged over the composer box: a dashed accent edge with a count, over everything in the box. */
+.eliv-dr-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  border: var(--vl-line-width) dashed var(--vl-accent-edge);
+  border-radius: var(--vl-radius-lg);
+  background: color-mix(in srgb, var(--vl-surface) 86%, transparent);
+  pointer-events: none;
+}
+
+.eliv-dr-drop-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vl-space-2);
+  padding: 6px var(--vl-space-3);
+  border-radius: var(--vl-radius-lg);
+  background: var(--vl-accent-soft);
+  color: var(--vl-accent-ink);
+  font: var(--vl-weight-ui) 13px / 20px var(--vl-font-ui);
+}
+
+.eliv-dr-picker {
+  display: none;
+}
+
+.eliv-dr-notices {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+}

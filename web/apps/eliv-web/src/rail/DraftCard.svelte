@@ -1,6 +1,15 @@
 <script lang="ts">
   import { Icon, useToaster } from 'veil-ui';
-  import { draftLabel, HarnessMark, projectMonogram, projectTone, useWorkbench, type DraftRecord } from '$core';
+  import {
+    canRestoreDiscardedDraft,
+    discardDraftMessage,
+    draftLabel,
+    HarnessMark,
+    projectMonogram,
+    projectTone,
+    useWorkbench,
+    type DraftRecord,
+  } from '$core';
   import { compactAge } from './rail-time';
   import './draft-card.css';
 
@@ -29,7 +38,12 @@
     event.stopPropagation();
     void store.drafts.discard(draft.id).then((removed) => {
       if (removed === null) return;
-      toaster.show('Draft discarded', {
+      const message = discardDraftMessage(removed);
+      if (!canRestoreDiscardedDraft(removed)) {
+        toaster.show(message);
+        return;
+      }
+      toaster.show(message, {
         label: 'Undo',
         act: () => void store.drafts.restore(removed),
       });

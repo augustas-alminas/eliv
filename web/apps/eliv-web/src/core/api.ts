@@ -47,6 +47,7 @@ import type {
   UpdateSessionInput,
 } from './api-inputs';
 import { defaultBaseUrl, requestJson, requestVoid, toWsBase } from './api-transport';
+import { AttachmentsApi } from './attachments-api';
 import { PreferencesApi } from './preferences-api';
 import { ProfileUpdatesApi } from './profile-updates-api';
 
@@ -57,11 +58,13 @@ export class ApiClient {
   readonly #baseUrl: string;
   readonly prefs: PreferencesApi;
   readonly profileUpdates: ProfileUpdatesApi;
+  readonly attachments: AttachmentsApi;
 
   constructor(baseUrl: string = defaultBaseUrl()) {
     this.#baseUrl = baseUrl.replace(/\/+$/u, '');
     this.prefs = new PreferencesApi(this.#baseUrl);
     this.profileUpdates = new ProfileUpdatesApi(this.#baseUrl);
+    this.attachments = new AttachmentsApi(this.#baseUrl);
   }
 
   wsEventsUrl(): string {

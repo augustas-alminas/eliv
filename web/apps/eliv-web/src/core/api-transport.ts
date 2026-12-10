@@ -39,7 +39,8 @@ export async function requestVoid(baseUrl: string, path: string, options?: Reque
   }
 }
 
-function parseErrorMessage(status: number, bodyText: string): string {
+/** The daemon's `{ "error": … }` message for a failed request, or the HTTP status when it sent none. */
+export function parseErrorMessage(status: number, bodyText: string): string {
   try {
     const data: unknown = JSON.parse(bodyText);
     if (typeof data === 'object' && data !== null && 'error' in data) {

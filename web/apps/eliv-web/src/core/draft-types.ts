@@ -1,3 +1,19 @@
+/** A file attached to a draft, kept by the daemon in the draft's own folder until its session is settled. */
+export interface DraftAttachment {
+  readonly id: string;
+  /** The file's name in that folder: what the session sees. */
+  readonly name: string;
+  readonly size: number;
+  readonly mime: string | null;
+  readonly created_at: number;
+}
+
+/** What copying dropped desktop files did: the ones attached, and each path refused with why. */
+export interface AttachPathsResult {
+  readonly added: readonly DraftAttachment[];
+  readonly refused: readonly { readonly path: string; readonly reason: string }[];
+}
+
 /** A new session being composed: the prompt so far and where it will start. It has no terminal until it is sent. */
 export interface DraftRecord {
   readonly id: string;
@@ -13,6 +29,8 @@ export interface DraftRecord {
   readonly editor_state: string | null;
   readonly created_at: number;
   readonly updated_at: number;
+  /** Files attached so far, in the order they were added. */
+  readonly attachments: readonly DraftAttachment[];
 }
 
 /** What a draft is created with, and what a change sends (every key, as the composer holds it). */

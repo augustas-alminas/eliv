@@ -224,7 +224,7 @@ function handleDesktopDropEvent(
   ev: DesktopFileDropEvent,
   state: DropSessionState,
   isHit: (x: number, y: number, scaleFactor: number) => boolean,
-  onDrop: (formattedPaths: string) => void,
+  onDrop: (paths: readonly string[]) => void,
   onHoverChange: (fileCount: number) => void,
 ): void {
   if (ev.kind === 'leave') {
@@ -244,19 +244,17 @@ function handleDesktopDropEvent(
   }
   state.dragFileCount = 0;
   setHoverState(state, 0, onHoverChange);
-  if (!isHit(ev.x, ev.y, ev.scaleFactor)) return;
-  const text = formatDroppedPaths(ev.paths);
-  if (text.length > 0) onDrop(text);
+  if (isHit(ev.x, ev.y, ev.scaleFactor)) onDrop(ev.paths);
 }
 
 /**
- * Connects an active terminal slot to `eliv:file-drop` events emitted by `eliv-desktop`.
- * Tracks hover state strictly while the drag cursor sits over an unoccluded region of `slot`.
+ * Connects a drop target (`slot`) to `eliv:file-drop` events emitted by `eliv-desktop`, handing over the dropped
+ * paths as they are. Tracks hover state strictly while the drag cursor sits over an unoccluded region of `slot`.
  */
-export function attachTerminalFileDrop(
+export function attachDesktopFileDrop(
   target: EventTarget,
   slot: DropTargetSurface,
-  onDrop: (formattedPaths: string) => void,
+  onDrop: (paths: readonly string[]) => void,
   onHoverChange: (fileCount: number) => void,
   options: TerminalFileDropOptions = {},
 ): () => void {
@@ -280,4 +278,24 @@ export function attachTerminalFileDrop(
     state.dragFileCount = 0;
     setHoverState(state, 0, onHoverChange);
   };
+}
+
+/** Connects an active terminal slot to desktop file drops: the paths are pasted, quoted for its shell. */
+export function attachTerminalFileDrop(
+  target: EventTarget,
+  slot: DropTargetSurface,
+  onDrop: (formattedPaths: string) => void,
+  onHoverChange: (fileCount: number) => void,
+  options: TerminalFileDropOptions = {},
+): () => void {
+  const paste = (paths: readonly string[]): void => {
+    const text = formatDroppedPaths(paths);
+    if (text.length > 0) onDrop(text);
+  };
+  return attachDesktopFileDrop(target, slot, paste, onHoverChange, options);
+}
+
+/** The draft composer's drop indicator. */
+export function attachDropLabel(fileCount: number): string {
+  return fileCount <= 1 ? 'Attach file' : `Attach ${String(fileCount)} files`;
 }

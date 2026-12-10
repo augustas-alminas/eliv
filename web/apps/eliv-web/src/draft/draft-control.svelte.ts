@@ -1,6 +1,8 @@
 /* oxlint-disable prefer-readonly-parameter-types -- reads the live WorkbenchStore and drives its drafts */
 import type { IconName, MenuEntry, Toaster } from 'veil-ui';
 import {
+  canRestoreDiscardedDraft,
+  discardDraftMessage,
   effortChoicesFrom,
   modelChoicesForProfile,
   pickDraftHeading,
@@ -10,6 +12,7 @@ import {
   type ProjectRecord,
   type WorkbenchStore,
 } from '$core';
+import type { AttachmentsControl } from './attachments-control.svelte';
 
 export interface DraftNotice {
   readonly tone: 'fail' | 'warn';
@@ -21,13 +24,15 @@ export interface DraftNotice {
 /** The draft composer's view of the workbench: what is chosen, whether it can start, and what stands in the way. */
 export class DraftControl {
   readonly #store: WorkbenchStore;
+  readonly #files: AttachmentsControl;
   /** The subfolder field is open; resets whenever another draft is loaded. */
   cwdOpen = $state(false);
   /** Rotating heading above the composer; stays fixed while editing a draft. */
   heading = $state(pickDraftHeading());
 
-  constructor(store: WorkbenchStore) {
+  constructor(store: WorkbenchStore, files: AttachmentsControl) {
     this.#store = store;
+    this.#files = files;
   }
 
   readonly working = $derived.by(() => this.#store.drafts.working);
@@ -49,6 +54,8 @@ export class DraftControl {
     this.ready && (this.profile?.harness === 'claude' || this.profile?.harness === 'agy'),
   );
   readonly hasText = $derived(this.working.body.trim() !== '');
+  /** Text or files: what makes the session start with a first prompt rather than bare. */
+  readonly hasContent = $derived.by((): boolean => this.hasText || this.#files.hasFiles);
   readonly showCwd = $derived(this.cwdOpen || this.working.cwd !== '');
   readonly efforts = $derived.by((): readonly EffortChoice[] => effortChoicesFrom(this.#store.termPrefs.modelCatalog));
   readonly models = $derived.by((): readonly ModelChoice[] =>
@@ -56,11 +63,14 @@ export class DraftControl {
   );
   readonly canSend = $derived.by((): boolean => {
     const drafts = this.#store.drafts;
-    return this.ready && !drafts.sending && drafts.overLimit === 0 && (this.takesPrompt || !this.hasText);
+    const idle = !drafts.sending && !this.#files.busy && drafts.overLimit === 0;
+    return this.ready && idle && (this.takesPrompt || !this.hasContent);
   });
-  readonly showSendButton = $derived.by((): boolean => !this.takesPrompt || this.hasText || this.#store.drafts.sending);
-  readonly sendIcon = $derived<IconName>(this.hasText && this.takesPrompt ? 'arrow-up' : 'terminal');
-  readonly sendLabel = $derived(this.hasText && this.takesPrompt ? 'Start session' : 'Open terminal');
+  readonly showSendButton = $derived.by(
+    (): boolean => !this.takesPrompt || this.hasContent || this.#store.drafts.sending,
+  );
+  readonly sendIcon = $derived<IconName>(this.hasContent && this.takesPrompt ? 'arrow-up' : 'terminal');
+  readonly sendLabel = $derived(this.hasContent && this.takesPrompt ? 'Start session' : 'Open terminal');
 
   /**
    * `Claude Opus · High`, `Pi · sonnet`: the profile, the model when one was picked, the effort when one was picked.
@@ -102,6 +112,9 @@ export class DraftControl {
           },
         },
       };
+    }
+    if (!this.takesPrompt && this.#files.hasFiles) {
+      return { tone: 'warn', text: `${profile.label} takes no attachments. Remove them, or pick another profile.` };
     }
     if (!this.takesPrompt && this.hasText) {
       return { tone: 'warn', text: `${profile.label} takes no prompt. Clear the text, or pick another profile.` };
@@ -151,7 +164,12 @@ export class DraftControl {
     this.cwdOpen = false;
     void drafts.discardActive().then((removed) => {
       if (removed === null) return;
-      toaster.show('Draft discarded', {
+      const message = discardDraftMessage(removed);
+      if (!canRestoreDiscardedDraft(removed)) {
+        toaster.show(message);
+        return;
+      }
+      toaster.show(message, {
         label: 'Undo',
         act: () => {
           void drafts.restore(removed).then((restored) => {
@@ -162,12 +180,13 @@ export class DraftControl {
     });
   }
 
-  /** The `+` menu: where the session starts, importing instead, and discarding. */
+  /** The `+` menu: attaching files, where the session starts, importing instead, and discarding. */
   menuEntries(toaster: Toaster): readonly MenuEntry[] {
     const store = this.#store;
     const project = this.project;
     const entries: MenuEntry[] = [];
-    if (this.takesPrompt && !this.hasText) {
+    if (this.takesPrompt) entries.push({ label: 'Attach files…', icon: 'upload', act: this.#files.pick });
+    if (this.takesPrompt && !this.hasContent) {
       entries.push({
         label: 'Open bare terminal',
         icon: 'terminal',
@@ -197,7 +216,7 @@ export class DraftControl {
       label: 'Discard draft',
       icon: 'trash',
       danger: true,
-      ...(this.hasText ? {} : { disabled: true }),
+      ...(this.hasContent ? {} : { disabled: true }),
       act: () => {
         this.discard(toaster);
       },

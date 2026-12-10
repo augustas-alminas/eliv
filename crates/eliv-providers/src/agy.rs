@@ -235,6 +235,7 @@ impl HarnessProvider for AgyProvider {
         }
         args.extend(profile.interactive_args.iter().cloned());
         args.extend(ctx.project_args.iter().cloned());
+        args.extend(ctx.attachment_dir_args());
 
         SpawnSpec {
             program,
@@ -260,6 +261,7 @@ impl HarnessProvider for AgyProvider {
         }
         args.extend(profile.interactive_args.iter().cloned());
         args.extend(ctx.project_args.iter().cloned());
+        args.extend(ctx.attachment_dir_args());
 
         SpawnSpec {
             program,
@@ -1049,6 +1051,7 @@ mod tests {
             eliv_exe: None,
             project_args: &[],
             project_env: &std::collections::BTreeMap::new(),
+            attachment_dir: None,
         };
         assert_eq!(AgyProvider.launch_prompt_delivery(), LaunchPromptDelivery::Argument);
         let bare = AgyProvider.build_interactive_spec(&profile, &ctx, None);
@@ -1525,6 +1528,7 @@ mod tests {
             eliv_exe: None,
             project_args: &[],
             project_env: &empty_env,
+            attachment_dir: None,
         };
         let profile = ProfileConfig::starter_for(HarnessKind::Agy);
 
@@ -1586,6 +1590,7 @@ mod tests {
         proj_env.insert("AGY_CLI_OSC7501".to_string(), "off".to_string());
         let proj_ctx = SessionContext {
             project_env: &proj_env,
+            attachment_dir: None,
             ..ctx
         };
         let over_project = provider.build_interactive_spec(&profile, &proj_ctx, None);

@@ -1,3 +1,4 @@
+pub mod attachments;
 pub mod compaction;
 pub mod companions;
 pub mod delegation;
@@ -89,6 +90,7 @@ pub async fn serve(options: ServeOptions) -> Result<()> {
     pulls::spawn_startup_refresh(&state);
     compaction::spawn_sweep(&state);
     titles::spawn_startup_sweep(&state);
+    attachments::spawn_startup_sweep(&state);
     search::spawn_indexer(&state);
     let ui_dir = options.ui_dir.or_else(discover_ui_dir);
     state.delegations.spawn_idle_child_sweeper(&state);
