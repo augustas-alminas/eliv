@@ -76,64 +76,71 @@ function currentSessionCommands(
   return out;
 }
 
+function goCommand(
+  id: string,
+  label: string,
+  icon: NonNullable<PaletteCommand['icon']>,
+  act: () => void,
+  extra?: Readonly<{ keys?: readonly string[]; words?: readonly string[] }>,
+): PaletteCommand {
+  return { id, label, group: 'Go to', icon, act, ...extra };
+}
+
 function settingsNavCommands(store: WorkbenchStore): readonly PaletteCommand[] {
-  const group = 'Go to';
   return [
-    {
-      id: 'go:settings',
-      label: 'Settings',
-      group,
-      icon: 'sliders',
-      words: ['projects', 'profiles', 'harnesses', 'terminal'],
-      act: () => {
+    goCommand(
+      'go:settings',
+      'Settings',
+      'sliders',
+      () => {
         store.openSettings();
       },
-    },
-    {
-      id: 'go:profiles',
-      label: 'Manage profiles',
-      group,
-      icon: 'sliders',
-      words: ['claude', 'agy', 'pi', 'shell', 'cli', 'presets', 'harnesses'],
-      act: () => {
+      { words: ['projects', 'profiles', 'harnesses', 'terminal'] },
+    ),
+    goCommand(
+      'go:profiles',
+      'Manage profiles',
+      'sliders',
+      () => {
         store.openSettings('profiles');
       },
-    },
+      { words: ['claude', 'agy', 'pi', 'shell', 'cli', 'presets', 'harnesses'] },
+    ),
   ];
 }
 
 function navigationCommands(store: WorkbenchStore): readonly PaletteCommand[] {
-  const group = 'Go to';
   return [
-    {
-      id: 'go:new',
-      label: 'New session…',
-      group,
-      icon: 'plus',
-      keys: ['Ctrl', 'N'],
-      act: () => {
+    goCommand(
+      'go:new',
+      'New session…',
+      'plus',
+      () => {
         store.openNewSession();
       },
-    },
-    {
-      id: 'go:overview',
-      label: 'Overview',
-      group,
-      icon: 'activity',
-      act: () => {
-        store.openOverview();
+      { keys: ['Ctrl', 'N'] },
+    ),
+    goCommand('go:overview', 'Overview', 'activity', () => {
+      store.openOverview();
+    }),
+    goCommand(
+      'go:usage',
+      'Usage',
+      'activity',
+      () => {
+        store.openUsage();
       },
-    },
-    {
-      id: 'go:search',
-      label: 'Search transcripts…',
-      group,
-      icon: 'search',
-      words: ['find', 'grep', 'history'],
-      act: () => {
+      { keys: ['Ctrl', 'U'], words: ['tokens', 'cost', 'cache', 'pricing', 'analytics', 'spend'] },
+    ),
+    goCommand(
+      'go:search',
+      'Search transcripts…',
+      'search',
+      () => {
         store.view = 'search';
       },
-    },
+      { words: ['find', 'grep', 'history'] },
+    ),
     ...settingsNavCommands(store),
     ...desktopUpdateCommands(store),
   ];

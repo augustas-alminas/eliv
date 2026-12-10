@@ -362,15 +362,37 @@
         <Status tone={desktopUpdates.isApplying ? 'info' : 'warn'}>{desktopUpdates.isApplying ? 'Restarting to update…' : 'Reconnecting…'}</Status>
       </div>
     {/if}
-    <button
-      class="eliv-rail-foot-btn"
-      type="button"
-      data-active={store.view === 'settings' ? '' : undefined}
-      onclick={() => store.openSettings()}
-    >
-      <Icon name="sliders" />
-      <span>Settings</span>
-    </button>
+    <div class="eliv-rail-foot-row">
+      <button
+        class="eliv-rail-foot-btn"
+        type="button"
+        data-active={store.view === 'settings' ? '' : undefined}
+        onclick={() => store.openSettings()}
+      >
+        <Icon name="sliders" />
+        <span>Settings</span>
+      </button>
+      <button
+        class="eliv-rail-foot-icon"
+        type="button"
+        title="Usage (Ctrl+U)"
+        aria-label="Usage"
+        data-active={store.view === 'usage' ? '' : undefined}
+        onclick={() => store.openUsage()}
+      >
+        <svg
+          class="eliv-rail-usage-glyph"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.4"
+          stroke-linecap="round"
+          aria-hidden="true"
+        >
+          <path d="M3.5 12.5V8.5M8 12.5V3.5M12.5 12.5V6" />
+        </svg>
+      </button>
+    </div>
   </footer>
 </aside>
 

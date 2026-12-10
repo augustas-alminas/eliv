@@ -76,6 +76,7 @@ export interface EventStoreState {
   previewRevisions: Readonly<Record<string, number>>;
   previewJumpSeq: number;
   delegationRevision: number;
+  usageRevision: number;
   readonly selectedSessionId: string | null;
 }
 
@@ -159,6 +160,8 @@ export function applyWorkbenchEvent(state: EventStoreState, event: ServerEvent, 
     state.previewRevisions = { ...state.previewRevisions, [key]: event.mtime_ms || Date.now() };
   } else if (event.type === 'delegation.updated') {
     applyDelegationUpdated(state, event);
+  } else if (event.type === 'usage.updated') {
+    state.usageRevision += 1;
   }
 }
 

@@ -1,12 +1,54 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { Button, CopyButton, Tag, Time, useToaster } from 'veil-ui';
-  import { HarnessMark, pathBaseName, projectRelativePath, useWorkbench, type SessionView } from '$core';
+  import {
+    formatCachePercent,
+    formatCompactTokens,
+    formatUsd,
+    HarnessMark,
+    pathBaseName,
+    projectRelativePath,
+    useWorkbench,
+    type SessionUsageSummary,
+    type SessionView,
+  } from '$core';
 
   let { session }: { session: SessionView } = $props();
 
   const store = useWorkbench();
   const toaster = useToaster();
   let restarting = $state(false);
+  let usage = $state<SessionUsageSummary | null>(null);
+
+  const sessionId = $derived(session.id);
+  const sessionHarness = $derived(session.harness);
+
+  $effect(() => {
+    const id = sessionId;
+    const harness = sessionHarness;
+    void store.usageRevision;
+    if (harness === 'shell') {
+      usage = null;
+      return;
+    }
+    untrack(() => {
+      if (usage !== null && usage.session_id !== id) {
+        usage = null;
+      }
+    });
+    let cancelled = false;
+    void store.api.usage
+      .sessionUsage(id)
+      .then((res) => {
+        if (!cancelled) usage = res;
+      })
+      .catch(() => {
+        if (!cancelled) usage = null;
+      });
+    return () => {
+      cancelled = true;
+    };
+  });
 
   const projectRoot = $derived(store.projectById.get(session.project_id)?.root_path ?? null);
   // '' is the project root; null is a folder outside the project, shown whole.
@@ -107,6 +149,46 @@
         <Button variant="ghost" size="sm" onclick={() => store.setSessionMode('transcript')}>Open</Button>
       {/if}
       <CopyButton text={session.transcript_path} label="Copy transcript path" />
+    </dd>
+  {/if}
+
+  {#if usage !== null && usage.available && usage.session_id === sessionId}
+    {@const ut = usage.totals}
+    {@const modelList = usage.models.map((m) => m.model).join(', ')}
+    {#if modelList !== ''}
+      <dt class="eliv-ss-dt">Model</dt>
+      <dd class="eliv-ss-dd">
+        <span class="eliv-ss-dd-text" title={modelList}>{usage.primary_model ?? modelList}</span>
+      </dd>
+    {/if}
+
+    <dt class="eliv-ss-dt">Tokens</dt>
+    <dd class="eliv-ss-dd">
+      <span
+        class="eliv-ss-dd-text"
+        title={`${formatCompactTokens(ut.uncached_input_tokens)} uncached · ${formatCompactTokens(ut.cache_read_tokens)} cache read · ${formatCompactTokens(ut.cache_write_tokens)} cache write · ${formatCompactTokens(ut.output_tokens)} out`}
+      >
+        {formatCompactTokens(ut.total_tokens)}
+      </span>
+      <span class="eliv-ss-dd-sub">{formatCompactTokens(ut.output_tokens)} out</span>
+    </dd>
+
+    {#if ut.cache_read_tokens > 0 || ut.cache_write_tokens > 0}
+      <dt class="eliv-ss-dt">Cache hit</dt>
+      <dd class="eliv-ss-dd">
+        <span class="eliv-ss-dd-text eliv-ss-dd-ok">{formatCachePercent(ut.cache_hit_rate)}</span>
+        {#if ut.cache_savings_usd > 0}
+          <span class="eliv-ss-dd-sub">{formatUsd(ut.cache_savings_usd)} saved</span>
+        {/if}
+      </dd>
+    {/if}
+
+    <dt class="eliv-ss-dt">Est. cost</dt>
+    <dd class="eliv-ss-dd">
+      <span class="eliv-ss-dd-text">
+        {ut.cost_usd > 0 || ut.unpriced_tokens === 0 ? formatUsd(ut.cost_usd) : 'Unpriced'}
+      </span>
+      <span class="eliv-ss-dd-sub">· {ut.turns} {ut.turns === 1 ? 'turn' : 'turns'}</span>
     </dd>
   {/if}
 </dl>

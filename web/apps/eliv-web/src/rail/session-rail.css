@@ -547,11 +547,19 @@
   padding: var(--vl-space-half) var(--vl-space-2) 0;
 }
 
+.eliv-rail-foot-row {
+  display: flex;
+  align-items: center;
+  gap: var(--vl-space-1);
+  min-width: 0;
+}
+
 .eliv-rail-foot-btn {
+  flex: 1;
   display: flex;
   align-items: center;
   gap: var(--vl-space-2);
-  width: 100%;
+  min-width: 0;
   height: 30px;
   padding: 0 var(--vl-space-2);
   border: 0;
@@ -560,20 +568,45 @@
   color: var(--vl-ink-2);
   font: var(--vl-type-label-sm);
   text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
   cursor: pointer;
 }
 
-.eliv-rail-foot-btn:hover {
+.eliv-rail-foot-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--vl-radius-sm);
+  background: transparent;
+  color: var(--vl-ink-3);
+  cursor: pointer;
+}
+
+.eliv-rail-usage-glyph {
+  width: 15px;
+  height: 15px;
+}
+
+.eliv-rail-foot-btn:hover,
+.eliv-rail-foot-icon:hover {
   background: var(--vl-hover);
   color: var(--vl-ink);
 }
 
-.eliv-rail-foot-btn[data-active] {
+.eliv-rail-foot-btn[data-active],
+.eliv-rail-foot-icon[data-active] {
   background: var(--vl-selected);
   color: var(--vl-ink);
 }
 
-.eliv-rail-foot-btn:focus-visible {
+.eliv-rail-foot-btn:focus-visible,
+.eliv-rail-foot-icon:focus-visible {
   outline: var(--vl-focus-width) solid var(--vl-focus);
   outline-offset: -2px;
 }
@@ -655,6 +688,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .eliv-rail-foot-btn,
+  .eliv-rail-foot-icon,
   .eliv-rail-split-head,
   .eliv-rail-group-head,
   .eliv-rail-drawer-toggle,
