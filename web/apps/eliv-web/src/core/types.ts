@@ -20,7 +20,7 @@ export type DelegationState = 'queued' | 'running' | 'replied' | 'failed' | 'can
 export type TitleSource = 'auto' | 'user';
 export type FileSource = 'hook' | 'cli_open' | 'terminal_link';
 export type PreviewKind = 'html' | 'markdown' | 'image' | 'code' | 'binary';
-export type MainView = 'overview' | 'terminal' | 'settings' | 'search' | 'draft';
+export type MainView = 'overview' | 'terminal' | 'settings' | 'search' | 'draft' | 'usage';
 export type RailMode = 'flat' | 'grouped';
 export type ProjectBadgeTone = 'info' | 'accent' | 'ok' | 'warn';
 export type SettingsTab = 'projects' | 'profiles' | 'terminal' | 'general';
@@ -294,7 +294,8 @@ export type ServerEvent =
       readonly queued_messages: number;
       readonly user_stepped_in: boolean;
       readonly finished_at: number | null;
-    };
+    }
+  | { readonly type: 'usage.updated' };
 
 export type PtyServerControl =
   | { readonly type: 'replay_start'; readonly cols: number; readonly rows: number; readonly truncated: boolean }

@@ -487,6 +487,17 @@
   white-space: nowrap;
 }
 
+.eliv-ss-dd-ok {
+  color: var(--vl-ok-ink);
+}
+
+.eliv-ss-dd-sub {
+  font: var(--vl-type-meta);
+  color: var(--vl-ink-3);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .eliv-ss-prs {
   display: grid;
   gap: var(--vl-space-1);

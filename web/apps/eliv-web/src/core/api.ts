@@ -50,6 +50,7 @@ import { defaultBaseUrl, requestJson, requestVoid, toWsBase } from './api-transp
 import { AttachmentsApi } from './attachments-api';
 import { PreferencesApi } from './preferences-api';
 import { ProfileUpdatesApi } from './profile-updates-api';
+import { UsageApi } from './usage-api';
 
 export type * from './api-inputs';
 
@@ -59,12 +60,14 @@ export class ApiClient {
   readonly prefs: PreferencesApi;
   readonly profileUpdates: ProfileUpdatesApi;
   readonly attachments: AttachmentsApi;
+  readonly usage: UsageApi;
 
   constructor(baseUrl: string = defaultBaseUrl()) {
     this.#baseUrl = baseUrl.replace(/\/+$/u, '');
     this.prefs = new PreferencesApi(this.#baseUrl);
     this.profileUpdates = new ProfileUpdatesApi(this.#baseUrl);
     this.attachments = new AttachmentsApi(this.#baseUrl);
+    this.usage = new UsageApi(this.#baseUrl);
   }
 
   wsEventsUrl(): string {

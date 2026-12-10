@@ -6,7 +6,10 @@ pub mod pi;
 #[cfg(test)]
 mod project_launch_tests;
 pub mod shell;
+pub mod usage;
 pub mod util;
+
+pub use usage::UsageTranscriptFile;
 
 use eliv_core::config::{ProfileConfig, expand_tilde, normalize_path};
 use eliv_core::error::Result;
@@ -341,6 +344,27 @@ pub trait HarnessProvider: Send + Sync {
             summary: None,
             checked_at: now_ms(),
         }
+    }
+
+    /// Canonical local config/data directory where this profile stores transcripts.
+    fn usage_config_dir(&self, profile: &ProfileConfig) -> Option<PathBuf> {
+        usage::usage_config_dir_for(self.kind(), profile)
+    }
+
+    /// Read-only discovery of all local transcript files (including subagent logs) for usage indexing.
+    fn discover_usage_files(&self, _profile: &ProfileConfig) -> Vec<UsageTranscriptFile> {
+        Vec::new()
+    }
+
+    /// Parses one slice of transcript lines into deduplicated local usage events.
+    fn parse_usage_lines(
+        &self,
+        _lines: &[String],
+        _base_line: u64,
+        _is_subagent: bool,
+        _fallback_ts_ms: i64,
+    ) -> Vec<eliv_core::usage::UsageEvent> {
+        Vec::new()
     }
 
     /// CLI arguments used to query the installed binary version (e.g. `["--version"]`), or `None` when unsupported.

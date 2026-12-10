@@ -351,7 +351,7 @@ impl HarnessProvider for PiProvider {
             supports_transcript: true,
             supports_delegation: true,
             supports_import: true,
-            supports_usage: false,
+            supports_usage: true,
         }
     }
 
@@ -656,6 +656,20 @@ impl HarnessProvider for PiProvider {
         Some(NativeTitleProbe { title, cursor })
     }
 
+    fn discover_usage_files(&self, profile: &ProfileConfig) -> Vec<crate::UsageTranscriptFile> {
+        crate::usage::discover_pi_usage_files(profile)
+    }
+
+    fn parse_usage_lines(
+        &self,
+        lines: &[String],
+        base_line: u64,
+        _is_subagent: bool,
+        fallback_ts_ms: i64,
+    ) -> Vec<eliv_core::usage::UsageEvent> {
+        crate::usage::parse_pi_usage_lines(lines, base_line, fallback_ts_ms)
+    }
+
     fn parse_transcript_lines(
         &self,
         session_id: &str,
@@ -667,6 +681,8 @@ impl HarnessProvider for PiProvider {
         let mut suggested_title: Option<String> = None;
         let mut total_in = 0u64;
         let mut total_out = 0u64;
+        let mut total_cache_read = 0u64;
+        let mut total_cache_write = 0u64;
 
         for (idx, line) in lines.iter().enumerate() {
             let Ok(v) = serde_json::from_str::<Value>(line) else {
@@ -733,8 +749,11 @@ impl HarnessProvider for PiProvider {
                         model = Some(m.to_string());
                     }
                     if let Some(usage) = msg.get("usage") {
-                        total_in += usage.get("input").and_then(Value::as_u64).unwrap_or(0);
-                        total_out += usage.get("output").and_then(Value::as_u64).unwrap_or(0);
+                        let t = crate::usage::extract_pi_tokens(usage);
+                        total_in += t.total_prompt();
+                        total_cache_read += t.cache_read;
+                        total_cache_write += t.cache_write_total();
+                        total_out += t.output;
                     }
                     let blocks = parse_pi_assistant_blocks(msg.get("content"));
                     if !blocks.is_empty() {
@@ -777,6 +796,8 @@ impl HarnessProvider for PiProvider {
             suggested_title_is_custom,
             total_input_tokens: total_in,
             total_output_tokens: total_out,
+            total_cache_read_tokens: total_cache_read,
+            total_cache_write_tokens: total_cache_write,
             total_items,
             start_index: 0,
             has_more: false,
@@ -824,7 +845,7 @@ fn pi_settle_outcome(payload: &Value) -> PiSettleOutcome {
     PiSettleOutcome::Failed(message)
 }
 
-fn pi_sessions_dir(profile: Option<&ProfileConfig>) -> Option<PathBuf> {
+pub(crate) fn pi_sessions_dir(profile: Option<&ProfileConfig>) -> Option<PathBuf> {
     if let Some(explicit) = profile.and_then(|p| p.env.get("PI_CODING_AGENT_DIR")) {
         return Some(PathBuf::from(expand_tilde(explicit)).join("sessions"));
     }

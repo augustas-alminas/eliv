@@ -113,6 +113,38 @@ export function startDragWidth(
   handle?.addEventListener('lostpointercapture', finish);
 }
 
+export function buildWorkbenchLayout(
+  host: ResizableWorkbenchTarget & {
+    readonly viewportWidth: number;
+    readonly railCustomized: boolean;
+    readonly previewOpen: boolean;
+    readonly previewWidth: number;
+    readonly previewRatio: number | null;
+    readonly previewIsWide: boolean;
+    readonly sessionSidebarOpen: boolean;
+    readonly sessionWidth: number;
+    readonly sessionCustomized: boolean;
+    readonly activeSheet: SheetPaneId | null;
+    readonly termPrefs: { readonly wideLayout: string };
+  },
+): WorkbenchLayoutResult {
+  return computeWorkbenchLayout({
+    viewport: host.viewportWidth,
+    railOpen: !host.railCollapsed,
+    railWidth: host.railWidth,
+    railCustomized: host.railCustomized,
+    previewOpen: host.view === 'terminal' && host.previewOpen,
+    previewWidth: host.previewWidth,
+    previewRatio: host.previewRatio,
+    previewWide: host.previewIsWide,
+    sessionOpen: host.view === 'terminal' && host.sessionSidebarOpen,
+    sessionWidth: host.sessionWidth,
+    sessionCustomized: host.sessionCustomized,
+    activeSheet: host.activeSheet,
+    fillSoloTerminal: host.termPrefs.wideLayout === 'fill',
+  });
+}
+
 export interface ResizableWorkbenchTarget {
   readonly view: string;
   readonly selectedSessionId: string | null;

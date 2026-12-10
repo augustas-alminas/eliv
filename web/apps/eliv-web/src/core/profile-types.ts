@@ -19,6 +19,7 @@ export interface ProfilePublic {
   readonly is_batch_shim?: boolean;
   readonly hook_mode: HookMode;
   readonly supports_import: boolean;
+  readonly supports_usage?: boolean;
   readonly supports_delegation: boolean;
   readonly allow_delegation: boolean;
   readonly model: string | null;

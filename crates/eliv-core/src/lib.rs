@@ -14,6 +14,8 @@ pub mod search;
 pub mod titles;
 pub mod transcript;
 pub mod types;
+pub mod usage;
+pub mod usage_pricing;
 pub mod workspace;
 
 pub use attachments::AttachmentRecord;

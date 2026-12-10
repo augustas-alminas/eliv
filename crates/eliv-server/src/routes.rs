@@ -139,7 +139,15 @@ pub fn router(state: Arc<AppState>, ui_dir: Option<PathBuf>) -> Router {
         .route("/api/sessions/{id}/changes", get(get_session_changes))
         .route("/api/sessions/{id}/diff", get(get_session_diff))
         .route("/api/sessions/{id}/transcript", get(get_session_transcript))
+        .route("/api/sessions/{id}/usage", get(crate::usage::get_session_usage))
         .route("/api/search", get(search_transcripts))
+        .route("/api/usage/summary", get(crate::usage::get_usage_summary))
+        .route(
+            "/api/usage/config",
+            get(crate::usage::get_usage_config).patch(crate::usage::patch_usage_config),
+        )
+        .route("/api/usage/refresh", post(crate::usage::refresh_usage))
+        .route("/api/usage/pricing-catalog", get(crate::usage::get_pricing_catalog))
         .route(
             "/api/sessions/{id}/terminals",
             get(crate::companions::list_session_terminals)
@@ -1340,6 +1348,7 @@ async fn import_session(
     crate::pulls::spawn_reindex_and_match(&state);
     crate::compaction::spawn_sweep(&state);
     state.search.request_sweep();
+    state.usage.request_sweep();
     Ok((StatusCode::CREATED, Json(view)))
 }
 
@@ -1541,6 +1550,7 @@ async fn import_sessions_batch(
         crate::pulls::spawn_reindex_and_match(&state);
         crate::compaction::spawn_sweep(&state);
         state.search.request_sweep();
+        state.usage.request_sweep();
     }
 
     Ok(Json(ImportBatchResult {
@@ -2761,6 +2771,7 @@ async fn ingest_hook(
         // A turn just ended: the agent may have pushed a branch or opened a pull request.
         crate::pulls::spawn_pr_refresh(&state, refresh_sid.clone(), PrRefresh::TurnEnded);
         state.search.request_session(&refresh_sid);
+        state.usage.request_session(&refresh_sid);
         state.spawn_git_refresh(refresh_sid, cwd);
     }
     Ok(Json(hook_output.unwrap_or_else(|| serde_json::json!({}))))

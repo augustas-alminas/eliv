@@ -22,7 +22,7 @@ import * as sp from './store-preferences';
 import { TerminalPrefsStore } from './terminal-prefs.svelte';
 import type * as t from './types';
 import { UnreadDoneStore } from './unread-done.svelte';
-import { computeWorkbenchLayout, type SheetPaneId, type WorkbenchLayoutResult } from './workbench-layout';
+import { type SheetPaneId, type WorkbenchLayoutResult } from './workbench-layout';
 
 export class WorkbenchStore {
   readonly api: ApiClient;
@@ -47,6 +47,7 @@ export class WorkbenchStore {
   previewRevisions = $state.raw<Readonly<Record<string, number>>>({});
   previewJumpSeq = $state(0);
   delegationRevision = $state(0);
+  usageRevision = $state(0);
 
   view = $state<t.MainView>('overview');
   settingsTab = $state<t.SettingsTab>('projects');
@@ -102,23 +103,7 @@ export class WorkbenchStore {
   readonly previewOpen = $derived(this.activeSessionUi?.previewOpen ?? false);
   readonly previewIsWide = $derived(this.activeSessionUi?.previewWide ?? false);
   readonly previewWidth = $derived(this.activeSessionUi?.previewWidth ?? this.defaultPreviewWidth);
-  readonly workbenchLayout = $derived<WorkbenchLayoutResult>(
-    computeWorkbenchLayout({
-      viewport: this.viewportWidth,
-      railOpen: !this.railCollapsed,
-      railWidth: this.railWidth,
-      railCustomized: this.railCustomized,
-      previewOpen: this.view === 'terminal' && this.previewOpen,
-      previewWidth: this.previewWidth,
-      previewRatio: this.previewRatio,
-      previewWide: this.previewIsWide,
-      sessionOpen: this.view === 'terminal' && this.sessionSidebarOpen,
-      sessionWidth: this.sessionWidth,
-      sessionCustomized: this.sessionCustomized,
-      activeSheet: this.activeSheet,
-      fillSoloTerminal: this.termPrefs.wideLayout === 'fill',
-    }),
-  );
+  readonly workbenchLayout = $derived<WorkbenchLayoutResult>(layout.buildWorkbenchLayout(this));
   readonly openTabs = $derived(uiState.resolveOpenTabs(this.activeSessionUi));
   readonly activeTab = $derived(uiState.resolveActiveTab(this.activeSessionUi));
   readonly fileTreeRoot = $derived(this.activeSessionUi?.treeRoot ?? null);
@@ -162,7 +147,13 @@ export class WorkbenchStore {
     this.activeSheet = null;
   }
   openOverview(): void {
-    this.view = 'overview';
+    this.#openTopView('overview');
+  }
+  openUsage(): void {
+    this.#openTopView('usage');
+  }
+  #openTopView(next: 'overview' | 'usage'): void {
+    this.view = next;
     if (this.activeSheet === 'rail') this.activeSheet = null;
   }
   /** With no tab, a project whose hook needs a sync is shown first. */

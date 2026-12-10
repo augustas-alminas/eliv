@@ -26,6 +26,7 @@
   import { SettingsPane } from '../settings';
   import { TerminalInstance, TerminalPane } from '../terminal';
   import { TranscriptView } from '../transcript';
+  import { UsagePane } from '../usage';
   import TitleBar from './TitleBar.svelte';
   import WorkbenchPalette from './WorkbenchPalette.svelte';
   import './workbench.css';
@@ -85,6 +86,11 @@
     if (mod && !event.altKey && !event.shiftKey && key === 'n') {
       event.preventDefault();
       store.openNewSession();
+      return;
+    }
+    if (mod && !event.altKey && !event.shiftKey && key === 'u') {
+      event.preventDefault();
+      store.openUsage();
       return;
     }
     if (mod && !event.altKey && !event.shiftKey && event.code === 'Backquote' && store.view === 'terminal') {
@@ -150,6 +156,8 @@
             <SearchPane />
           {:else if store.view === 'draft'}
             <DraftPane />
+          {:else if store.view === 'usage'}
+            <UsagePane />
           {/if}
           <TerminalPane visible={store.view === 'terminal'}>
             {#snippet transcript()}

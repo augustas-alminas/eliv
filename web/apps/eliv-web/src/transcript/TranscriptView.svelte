@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { Button, Empty, Icon, Time, useToaster } from 'veil-ui';
-  import { CompactedMark, groupTurnBlocks, HarnessMark, parseOsc8Link, useWorkbench } from '$core';
+  import { CompactedMark, formatCachePercent, groupTurnBlocks, HarnessMark, parseOsc8Link, useWorkbench } from '$core';
   import { renderMarkdown } from './markdown';
   import {
     formatTokenCount,
@@ -142,6 +142,12 @@
                   <span>
                     {formatTokenCount(ctrl.doc.total_input_tokens)} in / {formatTokenCount(ctrl.doc.total_output_tokens)}
                     out
+                  </span>
+                {/if}
+                {#if (ctrl.doc.total_cache_read_tokens ?? 0) > 0 && ctrl.doc.total_input_tokens > 0}
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {formatCachePercent((ctrl.doc.total_cache_read_tokens ?? 0) / ctrl.doc.total_input_tokens)} cache
                   </span>
                 {/if}
               </div>

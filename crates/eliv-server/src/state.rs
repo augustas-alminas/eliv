@@ -386,6 +386,8 @@ pub struct AppState {
     pub session_attention: Mutex<HashMap<String, SessionAttention>>,
     /// The transcript search index and its worker's queue (`search.rs`).
     pub search: crate::search::SearchService,
+    /// Local token usage & estimated API cost index and its worker's queue (`usage.rs`).
+    pub usage: crate::usage::UsageService,
     /// Sessions' pull requests, fetched through `gh` (`pulls.rs`).
     pub prs: crate::pulls::PullRequestCache,
     /// First prompts waiting for a harness's extension to collect them (`drafts.rs`).
@@ -423,6 +425,7 @@ impl AppState {
         let compactions = db.list_session_compactions().unwrap_or_default();
         let session_attention = db.list_session_attention().unwrap_or_default();
         let search = crate::search::SearchService::new(&data_dir);
+        let usage = crate::usage::UsageService::new(&data_dir);
         Self {
             config,
             config_path,
@@ -447,6 +450,7 @@ impl AppState {
             title_probe_gen: Mutex::new(HashMap::new()),
             session_attention: Mutex::new(session_attention),
             search,
+            usage,
             prs: crate::pulls::PullRequestCache::default(),
             launch_prompts: Arc::new(crate::drafts::LaunchPrompts::default()),
             binary_versions: crate::profile_versions::BinaryVersionCache::default(),

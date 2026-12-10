@@ -385,4 +385,8 @@ export {
   type UpdatableBinaryGroup,
 } from './profile-update-helpers';
 export { ProfileUpdatesStore, type ProfileListHost, type ProfileUpdatesApiHost } from './profile-updates.svelte';
+export { UsageApi } from './usage-api';
+export * from './usage-chart-math';
+export * from './usage-helpers';
+export type * from './usage-types';
 export type * from './types';

@@ -50,6 +50,8 @@ export interface TranscriptDocument {
   readonly suggested_title: string | null;
   readonly total_input_tokens: number;
   readonly total_output_tokens: number;
+  readonly total_cache_read_tokens?: number;
+  readonly total_cache_write_tokens?: number;
   readonly total_items: number;
   readonly start_index: number;
   readonly has_more: boolean;

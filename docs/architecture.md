@@ -34,10 +34,11 @@ eliv/
 │   ├── eliv-core/          # Domain models, config.toml loader, SQLite store & migrations,
 │   │                       # transcript document types, lock-free git status/diff probe,
 │   │                       # workspace layouts & attribution (workspace.rs), read-only `gh` (github.rs),
-│   │                       # transcript search index (search.rs, `search.db`)
+│   │                       # transcript search index (search.rs, `search.db`),
+│   │                       # local token usage store & repo-bundled pricing catalog (usage.rs, usage_pricing.rs, data/model_prices.json, `usage.db`)
 │   ├── eliv-providers/     # Per-provider crate (claude, agy, pi, shell): HarnessProvider trait,
 │   │                       # SpawnSpec builders, ephemeral/project-local hooks, git info/exclude,
-│   │                       # JSONL transcript parsers, usage probe extension point
+│   │                       # JSONL transcript parsers, read-only local token/cache parsers (usage.rs)
 │   ├── eliv-pty/           # portable-pty (ConPTY / POSIX) lifecycle, unattached DSR auto-reply,
 │   │                       # 64 KiB reader, resize deduplication, bounded reconnect ring buffer
 │   ├── eliv-delegate/      # Pure delegation run state machine, inbox bookkeeping, preamble & framing
@@ -46,7 +47,8 @@ eliv/
 │   │                       # scoped preview API, non-recursive notify file watcher, static UI serving,
 │   │                       # pull request caches (pulls.rs), compaction state (compaction.rs),
 │   │                       # native title sync (titles.rs), transcript search (search.rs),
-│   │                       # per-project settings (projects.rs), companion terminals (companions.rs)
+│   │                       # local usage indexer & API (usage.rs), per-project settings (projects.rs),
+│   │                       # companion terminals (companions.rs)
 │   └── eliv-cli/           # Thin `eliv` binary (synchronous Tokio-free `eliv hook`, `delegate`, `runs`)
 ├── web/                    # Svelte 5 pnpm workspace (Veil design system + web frontend)
 │   ├── spec/               # Design principles, component map, OKLCH token generator
@@ -243,7 +245,7 @@ CREATE TABLE profiles (
 
 -- Rust-owned preferences, workbench UI state, per-session UI state, and attention flags
 CREATE TABLE kv_state (
-    key        TEXT PRIMARY KEY,     -- 'preferences' | 'workbench_state'
+    key        TEXT PRIMARY KEY,     -- 'preferences' | 'workbench_state' | 'usage_config'
     value_json TEXT NOT NULL,
     updated_at INTEGER NOT NULL
 );
@@ -316,6 +318,12 @@ A project's `layout`, `base_branches`, and `actions` come from the SQLite column
 - **Incremental and bounded:** a per-session cursor (`path`, `bytes`, `lines`) is committed with each 8 MiB chunk, so a transcript is read once, never held in memory whole, and a stopped daemon resumes where the index ends. A file that shrank or moved is indexed again from the start; an unfinished last line waits for the next read. Reads happen in a startup sweep (most recently active sessions first), after an import, and 1.5 s after a turn ends; a deleted session's rows are dropped.
 - **Queries** use a second connection, so they are answered while the first backfill runs: one `MATCH` over at most 20,000 rows grouped by session, then the bodies of only the rows shown. Initial backfill indexes hundreds of sessions in seconds on release builds, and specific substring queries complete in single-digit milliseconds.
 
+### Local Token Usage & Cost Index
+- **Separate SQLite store (`<data_dir>/usage.db`):** `eliv_core::usage` stores normalized file metadata and cursors (`usage_files`), deduplicated per-turn events (`usage_events`), and 15-minute aggregate rollups (`usage_rollups`, exact for all IANA timezone offsets including half-hour and quarter-hour zones) in its own WAL database beside `eliv.db` and `search.db`. Keeping usage history in `usage.db` prevents write contention with hooks, preserves long-term history across schema migrations and harness log pruning (e.g. Claude Code's 30-day default cleanup), and answers uncached multi-month summary queries in milliseconds. Retention is configurable (`Unlimited` by default, or `365` / `92` / `30` days, with confirmation before shortening).
+- **Strictly local and read-only:** `eliv-server/src/usage.rs` scans only local transcript files for ELIV-tracked sessions and, when opted in per profile (`kv_state["usage_config"]`), each profile's harness config directory (`claude`, `agy`, `pi`). It never reads credentials or OAuth tokens and never calls remote billing or quota endpoints.
+- **Incremental background indexing & cross-file deduplication:** A dedicated `eliv-usage-index` worker thread reads transcript files in 8 MiB chunks, tracks `(file_path, byte_offset, file_len, mtime_ms)` cursors, attributes ELIV sessions first without downgrading pre-`/clear` files while their session exists, deduplicates profiles sharing the same config directory, and enforces cross-file uniqueness (`global_key`) on provider-issued message IDs (`msg:`, `req:`, `pi:`) so resumed/forked transcripts never double-count copied history (ELIV-owned files win over external logs, and ties favor the earlier-modified file regardless of scan order). Queries run off the async runtime (`spawn_blocking`) on a separate read connection with an epoch-guarded response cache.
+- **Offline pricing & overrides (`eliv_core::usage_pricing`, `crates/eliv-core/data/model_prices.json`):** Estimates API-equivalent value and prompt-cache savings offline from the repo-bundled JSON rate table with precedence `custom override` > `Map to alias` > `recorded cost` (including `$0` from local/self-hosted Pi endpoints) > `bundled catalog` (including `:free` models) > `unpriced`. Custom rates and aliases persist in `kv_state["usage_config"]` and re-evaluate live at query time without rescanning logs.
+
 ### Large-Repo & Runtime Performance
 - **Zero recursive filesystem watchers:** `crates/eliv-server/src/watcher.rs` uses a ref-counted, non-recursive parent-directory `notify` watcher ONLY for the currently open preview file(s) (120ms debounce, automatic cleanup on WebSocket disconnect). Unrelated sibling file events are rejected in-memory via a normalized path key with zero extra syscalls; `canonicalize` runs only when a basename matches a watched target.
 - **Non-blocking, lock-free git probes:** every git call passes `--no-optional-locks` and runs off the request path, so large repos never stall HTTP/hook latency or contend on `.git/index.lock`. Because spawning git processes is relatively expensive on Windows in large repos, the probe minimizes process count:
@@ -339,14 +347,15 @@ Built on `veil-tokens` (OKLCH scales, APCA text contrast, WCAG 2.2 3:1 non-text 
 
 | Surface | Path | Responsibility |
 | --- | --- | --- |
-| **Shell** | `src/shell/` | Full-viewport (`100dvh`) layout: rail, center pane, Activity sidebar and Panel with drag split handles; `TitleBar` (`>_ ELIV` Overview button, left sessions toggle, right Panel / Activity toggles, window captions in the desktop app); command palette (`WorkbenchPalette`: `Ctrl/Cmd+Shift+P` anywhere, `Ctrl/Cmd+K` outside a terminal) with `RenameSessionDialog` and project actions; global shortcuts (`Ctrl/Cmd+B`, `Ctrl/Cmd+N`, `Ctrl/Cmd+\``, `Ctrl/Cmd+Shift+F`, `Ctrl/Cmd+Shift+I`) |
-| **Core** | `src/core/` | `WorkbenchStore`, `CompanionActionsStore`, `UnreadDoneStore`, `CacheWarningStore`, `ApiClient`, `EventSocketHandle`, `PreviewWatchClient`, SQLite-backed preferences and workspace tab state, `HarnessMark` glyphs, `link-parser.ts`, `sync-output.ts` |
-| **Session Rail** | `src/rail/` | Single-row toolbar (search, filter popover with a `Compacted` state filter above the project list, Flat / Grouped toggle, compose `Ctrl+N`), collapsible `Waiting`, `Cache expiring` & `Drafts` strips (a `DraftCard` opens its draft in the composer; discard has an Undo), flat or project-grouped list with sticky `Working` + `Settled` drawers, compact `SessionCard` (harness glyph, unread `✓ Done` badge, violet fold mark (`CompactedMark`) for a session left at a compaction, subagent count, shared 30s tick), context menu, `F2` rename, `↑`/`↓`/`Home`/`End` card navigation, `SessionHoverPreview` |
+| **Shell** | `src/shell/` | Full-viewport (`100dvh`) layout: rail, center pane, Activity sidebar and Panel with drag split handles; `TitleBar` (`>_ ELIV` Overview button, left sessions toggle, right Panel / Activity toggles, window captions in the desktop app); command palette (`WorkbenchPalette`: `Ctrl/Cmd+Shift+P` anywhere, `Ctrl/Cmd+K` outside a terminal) with `RenameSessionDialog` and project actions; global shortcuts (`Ctrl/Cmd+B`, `Ctrl/Cmd+N`, `Ctrl/Cmd+U`, `Ctrl/Cmd+\``, `Ctrl/Cmd+Shift+F`, `Ctrl/Cmd+Shift+I`) |
+| **Core** | `src/core/` | `WorkbenchStore`, `CompanionActionsStore`, `UnreadDoneStore`, `CacheWarningStore`, `ApiClient` (including `UsageApi`), `EventSocketHandle`, `PreviewWatchClient`, SQLite-backed preferences and workspace tab state, `HarnessMark` glyphs, `link-parser.ts`, `sync-output.ts`, usage formatters & share-card builders |
+| **Session Rail** | `src/rail/` | Single-row toolbar (search, filter popover with a `Compacted` state filter above the project list, Flat / Grouped toggle, compose `Ctrl+N`), collapsible `Waiting`, `Cache expiring` & `Drafts` strips (a `DraftCard` opens its draft in the composer; discard has an Undo), flat or project-grouped list with sticky `Working` + `Settled` drawers, footer `Usage` + `Settings` buttons, compact `SessionCard` (harness glyph, unread `✓ Done` badge, violet fold mark (`CompactedMark`) for a session left at a compaction, subagent count, shared 30s tick), context menu, `F2` rename, `↑`/`↓`/`Home`/`End` card navigation, `SessionHoverPreview` |
 | **Overview** | `src/overview/` | Centered `1320px` operational dashboard: KPI cards, attention strip, filterable/sortable sessions table, recent Projects & `Sessions with open PRs` panels |
+| **Usage** | `src/usage/` | Centered `1180px` local token & estimated API cost dashboard (`Estimated cost`, `Total tokens`, `Cache savings`, `Activity`), full-width keyboard-accessible monotone-spline line chart (`Linear` / `Log`) with compact token-mix footer, per-profile breakdown, sortable models table with clickable `Set price` / `Map to`, top sessions, and header `⋯` menu (`Include external local logs`, `Log sources & retention…`, `Share snapshot…`, `Rescan local logs`) |
 | **Settings** | `src/settings/` | Centered `1080px` 2-column settings shell (`Projects` + per-project `Actions` editor, `Profiles` CRUD with `PATH` presets, icon badges & prompt-cache warning settings, `Terminal` with live font preview & Nerd Font presets, `General` theme/register) |
 | **Terminal** | `src/terminal/` | `TerminalControl` (`xterm.js`, FitAddon, WebGL renderer with DOM fallback & non-collapsing layered visibility, Unicode 11 widths, OSC color handler, link provider, Pi ConPTY wheel bridge, `Shift+Enter` / `` Ctrl+` `` key bridge, native OS file drop with hover overlay) |
-| **Transcript** | `src/transcript/` | Centered `760px` read-only history reader with collapsed thoughts, grouped tool calls, clickable file links, paginated loading, and bottom Resume dock |
+| **Transcript** | `src/transcript/` | Centered `760px` read-only history reader with token/cache summary line, collapsed thoughts, grouped tool calls, clickable file links, paginated loading, and bottom Resume dock |
 | **Panel** | `src/preview/` | Collapsible file tree (`FilesExplorerPane`), unified File, Diff, and companion shell Terminal tabs (transient preview tabs pinned on double-click or interaction; middle-click closes), sandboxed `.html`, GFM + lazy Mermaid `.md`, zoom/fit images, `highlight.js` code with `:line` highlight, diffs, open-in-editor, live reload |
-| **Activity** | `src/session/` | `Task` (a delegated child's prompt and run state), `Delegations` (every child run, active first), `Actions` (custom per-project runnable buttons), `Outputs` (files the agent wrote or `eliv open`ed; removable), `Pull requests` (uniform 2-line rows with PR state glyphs & `PrHoverCard`), `Changes` (Working / Branch diffs across the session's repos and worktrees), collapsible `Details` |
+| **Activity** | `src/session/` | `Task` (a delegated child's prompt and run state), `Delegations` (every child run, active first), `Actions` (custom per-project runnable buttons), `Outputs` (files the agent wrote or `eliv open`ed; removable), `Pull requests` (uniform 2-line rows with PR state glyphs & `PrHoverCard`), `Changes` (Working / Branch diffs across the session's repos and worktrees), collapsible `Details` (including per-session model, tokens, cache hit rate & est. cost) |
 | **Draft composer** | `src/draft/` | The `New session` page: a centered auto-growing plain-text composer (text sent verbatim as Markdown / plain text) with rotating headings, a project picker, a profile / model / reasoning picker and a `+` menu (subfolder, import, discard). `Enter` / `Ctrl/Cmd+Enter` starts the session, `Shift+Enter` inserts a new line. With no text it opens a bare terminal |
 | **Dialogs** | `src/dialogs/` | Session import, add project, settle parent confirmation, always-confirm `Delete session…` dialog |
