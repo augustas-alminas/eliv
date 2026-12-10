@@ -16,7 +16,7 @@ All harness-specific logic sits behind `HarnessProvider` in [`crates/eliv-provid
 - `probe_native_title()` / `probe_native_titles_batch()` — read-only, cursor-cached probes for harness-native titles (`claude` `custom-title` / `ai-title`, `agy` `conversation_summaries.db`, `pi` `session_info`), synced one-way into ELIV while `title_source = 'auto'`.
 - `discover_importable_sessions()` — read-only discovery of existing native sessions on disk (`claude` `history.jsonl` + bounded head/tail JSONL scans per `CLAUDE_CONFIG_DIR`, `agy` read-only `conversation_summaries.db` + `history.jsonl` fallback, `pi` header-only session scans).
 - `version_args()` / `parse_version()` / `build_update_spec()` — non-blocking `--version` probing (stat-cached by canonical binary path in `eliv-server`) and direct, shell-free `<binary> update` spawn specs for ephemeral in-app update PTYs (`claude`, `agy`, `pi`; `None` for `shell`).
-- `probe_usage()` — extension point for per-provider usage/quota snapshots.
+- `usage_config_dir()` / `discover_usage_files()` / `parse_usage_lines()` — read-only local transcript discovery and per-turn token/cache extraction for the Usage dashboard (`claude`, `agy`, `pi`; unsupported on `shell`). Never reads credentials or makes network calls (§3.2).
 
 ### Command Matrix
 
@@ -170,6 +170,16 @@ marker is shared, so a new provider has one thing to do:
 
 Only a manual `/compact` was observed for `agy`: whether it writes the same step when it compacts on its own, or
 uses `CHECKPOINT` for anything else, is unverified.
+
+### 3.2 Local Token & Prompt-Cache Extraction (`crates/eliv-providers/src/usage.rs`)
+
+Each non-shell provider implements `usage_config_dir()`, `discover_usage_files()`, and `parse_usage_lines()` so `eliv-server`'s background usage indexer can incrementally extract per-turn token counts, cache reads/writes, models, and timestamps strictly from local JSONL transcripts:
+
+| Harness | Local log locations | Counting & deduplication invariants |
+| --- | --- | --- |
+| `claude` | `<CLAUDE_CONFIG_DIR>/projects/<slug>/<id>.jsonl` plus recursive subagent logs under `<id>/subagents/agent-*.jsonl` and `<id>/subagents/workflows/<wf>/agent-*.jsonl` | Streamed assistant content blocks repeat identical `message.usage` under the same `message.id` — deduplicated by `message.id` (max-merged across incremental chunks). Main logs skip `isSidechain: true`; subagent files keep `isSidechain: true` and attribute to their parent `sessionId`. Splits `cache_creation.ephemeral_5m_input_tokens` (1.25×) vs `ephemeral_1h_input_tokens` (2.0×). |
+| `pi` | `<PI_CODING_AGENT_DIR>/sessions/<bucket>/<ts>_<id>.jsonl` | `usage.input`, `usage.cacheRead`, `usage.cacheWrite`, and `usage.output` are disjoint (`reasoning` is a subset of `output`). Preserves recorded `usage.cost.total` when present (including `$0` for self-hosted/local providers). |
+| `agy` | `<ANTIGRAVITY_APP_DATA_DIR>/brain/<conv-id>/.system_generated/logs/` | Selects **exactly one** file per conversation (`transcript.jsonl`, falling back to `transcript_full.jsonl`) and **never** scans `chunks/` (which mirror the same turns and would multiply counts). On `PLANNER_RESPONSE` rows, `cache_read_tokens` is a **subset** of `input_tokens` (`uncached = input_tokens - cache_read_tokens`). Subagent conversations link to parents via read-only `conversation_summaries.db`. |
 
 ---
 
