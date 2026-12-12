@@ -19,6 +19,7 @@ const FALLBACK_BUILTIN_MODELS: Readonly<Record<HarnessKind, readonly ModelChoice
     { value: 'haiku', label: 'Claude Haiku', detail: 'haiku' },
     { value: 'fable', label: 'Claude Fable', detail: 'fable' },
   ],
+  codex: [],
   agy: [],
   pi: [],
   shell: [],

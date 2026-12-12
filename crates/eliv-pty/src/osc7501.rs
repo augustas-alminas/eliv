@@ -13,6 +13,13 @@ const MAX_PAYLOAD_BYTES: usize = 4096;
 /// Maximum decoded message length retained from a base64 `msg=` field.
 const MAX_MESSAGE_CHARS: usize = 512;
 
+/// Live terminal notifications, kept separate from scrollback replay.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TerminalEvent {
+    Status(Osc7501Status),
+    Title(String),
+}
+
 /// Program execution state reported by OSC 7501.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Osc7501State {
@@ -98,9 +105,18 @@ impl Default for Osc7501Scanner {
 
 impl Osc7501Scanner {
     /// Scans `data` in arrival order, invoking `emit` for each valid OSC 7501 status update.
-    pub fn feed<F>(&mut self, mut data: &[u8], mut emit: F)
+    pub fn feed(&mut self, data: &[u8], mut emit: impl FnMut(Osc7501Status)) {
+        self.feed_events(data, |ev| {
+            if let TerminalEvent::Status(status) = ev {
+                emit(status);
+            }
+        });
+    }
+
+    /// Include OSC 0/2 window titles (ConPTY emits OSC 0 for either).
+    pub fn feed_events<F>(&mut self, mut data: &[u8], mut emit: F)
     where
-        F: FnMut(Osc7501Status),
+        F: FnMut(TerminalEvent),
     {
         while !data.is_empty() {
             if self.state == ScanState::Ground {
@@ -131,19 +147,21 @@ impl Osc7501Scanner {
 
     fn finish_body<F>(&mut self, emit: &mut F)
     where
-        F: FnMut(Osc7501Status),
+        F: FnMut(TerminalEvent),
     {
-        if let Ok(text) = std::str::from_utf8(&self.body)
-            && let Some(status) = parse_osc7501_body(text)
-        {
-            emit(status);
+        if let Ok(text) = std::str::from_utf8(&self.body) {
+            if &self.code[..self.code_len] != b"7501" {
+                emit(TerminalEvent::Title(text.to_owned()));
+            } else if let Some(status) = parse_osc7501_body(text) {
+                emit(TerminalEvent::Status(status));
+            }
         }
         self.enter_ground();
     }
 
     fn step<F>(&mut self, byte: u8, emit: &mut F)
     where
-        F: FnMut(Osc7501Status),
+        F: FnMut(TerminalEvent),
     {
         match self.state {
             ScanState::Ground => {}
@@ -162,7 +180,7 @@ impl Osc7501Scanner {
                     }
                 }
                 b';' => {
-                    if &self.code[..self.code_len] == b"7501" {
+                    if matches!(&self.code[..self.code_len], b"7501" | b"0" | b"2") {
                         self.body.clear();
                         self.state = ScanState::Osc7501Body;
                     } else {
@@ -298,6 +316,18 @@ fn decode_base64_utf8(input: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn codex_titles_and_startup_trust_survive_conpty_chunking() {
+        let mut scanner = Osc7501Scanner::default();
+        let mut events = Vec::new();
+        for byte in b"\x1b]0;thread\x07\x1b]7501;state=blocked:app=codex:kind=permission:id=startup/trust\x1b\\\x1b]2;title\x1b\\" {
+            scanner.feed_events(&[*byte], |ev| events.push(ev));
+        }
+        assert_eq!(events[0], TerminalEvent::Title("thread".into()));
+        assert!(matches!(&events[1], TerminalEvent::Status(s) if s.state == Osc7501State::Blocked && s.id.as_deref() == Some("startup/trust")));
+        assert_eq!(events[2], TerminalEvent::Title("title".into()));
+    }
 
     fn scan_chunks(chunks: &[&[u8]]) -> Vec<Osc7501Status> {
         let mut scanner = Osc7501Scanner::default();

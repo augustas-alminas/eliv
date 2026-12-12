@@ -43,9 +43,18 @@ idle_child_stop_secs = 600                # Stop a finished child's idle termina
 
 ### Profiles (`Settings → Profiles`)
 
-Fresh installs start with **0 profiles** and probe `PATH` for official CLIs (`claude`, `agy`, `pi`, and your local shell) so you can add them in one click. You can create additional profiles for ToS-friendly workflows such as `ANTHROPIC_API_KEY` profiles, model/flag presets, alternate binaries, or separate config directories (`CLAUDE_CONFIG_DIR`, `PI_CODING_AGENT_DIR`, `ANTIGRAVITY_APP_DATA_DIR`).
+Fresh installs start with **0 profiles** and probe `PATH` for official CLIs (`claude`, `codex`, `agy`, `pi`, and your local shell) so you can add them in one click. You can create additional profiles for ToS-friendly workflows such as `ANTHROPIC_API_KEY` profiles, model/flag presets, alternate binaries, or separate config directories (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PI_CODING_AGENT_DIR`, `ANTIGRAVITY_APP_DATA_DIR`).
 
-> **Note:** Running multiple consumer accounts on the same machine for **Claude** or **Antigravity** is **not recommended**. Use extra profiles for API-key setups, model/flag presets, or alternate binaries instead.
+### Codex
+
+1. Install the [official Codex CLI](https://developers.openai.com/codex/cli/) and sign in through Codex. Check `codex --version`. ELIV targets the CLI features available in 0.177.3.
+2. Open **Settings → Profiles**, choose **Codex** and save. Leave the config directory blank to inherit `CODEX_HOME` (normally `~/.codex`), or choose a specific Codex home. On Windows ELIV resolves the standard npm install to its bundled `codex.exe`. If detection finds only a batch file, select the native executable.
+3. Choose the profile in a new session or draft. Set a model and reasoning effort if desired. To select a named Codex profile, add `--profile` and its name to the interactive arguments. Use the project's **Launch** settings for extra flags such as `--add-dir`.
+4. Answer sign-in, workspace trust, and approval prompts in the terminal. ELIV shows **Waiting** when Codex reports a blocked state. No hook installation is needed.
+
+ELIV links a session to its local rollout once Codex saves the thread. If the terminal closes before a thread is linked, use **Import** to select the saved session. The provider never chooses the most recent thread on your behalf. Codex can delegate to enabled profiles and inspect runs with the ELIV CLI. To receive tasks, enable **Allow delegation** on that profile (off by default). We recommend a dedicated API-key profile. Review the ELIV commands in Codex when prompted or via `/hooks`. Delegated children use those hooks to deliver messages and report replies.
+
+> **Note:** Running multiple consumer accounts on the same machine for **Claude**, **Codex**, or **Antigravity** is **not recommended**. Use extra profiles for API-key setups, model/flag presets, or alternate binaries instead.
 
 ---
 
@@ -113,7 +122,7 @@ eliv runs list [--all]
 eliv runs cancel <id>...
 
 # Internal fast synchronous hook bridge (reads stdin JSON, prints daemon hook output or `{}`)
-eliv hook <claude|agy|pi> [event]
+eliv hook <claude|codex|agy|pi> [event]
 # Internal (Claude delegated children): background Stop hook that long-polls the inbox
 eliv hook claude wait-inbox
 ```
@@ -155,7 +164,7 @@ Inside a terminal, xterm.js turns a plain `Ctrl+letter` into a control character
 
 - **Transcript search misses a session or looks stale:** the index is derived data. Stop ELIV, delete `search.db` (and `search.db-wal`, `search.db-shm`) from the data dir, and start it again; every transcript is indexed afresh in the background (seconds to a minute).
 - **Usage totals look stale or missing local logs:** open the **`⋯`** menu in **Usage** to run **Rescan local logs**, or open **Log sources & retention…** to verify external log access is enabled for each profile. To rebuild from currently present logs on disk, stop ELIV and delete `usage.db` (note: deleting `usage.db` also removes any historical turns whose original harness JSONL files were already pruned).
-- **`eliv doctor` reports a missing binary:** Ensure `claude`, `agy`, or `pi` is on `PATH`, or set an explicit binary path on that profile in **Settings → Profiles**.
+- **`eliv doctor` reports a missing binary:** Ensure `claude`, `codex`, `agy`, or `pi` is on `PATH`, or set an explicit binary path on that profile in **Settings → Profiles**.
 - **"… runs through a batch file …, which cannot take a prompt safely":** the profile's `binary` resolves to a `.cmd`/`.bat` shim, and ELIV never passes free text through one ([`providers.md`](providers.md) §1.1). Point `binary` at the program itself (for Claude, `claude.exe`), or start the session without text and type the prompt in the terminal.
 - **Antigravity launch returns `409 Conflict`:** Enable project-local hooks for that repo in **Settings → Projects → <project> → Profiles** (the New session composer and the rail's profile menu lead there), or `eliv hooks enable --project <id> --harness agy`. If you rebuilt or moved the `eliv` binary, click **Sync** (or re-run `eliv hooks enable`).
 - **Web UI says "eliv daemon running" placeholder:** Build the frontend (`pnpm --dir web run build`) or pass `--ui-dir <path/to/dist>`.

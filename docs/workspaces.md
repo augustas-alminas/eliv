@@ -155,7 +155,7 @@ merges or comments on a PR.
 | `layout` | detected | `single` / `wrapper` when detection is wrong |
 | `base_branches` | `[]` | Extra base refs for Branch mode; the nearest existing one wins (an open PR's base wins outright) |
 | `actions` | `[]` | Custom runnable commands shown in Activity and the Command Palette |
-| `launch_args` | `{}` | Per-harness extra CLI arguments (`claude`, `agy`, `pi`) appended after profile flags on launch, resume, and delegation ([`providers.md`](providers.md) §1.2) |
+| `launch_args` | `{}` | Per-harness extra CLI arguments (`claude`, `codex`, `agy`, `pi`) appended after profile flags on launch, resume, and delegation ([`providers.md`](providers.md) §1.2) |
 | `env` | `{}` | Project environment variables overlaid on profile `env` (also passed to side terminals and project actions) |
 
 The wrapper rules need no project-specific names: "default branch = shared, branch checkout = own" and "the folder
@@ -172,7 +172,7 @@ The **Projects** tab is the default landing tab in Settings:
 - **Selected project** (with a `← Projects` link back):
   - **General:** name, folder (read-only with copy), default profile, layout (`Auto` / Single repo / Wrapper),
     and ordered `base_branches`.
-  - **Launch:** tabbed per-harness CLI argument editors (`Claude`, `Antigravity`, `Pi`) with live appended preview,
+  - **Launch:** tabbed per-harness CLI argument editors (`Claude`, `Codex`, `Antigravity`, `Pi`) with live appended preview,
     folder-path insertion, and batch-shim warnings, plus structured project environment variables.
   - **Actions:** custom runnable `Actions` (terminal tab or background).
   - **Profiles:** per-project harness readiness; Antigravity project hooks (`.agents/hooks.json`) are enabled,

@@ -4,7 +4,7 @@ import type { PreferencesView } from './preferences-types';
 import type { CacheWarningRule, HarnessKind, ProfilePublic, SessionView } from './types';
 
 const MS_PER_MIN = 60_000;
-const VALID_HARNESSES: readonly HarnessKind[] = ['claude', 'agy', 'pi'];
+const VALID_HARNESSES: readonly HarnessKind[] = ['claude', 'codex', 'agy', 'pi'];
 
 export type HarnessCacheRules = Readonly<Partial<Record<HarnessKind, CacheWarningRule>>>;
 

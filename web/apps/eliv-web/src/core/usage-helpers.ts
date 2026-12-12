@@ -80,6 +80,7 @@ export function parseUsageRate(raw?: string | number | null): number | null {
 
 const DEFAULT_CONFIG_HINTS: Readonly<Record<ProfilePublic['harness'], string>> = {
   claude: '~/.claude',
+  codex: '~/.codex',
   agy: '~/.gemini/antigravity-cli',
   pi: '~/.pi/agent',
   shell: '',
@@ -126,7 +127,14 @@ export function buildUsageShareSvg(summary: UsageSummaryResponse, profileLabel?:
     .map((p, idx) => {
       const y = 248 + idx * 34;
       const w = Math.max(6, Math.round((p.totals.total_tokens / maxTokens) * 340));
-      const color = p.harness === 'claude' ? '#d98a5f' : p.harness === 'agy' ? '#7ba7e8' : '#6cc29a';
+      const color =
+        p.harness === 'claude'
+          ? '#d98a5f'
+          : p.harness === 'codex'
+            ? '#aa8fdf'
+            : p.harness === 'agy'
+              ? '#7ba7e8'
+              : '#6cc29a';
       return [
         `<text x="32" y="${String(y)}" fill="#d0cdd5" font-size="13" font-weight="500">${escapeXml(p.label)}</text>`,
         `<rect x="160" y="${String(y - 10)}" width="340" height="8" rx="2" fill="#242228"/>`,

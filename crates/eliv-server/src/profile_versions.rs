@@ -251,7 +251,7 @@ impl ProfileUpdateManager {
         let mut store = self.inner.lock().expect("profile updates mutex poisoned");
         store.prune_stale();
         let mut list: Vec<ProfileUpdateView> = store.runs.values().map(|r| r.view.clone()).collect();
-        list.sort_by(|a, b| b.started_at.cmp(&a.started_at));
+        list.sort_by_key(|a| std::cmp::Reverse(a.started_at));
         list
     }
 

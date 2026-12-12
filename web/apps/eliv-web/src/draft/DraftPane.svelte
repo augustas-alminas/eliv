@@ -69,7 +69,7 @@
 
     {#if store.profiles.length === 0 && !store.loading}
       <div class="eliv-dr-empty">
-        <p>Add a CLI profile (Claude, Antigravity, Pi, or Shell) before starting a session.</p>
+        <p>Add a CLI profile (Claude, Codex, Antigravity, Pi, or Shell) before starting a session.</p>
         <Button variant="primary" size="sm" icon="sliders" onclick={() => store.openSettings('profiles')}>
           Add profile
         </Button>

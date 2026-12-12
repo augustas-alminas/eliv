@@ -104,7 +104,7 @@ function settingsNavCommands(store: WorkbenchStore): readonly PaletteCommand[] {
       () => {
         store.openSettings('profiles');
       },
-      { words: ['claude', 'agy', 'pi', 'shell', 'cli', 'presets', 'harnesses'] },
+      { words: ['claude', 'codex', 'agy', 'pi', 'shell', 'cli', 'presets', 'harnesses'] },
     ),
   ];
 }

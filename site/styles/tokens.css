@@ -94,6 +94,7 @@
 
   /* Harness brand marks (Veil Light, L=0.52) */
   --hm-claude: oklch(0.52 0.14 40);
+  --hm-codex: oklch(0.52 0.14 295);
   --hm-agy: oklch(0.52 0.145 258);
   --hm-pi: oklch(0.52 0.115 160);
   --hm-shell: var(--vl-ink-3);
@@ -141,6 +142,7 @@
     --vl-shadow-stage: 0 24px 64px rgba(0, 0, 0, 0.55), 0 1px 2px rgba(0, 0, 0, 0.45);
 
     --hm-claude: oklch(0.69 0.14 40);
+    --hm-codex: oklch(0.69 0.135 295);
     --hm-agy: oklch(0.69 0.15 258);
     --hm-pi: oklch(0.69 0.14 160);
     --hm-shell: var(--vl-ink-3);
@@ -188,6 +190,7 @@
   --vl-shadow-stage: 0 24px 64px rgba(0, 0, 0, 0.55), 0 1px 2px rgba(0, 0, 0, 0.45);
 
   --hm-claude: oklch(0.69 0.14 40);
+  --hm-codex: oklch(0.69 0.135 295);
   --hm-agy: oklch(0.69 0.15 258);
   --hm-pi: oklch(0.69 0.14 160);
   --hm-shell: var(--vl-ink-3);

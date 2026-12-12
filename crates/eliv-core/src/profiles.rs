@@ -10,7 +10,7 @@ use crate::types::{
 };
 use rusqlite::{OptionalExtension, Row, params};
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const MAX_PROFILE_ID_CHARS: usize = 48;
 pub const MAX_PROFILE_LABEL_CHARS: usize = 60;
@@ -63,15 +63,7 @@ pub fn clean_badge(raw: Option<&str>) -> Result<Option<String>> {
 
 /// Checks whether a binary resolves to a Windows `.cmd` or `.bat` batch shim (which cannot take free-text prompts safely).
 pub fn is_batch_shim_binary(binary: &str) -> bool {
-    let expanded = expand_tilde(binary.trim());
-    let resolved = if Path::new(&expanded).is_file() {
-        std::path::PathBuf::from(&expanded)
-    } else if let Ok(found) = which::which(&expanded) {
-        found
-    } else {
-        std::path::PathBuf::from(&expanded)
-    };
-    resolved
+    resolve_binary(binary.trim())
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"))
@@ -83,20 +75,57 @@ pub fn resolve_binary_availability(binary: &str) -> (bool, Option<String>) {
     if trimmed.is_empty() {
         return (false, None);
     }
-    let expanded = expand_tilde(trimmed);
-    let direct = Path::new(&expanded);
-    if direct.is_file() {
-        return (true, Some(direct.to_string_lossy().into_owned()));
+    let path = resolve_binary(trimmed);
+    let found = path.is_file();
+    (found, found.then(|| path.to_string_lossy().into_owned()))
+}
+
+/// Resolve once by the same rules for availability, shim checks, version probes and launch.
+pub fn resolve_binary(binary: &str) -> PathBuf {
+    let direct = PathBuf::from(expand_tilde(binary));
+    let path = if direct.is_file() {
+        direct
+    } else {
+        which::which(&direct).unwrap_or(direct)
+    };
+    #[cfg(windows)]
+    if path
+        .file_name()
+        .is_some_and(|n| n.eq_ignore_ascii_case("codex.cmd"))
+        && let Some(native) = path.parent().and_then(npm_codex_exe)
+    {
+        return native;
     }
-    match which::which(&expanded) {
-        Ok(found) => (true, Some(found.to_string_lossy().into_owned())),
-        Err(_) => (false, None),
-    }
+    path
+}
+
+/// npm's Windows entry point is a batch file. Use the official platform package directly
+/// so even a multiline draft remains a single literal argument. Never execute the shim to locate it.
+#[cfg(windows)]
+fn npm_codex_exe(bin: &Path) -> Option<PathBuf> {
+    let (package, target) = if cfg!(target_arch = "aarch64") {
+        ("codex-win32-arm64", "aarch64-pc-windows-msvc")
+    } else {
+        ("codex-win32-x64", "x86_64-pc-windows-msvc")
+    };
+    let scope = bin.join("node_modules/@openai");
+    let root = scope.join("codex");
+    [
+        root.join("node_modules/@openai").join(package),
+        scope.join(package),
+        root,
+    ]
+    .into_iter()
+    .flat_map(|dir| {
+        let vendor = dir.join("vendor").join(target);
+        [vendor.join("bin/codex.exe"), vendor.join("codex/codex.exe")]
+    })
+    .find(|exe| exe.is_file())
 }
 
 pub fn hook_mode_for(harness: HarnessKind) -> HookMode {
     match harness {
-        HarnessKind::Claude | HarnessKind::Pi => HookMode::EphemeralCli,
+        HarnessKind::Claude | HarnessKind::Codex | HarnessKind::Pi => HookMode::EphemeralCli,
         HarnessKind::Agy => HookMode::ProjectLocal,
         HarnessKind::Shell => HookMode::None,
     }
@@ -118,6 +147,7 @@ pub fn canonical_binary_key(path: &Path) -> String {
 pub fn config_dir_env_key(harness: HarnessKind) -> Option<&'static str> {
     match harness {
         HarnessKind::Claude => Some("CLAUDE_CONFIG_DIR"),
+        HarnessKind::Codex => Some("CODEX_HOME"),
         HarnessKind::Pi => Some("PI_CODING_AGENT_DIR"),
         HarnessKind::Agy => Some("ANTIGRAVITY_APP_DATA_DIR"),
         HarnessKind::Shell => None,
@@ -225,6 +255,7 @@ pub fn config_dir_collisions_for(
                 home.map(|h| h.join(".claude").to_string_lossy().into_owned())
                     .unwrap_or_else(|| "~/.claude".to_string()),
             ),
+            HarnessKind::Codex => Some(expand_tilde("~/.codex")),
             HarnessKind::Pi => Some(
                 home.map(|h| h.join(".pi").join("agent").to_string_lossy().into_owned())
                     .unwrap_or_else(|| "~/.pi/agent".to_string()),
@@ -255,7 +286,8 @@ pub fn config_dir_collisions_for(
             HarnessKind::Claude => 0,
             HarnessKind::Agy => 1,
             HarnessKind::Pi => 2,
-            HarnessKind::Shell => 3,
+            HarnessKind::Codex => 3,
+            HarnessKind::Shell => 4,
         };
         let key = (harness_ord, normalize_match_key(&resolved));
         let entry = by_key
@@ -280,8 +312,9 @@ pub fn detect_presets(profiles: &BTreeMap<String, ProfileConfig>) -> Vec<Profile
         "Shell"
     };
 
-    let candidates: [(HarnessKind, &str, &str, String); 4] = [
+    let candidates: [(HarnessKind, &str, &str, String); 5] = [
         (HarnessKind::Claude, "claude", "Claude", "claude".to_string()),
+        (HarnessKind::Codex, "codex", "Codex", "codex".to_string()),
         (HarnessKind::Agy, "agy", "Antigravity", "agy".to_string()),
         (HarnessKind::Pi, "pi", "Pi", "pi".to_string()),
         (HarnessKind::Shell, "shell", shell_label, shell_binary),

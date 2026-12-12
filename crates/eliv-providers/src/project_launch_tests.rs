@@ -200,7 +200,7 @@ fn project_env_layers_over_the_profile_and_under_eliv_variables() {
         ("ELIV_SESSION_ID".to_string(), "spoofed".to_string()),
     ]);
     let ctx = ctx(&dir, &[], &env);
-    for harness in [HarnessKind::Claude, HarnessKind::Agy, HarnessKind::Pi, HarnessKind::Shell] {
+    for harness in [HarnessKind::Claude, HarnessKind::Codex, HarnessKind::Agy, HarnessKind::Pi, HarnessKind::Shell] {
         let spec = provider_for(harness).build_interactive_spec(&profile(harness), &ctx, None);
         assert_eq!(spec.env["SHARED_TOKEN"], "project", "{harness:?}");
         assert_eq!(spec.env["PROFILE_ONLY"], "kept", "{harness:?}");
@@ -280,4 +280,70 @@ fn an_attachment_folder_goes_in_claude_settings_and_after_agy_project_args() {
     let skipped = claude.build_interactive_spec(&claude_profile, &ctx, Some("look"));
     assert!(!skipped.args.iter().any(|a| a.contains("bad.name")));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn codex_starts_and_resumes_with_native_arguments_only() {
+    let kind = HarnessKind::Codex;
+    let provider = provider_for(kind);
+    let mut profile = ProfileConfig::starter_for(kind);
+    profile.model = Some("gpt-5.4".into());
+    profile.effort = Some("high".into());
+    profile.interactive_args = strings(&["--profile", "work"]);
+    let dir = data_dir();
+    let args = strings(&["--sandbox", "read-only"]);
+    let env = BTreeMap::new();
+    let mut launch = ctx(&dir, &args, &env);
+    launch.attachment_dir = Some(&dir);
+    let text = "--help\n\"quoted\" & more";
+    let first = provider.build_interactive_spec(&profile, &launch, Some(text));
+    assert_eq!(tail(&first.args, 2), ["--", text]);
+    assert!(first.args.windows(5).any(|a| a == ["--profile", "work", "--sandbox", "read-only", "--add-dir"]));
+    assert!(first.args.contains(&"model_reasoning_effort=\"high\"".to_string()));
+    assert!(first.env_remove.iter().any(|k| k == "CODEX_THREAD_ID"));
+    assert!(!first.env_remove.iter().any(|k| k == "CODEX_HOME"));
+    assert!(provider.capabilities().supports_delegation);
+    let resume = provider.build_resume_spec(&profile, &session(kind, Some("thread"), None), &launch);
+    assert_eq!(resume.args[0], "resume");
+    assert_eq!(tail(&resume.args, 2), ["--", "thread"]);
+    assert_eq!(resume.assigned_native_id.as_deref(), Some("thread"));
+    assert_eq!(provider.build_update_spec(&profile, &dir).unwrap().1, "codex update");
+    assert_eq!(provider.parse_version("codex-cli 0.177.3", "").as_deref(), Some("0.177.3"));
+}
+
+#[test]
+fn codex_child_uses_scoped_hooks_and_native_resume_for_followups() {
+    let kind = HarnessKind::Codex;
+    let mut profile = profile(kind);
+    profile.allow_delegation = Some(true);
+    profile.delegate_args = strings(&["--sandbox", "read-only"]);
+    let dir = data_dir();
+    let exe = dir.join("ELIV Tools").join("eliv.exe");
+    let env = BTreeMap::new();
+    let args = strings(&["--profile", "project"]);
+    let mut launch = ctx(&dir, &args, &env);
+    launch.eliv_exe = Some(&exe);
+    let provider = provider_for(kind);
+    let prompt = "--literal & \"quoted\"\nnext";
+    let child = provider.build_delegate_spec(&profile, &launch, prompt, Some("gpt-5.4"), Some("high"), 2);
+    assert_eq!(tail(&child.args, 2), ["--", prompt]);
+    assert_eq!(child.env["ELIV_DELEGATION_DEPTH"], "2");
+    assert_eq!(child.env["ELIV_DELEGATED"], "1");
+    assert!(child.args.windows(4).any(|a| a == ["--sandbox", "read-only", "--profile", "project"]));
+    assert!(!child.args.contains(&"--verbose".to_owned()));
+    assert!(child.args.iter().any(|s| s == "gpt-5.4"));
+    assert!(child.args.iter().any(|s| s == "model_reasoning_effort=\"high\""));
+    let resume = provider.build_delegate_resume_spec(&profile, &session(kind, Some("thread"), None), &launch, Some(prompt), 2);
+    assert_eq!(resume.args[0], "resume");
+    assert_eq!(tail(&resume.args, 3), ["--", "thread", prompt]);
+    for spec in [child, resume] {
+        for event in ["PostToolUse", "Stop", "UserPromptSubmit", "Interrupt"] {
+            let hook = spec.args.iter().find(|s| s.starts_with(&format!("hooks.{event}="))).unwrap();
+            assert!(hook.contains("ELIV Tools") && hook.contains(&format!("hook codex {event}")));
+            assert!(!hook.contains(prompt));
+        }
+        assert!(!spec.args.iter().any(|s| s.contains("bypass-hook-trust")));
+    }
+    let interactive = provider.build_interactive_spec(&profile, &launch, Some(prompt));
+    assert!(!interactive.args.iter().any(|s| s.starts_with("hooks.")));
 }

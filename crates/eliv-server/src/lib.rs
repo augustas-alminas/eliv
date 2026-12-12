@@ -1,4 +1,5 @@
 pub mod attachments;
+mod codex;
 pub mod compaction;
 pub mod companions;
 pub mod delegation;

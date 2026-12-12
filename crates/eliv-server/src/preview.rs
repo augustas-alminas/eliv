@@ -73,6 +73,7 @@ pub fn is_output_artifact_hook(tool_name: Option<&str>, resolved_path: &str) -> 
     }
     let norm = resolved_path.replace('\\', "/").to_ascii_lowercase();
     if norm.contains("/.claude/")
+        || norm.contains("/.codex/")
         || norm.contains("/.gemini/")
         || norm.contains("/.pi/")
         || norm.contains("/.agents/")
@@ -1507,5 +1508,21 @@ mod tests {
         assert_eq!(format_windows_explorer_folder_arg(r"D:\my repo\"), r#""D:\my repo""#);
         assert_eq!(format_windows_explorer_folder_arg(r"\\server\my share\"), r#""\\server\my share""#);
         assert_eq!(format_windows_explorer_folder_arg(r"D:\"), r"D:\");
+    }
+
+    #[test]
+    fn filters_internal_codex_files_from_output_artifacts() {
+        assert!(!is_output_artifact_hook(
+            Some("apply_patch"),
+            r"C:\Users\dev\.codex\memory.md"
+        ));
+        assert!(!is_output_artifact_hook(
+            Some("apply_patch"),
+            "/repo/.codex/notes.md"
+        ));
+        assert!(is_output_artifact_hook(
+            Some("apply_patch"),
+            "/repo/docs/design.md"
+        ));
     }
 }

@@ -27,8 +27,8 @@
     <div class="eliv-set-card-copy">
       <h2 class="eliv-set-card-title">Profiles</h2>
       <p class="eliv-set-card-desc">
-        Configured CLI instances and presets ELIV can launch. ELIV never modifies global configs (~/.claude, ~/.gemini,
-        ~/.pi).
+        Configured CLI instances and presets ELIV can launch. ELIV never modifies global configs (~/.claude, ~/.codex,
+        ~/.gemini, ~/.pi).
       </p>
     </div>
     <Button variant="primary" size="sm" icon="plus" onclick={() => ctrl.startCreate(store)}>Add profile</Button>

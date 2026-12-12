@@ -6,14 +6,14 @@
     <title>ELIV — Desktop workbench for first-party coding CLIs</title>
     <meta
       name="description"
-      content="ELIV is a local-first desktop workbench for running and coordinating unmodified first-party coding CLIs (claude, agy, pi, and shell) from one window."
+      content="ELIV is a local-first desktop workbench for running and coordinating unmodified first-party coding CLIs (claude, codex, agy, pi, and shell) from one window."
     />
     <meta name="theme-color" content="#fdfcff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#151418" media="(prefers-color-scheme: dark)" />
     <meta property="og:title" content="ELIV — Desktop workbench for first-party coding CLIs" />
     <meta
       property="og:description"
-      content="Host unmodified Claude Code, Antigravity, Pi, and shell sessions side by side with an attention-first rail, native terminals, searchable transcripts, live diffs, and plain-CLI delegation."
+      content="Host unmodified Claude Code, Codex, Antigravity, Pi, and shell sessions side by side with an attention-first rail, native terminals, searchable transcripts, live diffs, and plain-CLI delegation."
     />
     <meta property="og:type" content="website" />
     <link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
@@ -103,7 +103,7 @@
 
     <main id="main" class="wrap">
       <section id="top" class="hero">
-        <div class="eyebrow" aria-label="Supported CLIs: claude, agy, pi, shell">
+        <div class="eyebrow" aria-label="Supported CLIs: claude, codex, agy, pi, shell">
           <span class="eyebrow-item">
             <svg class="hm hm-claude" viewBox="0 0 20 20" fill="none" aria-hidden="true">
               <g fill="currentColor">
@@ -114,6 +114,16 @@
               </g>
             </svg>
             claude
+          </span>
+          <span class="eyebrow-sep" aria-hidden="true">·</span>
+          <span class="eyebrow-item">
+            <svg class="hm hm-codex" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <g stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="3" width="16" height="14" rx="4" />
+                <path d="m6 7 3 3-3 3m5 0h3" />
+              </g>
+            </svg>
+            codex
           </span>
           <span class="eyebrow-sep" aria-hidden="true">·</span>
           <span class="eyebrow-item">
@@ -261,7 +271,7 @@
             <p>
               Let an active agent hand a subtask to another enabled profile with plain CLI commands. Delegated children
               open as live, watchable terminals nested under their parent — with opt-in defaults
-              (<code>pi</code> on, <code>claude</code> opt-in, <code>agy</code> interactive-only).
+              (<code>pi</code> on, <code>claude</code> and <code>codex</code> opt-in, <code>agy</code> interactive-only).
             </p>
             <div class="micro" aria-label="Example delegation CLI commands">
               <div><span class="ink-dim">$</span> eliv delegate --to pi --wait "Audit src/auth/refresh.rs"</div>
@@ -288,12 +298,12 @@
           <article class="prin">
             <div class="prin-k">01 / FIRST-PARTY CLIS</div>
             <h3>Official binaries only</h3>
-            <p>Spawns your installed <code>claude</code>, <code>agy</code>, and <code>pi</code> binaries directly. Never extracts, replays, or proxies consumer OAuth tokens.</p>
+            <p>Spawns your installed <code>claude</code>, <code>codex</code>, <code>agy</code>, and <code>pi</code> binaries directly. Never extracts, replays, or proxies consumer OAuth tokens.</p>
           </article>
           <article class="prin">
             <div class="prin-k">02 / CLEAN HOST</div>
             <h3>Zero global edits</h3>
-            <p>Never modifies <code>~/.claude</code>, <code>~/.gemini</code>, or <code>~/.pi</code>. Uses ephemeral per-launch hooks or explicit per-project opt-in.</p>
+            <p>Never modifies <code>~/.claude</code>, <code>~/.codex</code>, <code>~/.gemini</code>, or <code>~/.pi</code>. Uses ephemeral per-launch hooks or explicit per-project opt-in.</p>
           </article>
           <article class="prin">
             <div class="prin-k">03 / PLAIN CLI</div>
@@ -365,7 +375,7 @@ $ eliv open src/auth/refresh.rs:18
           <a href="https://github.com/augustas-alminas/eliv/tree/main/docs">Docs</a>
           <a href="https://github.com/augustas-alminas/eliv/blob/main/LICENSE">License</a>
         </div>
-        <span>Independent open-source project · Not affiliated with Anthropic, Google, or Pi</span>
+        <span>Independent open-source project · Not affiliated with Anthropic, OpenAI, Google, or Pi</span>
       </div>
     </footer>
   </body>

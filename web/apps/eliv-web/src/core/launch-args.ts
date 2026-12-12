@@ -1,7 +1,7 @@
 import type { ProfilePublic } from './profile-types';
 import type { LaunchHarness, ProjectLaunchArgs } from './types';
 
-export const LAUNCH_HARNESSES: readonly LaunchHarness[] = ['claude', 'agy', 'pi'];
+export const LAUNCH_HARNESSES: readonly LaunchHarness[] = ['claude', 'codex', 'agy', 'pi'];
 export const MAX_LAUNCH_ARGS = 32;
 export const MAX_ENV_VARS = 64;
 

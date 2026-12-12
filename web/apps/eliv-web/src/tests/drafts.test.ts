@@ -40,7 +40,7 @@ function profile(name: string, harness: ProfilePublic['harness'], available = tr
     label: name,
     binary: name,
     available,
-    hook_mode: harness === 'agy' ? 'project_local' : 'ephemeral_cli',
+    hook_mode: harness === 'agy' ? 'project_local' : harness === 'shell' ? 'none' : 'ephemeral_cli',
     supports_import: false,
     supports_delegation: false,
     allow_delegation: false,
@@ -149,7 +149,7 @@ interface FakeHost extends DraftHost {
 function fakeHost(): FakeHost {
   const host: FakeHost = {
     projects: [project('app', 'pi'), project('lib')],
-    profiles: [profile('claude', 'claude'), profile('pi', 'pi'), profile('agy', 'agy')],
+    profiles: [profile('claude', 'claude'), profile('pi', 'pi'), profile('agy', 'agy'), profile('codex', 'codex')],
     selectedSession: undefined,
     view: 'overview',
     activeSheet: 'rail',
@@ -255,6 +255,20 @@ describe('saving around other drafts', () => {
 });
 
 describe('sending', () => {
+  it('keeps reasoning effort when switching to Codex and sends the chosen model with the draft', async () => {
+    const { host, drafts } = setup();
+    drafts.openFresh(host, 'lib');
+    drafts.edit({ effort: 'high' });
+    drafts.setProfile(host, 'codex');
+    drafts.edit({ model: 'gpt-5.4', body: 'Make a plan' });
+    await drafts.send(host);
+    expect(host.started[0]).toMatchObject({
+      profile: 'codex',
+      model: 'gpt-5.4',
+      effort: 'high',
+      prompt: 'Make a plan',
+    });
+  });
   it('starts the session with the text and the draft it came from, then starts over', async () => {
     const { host, drafts } = setup();
     drafts.openFresh(host, 'lib');

@@ -323,7 +323,7 @@
             {#if store.profiles.length === 0}
               <div class="eliv-ov-panel-pad">
                 <Empty icon="sliders" title="No profiles" compact>
-                  Add a CLI profile (Claude, Antigravity, Pi, or Shell) to start sessions.
+                  Add a CLI profile (Claude, Codex, Antigravity, Pi, or Shell) to start sessions.
                   {#snippet actions()}
                     <Button variant="primary" size="sm" icon="plus" onclick={() => store.openSettings('profiles')}>
                       Add profile

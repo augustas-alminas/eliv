@@ -92,6 +92,10 @@ p code {
   color: var(--hm-claude);
 }
 
+.hm-codex {
+  color: var(--hm-codex);
+}
+
 .hm-agy {
   color: var(--hm-agy);
 }

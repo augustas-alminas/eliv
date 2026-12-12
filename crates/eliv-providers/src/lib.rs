@@ -1,5 +1,6 @@
 pub mod agy;
 pub mod claude;
+pub mod codex;
 pub mod git_exclude;
 pub mod import_util;
 pub mod pi;
@@ -390,6 +391,7 @@ pub trait HarnessProvider: Send + Sync {
 
 pub use util::probe_binary_version;
 
+static CODEX: codex::CodexProvider = codex::CodexProvider;
 static CLAUDE: claude::ClaudeProvider = claude::ClaudeProvider;
 static AGY: agy::AgyProvider = agy::AgyProvider;
 static PI: pi::PiProvider = pi::PiProvider;
@@ -398,14 +400,15 @@ static SHELL: shell::ShellProvider = shell::ShellProvider;
 pub fn provider_for(kind: HarnessKind) -> &'static dyn HarnessProvider {
     match kind {
         HarnessKind::Claude => &CLAUDE,
+        HarnessKind::Codex => &CODEX,
         HarnessKind::Agy => &AGY,
         HarnessKind::Pi => &PI,
         HarnessKind::Shell => &SHELL,
     }
 }
 
-pub fn all_providers() -> [&'static dyn HarnessProvider; 4] {
-    [&CLAUDE, &AGY, &PI, &SHELL]
+pub fn all_providers() -> [&'static dyn HarnessProvider; 5] {
+    [&CLAUDE, &CODEX, &AGY, &PI, &SHELL]
 }
 
 /// Refreshes all ephemeral CLI hook assets inside ELIV's own `data_dir` on daemon startup.
@@ -504,7 +507,7 @@ pub fn extract_last_assistant_reply(
 /// Formats a harness-native PostToolUse hook JSON output delivering a queued parent message.
 pub fn format_post_tool_context_output(harness: HarnessKind, message: &str) -> Option<Value> {
     match harness {
-        HarnessKind::Claude => Some(serde_json::json!({
+        HarnessKind::Claude | HarnessKind::Codex => Some(serde_json::json!({
             "hookSpecificOutput": {
                 "hookEventName": "PostToolUse",
                 "additionalContext": message,

@@ -42,12 +42,17 @@ impl ProjectLaunch {
     /// harness holds a character `cmd.exe` could read as syntax (`docs/providers.md` §1.2).
     pub fn check_shim(&self, profile: &ProfileConfig, label: &str) -> Result<(), String> {
         let args = self.args_for(profile.harness);
-        if args.is_empty() {
+        if args.is_empty() && profile.harness != HarnessKind::Codex {
             return Ok(());
         }
         let program = eliv_providers::util::resolve_binary(&profile.binary);
         if !eliv_providers::is_batch_shim(&program) {
             return Ok(());
+        }
+        if profile.harness == HarnessKind::Codex {
+            return Err(format!(
+                "{label} needs a native Codex executable. Point the profile at codex.exe."
+            ));
         }
         for arg in args {
             if let Some(ch) = eliv_providers::batch_shim_unsafe_char(arg) {
@@ -1076,7 +1081,7 @@ impl AppState {
 
     /// Applies a live OSC 7501 terminal status update to `session_id`, persisting and broadcasting
     /// when the effective session status changes. Returns `true` if a `SessionUpsert` was broadcast.
-    /// Scoped to `HarnessKind::Agy`, which lacks native permission/prompt hooks.
+    /// Only the providers that report OSC 7501 are eligible.
     pub fn apply_terminal_status(
         self: &Arc<Self>,
         session_id: &str,
@@ -1089,10 +1094,17 @@ impl AppState {
         let Ok(Some(mut session)) = self.db.get_session(session_id) else {
             return false;
         };
-        if session.harness != HarnessKind::Agy || session.status == SessionStatus::Settled {
+        if !matches!(session.harness, HarnessKind::Agy | HarnessKind::Codex)
+            || session.status == SessionStatus::Settled
+        {
             return false;
         }
 
+        if session.harness == HarnessKind::Codex
+            && osc.app.as_deref().is_some_and(|app| app != "codex")
+        {
+            return false;
+        }
         let prev_status = session.status;
         let effective = {
             let mut map = self
@@ -1147,7 +1159,7 @@ impl AppState {
         true
     }
 
-    /// Spawns a session PTY, attaching the live OSC 7501 status scanner only for `agy` sessions.
+    /// Attach a live status scanner for harnesses that report OSC 7501.
     pub fn spawn_session_pty(
         self: &Arc<Self>,
         session_id: String,
@@ -1156,14 +1168,14 @@ impl AppState {
         cols: u16,
         rows: u16,
     ) -> anyhow::Result<()> {
-        let spawn_result = if harness == HarnessKind::Agy {
+        let spawn_result = if matches!(harness, HarnessKind::Agy | HarnessKind::Codex) {
             self.pty.spawn_with_status(
                 session_id.clone(),
                 spec,
                 cols,
                 rows,
                 self.spawn_exit_handler(),
-                self.spawn_status_handler(session_id.clone()),
+                self.spawn_status_handler(session_id.clone(), harness, spec),
             )
         } else {
             self.pty
@@ -1196,17 +1208,39 @@ impl AppState {
         Ok(())
     }
 
-    pub fn spawn_status_handler(
+    fn spawn_status_handler(
         self: &Arc<Self>,
         session_id: String,
-    ) -> impl FnMut(eliv_pty::Osc7501Status) + Send + 'static {
+        harness: HarnessKind,
+        spec: &eliv_core::SpawnSpec,
+    ) -> impl FnMut(eliv_pty::TerminalEvent) + Send + 'static {
         let state = Arc::clone(self);
-        move |osc| {
-            // Drop any trailing OSC 7501 bytes drained after the exit watcher already removed the PTY.
+        let mut codex = (harness == HarnessKind::Codex)
+            .then(|| crate::codex::Tracker::new(self, &session_id, spec));
+        move |event| {
             if !state.pty.is_alive(&session_id) {
                 return;
             }
-            state.apply_terminal_status(&session_id, &osc, true);
+            match event {
+                eliv_pty::TerminalEvent::Title(title) => {
+                    if let Some(tracker) = &mut codex {
+                        tracker.title(&title);
+                    }
+                }
+                eliv_pty::TerminalEvent::Status(osc) => {
+                    let changed = state.apply_terminal_status(&session_id, &osc, true);
+                    if let Some(tracker) = &mut codex
+                        && !osc.app.as_deref().is_some_and(|app| app != "codex")
+                        && (changed
+                            || matches!(
+                                osc.state,
+                                eliv_pty::Osc7501State::Done | eliv_pty::Osc7501State::Error
+                            ))
+                    {
+                        tracker.status(osc.state);
+                    }
+                }
+            }
         }
     }
 
@@ -1216,7 +1250,10 @@ impl AppState {
 
     pub fn spawn_exit_handler(self: &Arc<Self>) -> impl FnOnce(eliv_pty::PtyExitInfo) + Send + 'static {
         let state = Arc::clone(self);
+        let runtime = tokio::runtime::Handle::try_current().ok();
         move |info| {
+            // PTY exit runs on a native thread. Title probes schedule asynchronous work.
+            let _guard = runtime.as_ref().map(|rt| rt.enter());
             // If a newer PTY was already spawned for this session (e.g. Stop & Resume), this
             // exit belongs to the superseded process and must not wipe the replacement's state.
             if state.pty.is_alive(&info.session_id) {

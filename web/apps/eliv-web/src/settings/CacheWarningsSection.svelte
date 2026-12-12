@@ -14,6 +14,7 @@
 
   const HARNESS_META: readonly { readonly harness: HarnessKind; readonly label: string }[] = [
     { harness: 'claude', label: 'Claude' },
+    { harness: 'codex', label: 'Codex' },
     { harness: 'agy', label: 'Antigravity' },
     { harness: 'pi', label: 'Pi' },
   ];

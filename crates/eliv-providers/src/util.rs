@@ -19,6 +19,16 @@ pub const MAX_TOOL_OUTPUT_CHARS: usize = 4000;
 /// User configuration variables such as `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_GIT_BASH_PATH`,
 /// and `ANTIGRAVITY_APP_DATA_DIR` are intentionally preserved.
 pub const SCRUBBED_SESSION_ENV_VARS: &[&str] = &[
+    // Codex thread markers. Keep CODEX_HOME and account selection intact.
+    "CODEX_MANAGED_PACKAGE_ROOT",
+    "CODEX_MANAGED_BY_NPM",
+    "CODEX_MANAGED_BY_BUN",
+    "CODEX_MANAGED_BY_PNPM",
+    "CODEX_MANAGED_BY_VITE_PLUS",
+    "CODEX_THREAD_ID",
+    "CODEX_SESSION_ID",
+    "CODEX_SHELL",
+    "CODEX_INTERNAL_ORIGINATOR_OVERRIDE",
     // Claude Code session-scoped markers
     "CLAUDECODE",
     "CLAUDE_CODE_CHILD_SESSION",
@@ -57,14 +67,7 @@ pub fn scrub_env_keys() -> Vec<String> {
         .collect()
 }
 
-pub fn resolve_binary(binary: &str) -> PathBuf {
-    let expanded = expand_tilde(binary);
-    let direct = PathBuf::from(&expanded);
-    if direct.is_file() {
-        return direct;
-    }
-    which::which(&expanded).unwrap_or(direct)
-}
+pub use eliv_core::profiles::resolve_binary;
 
 pub fn quote_exe(exe: &Path) -> String {
     let raw = exe.to_string_lossy();

@@ -6,5 +6,5 @@ pub mod ring;
 
 pub use input::is_terminal_protocol_input;
 pub use manager::{PtyAttachment, PtyExitInfo, PtyManager, PtyOutputSnapshot};
-pub use osc7501::{Osc7501Scanner, Osc7501State, Osc7501Status};
+pub use osc7501::{Osc7501Scanner, Osc7501State, Osc7501Status, TerminalEvent};
 pub use ring::RingBuffer;

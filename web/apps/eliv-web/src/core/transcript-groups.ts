@@ -104,9 +104,29 @@ function chooseDetailKind(
   return 'raw';
 }
 
+// Codex custom tools send a unified patch as raw input. Keep the original
+// args for inspection and only link a file when the patch has a single target.
+function toolArguments(block: ToolCallBlock): Readonly<Record<string, unknown>> | null {
+  const args = asRecord(block.args);
+  const input = args?.['input'];
+  if (block.name !== 'apply_patch' || typeof input !== 'string') return args;
+  const lines = input.split(/\r?\n/u);
+  const paths = lines.flatMap((line) => {
+    const path = /^\*\*\* (?:Update|Add|Delete) File: (.+)$/u.exec(line)?.[1];
+    return path === undefined ? [] : [path];
+  });
+  if (paths.length !== 1) return args;
+  const changes = (prefix: string): string =>
+    lines
+      .filter((line) => line.startsWith(prefix))
+      .map((line) => line.slice(1))
+      .join('\n');
+  return { file_path: paths[0], old_string: changes('-'), new_string: changes('+') };
+}
+
 function buildToolWorkStep(key: string, block: ToolCallBlock, matched: ToolResultBlock | undefined): ToolWorkStep {
   const category = classifyTool(block.name);
-  const argsRec = asRecord(block.args);
+  const argsRec = toolArguments(block);
   const output = matched?.output ?? null;
   const desc = describeToolStep(block.name, category, block.summary, argsRec, output);
   const delta = computeEditDelta(category, argsRec);

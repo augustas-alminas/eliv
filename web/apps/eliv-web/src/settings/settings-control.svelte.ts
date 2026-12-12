@@ -48,7 +48,9 @@ export const FONT_SIZE_OPTIONS: readonly SelectOption[] = [12, 13, 14, 15, 16, 1
 
 export function hookModeLabel(mode: HookMode, harness: HarnessKind): string {
   if (mode === 'ephemeral_cli') {
-    return harness === 'claude' ? 'Ephemeral --settings' : 'Ephemeral --extension';
+    if (harness === 'claude') return 'Ephemeral --settings';
+    if (harness === 'codex') return 'Native status · -c hooks';
+    return 'Ephemeral --extension';
   }
   if (mode === 'project_local') return 'Per-project .agents/hooks.json';
   return 'No hooks';

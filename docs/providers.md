@@ -5,7 +5,7 @@
 
 ## 1. `HarnessProvider` Contract
 
-All harness-specific logic sits behind `HarnessProvider` in [`crates/eliv-providers/src/lib.rs`](../crates/eliv-providers/src/lib.rs) (`claude.rs`, `agy.rs`, `pi.rs`, `shell.rs`), keeping `eliv-core` and `eliv-server` harness-agnostic:
+All harness-specific logic sits behind `HarnessProvider` in [`crates/eliv-providers/src/lib.rs`](../crates/eliv-providers/src/lib.rs) (`claude.rs`, `codex/`, `agy.rs`, `pi.rs`, `shell.rs`), keeping `eliv-core` and `eliv-server` harness-agnostic:
 
 - `capabilities()` — declares `HookMode` (`None` | `EphemeralCli` | `ProjectLocal`), `supports_resume`, `supports_transcript`, `supports_delegation`, `supports_import`, `supports_usage`.
 - `prepare_ephemeral()` / `inspect_project_hooks()` / `install_project_hooks()` / `uninstall_project_hooks()` — hook provisioning, staleness checks, and non-destructive teardown.
@@ -13,25 +13,25 @@ All harness-specific logic sits behind `HarnessProvider` in [`crates/eliv-provid
 - `launch_prompt_delivery()` — how that first message reaches the harness: `Argument`, `Pull` or `Unsupported` (§1.1).
 - `normalize_hook()` — translates raw provider payloads into `NormalizedHookEvent` (`native_session_id`, `transcript_path`, `prompt_text`, `native_title`, `touched_file`, `next_status`, `record_activity`, `refresh_git`).
 - `resolve_transcript_path()` / `parse_transcript_lines()` — locates and normalizes native JSONL transcripts into `TranscriptDocument`.
-- `probe_native_title()` / `probe_native_titles_batch()` — read-only, cursor-cached probes for harness-native titles (`claude` `custom-title` / `ai-title`, `agy` `conversation_summaries.db`, `pi` `session_info`), synced one-way into ELIV while `title_source = 'auto'`.
-- `discover_importable_sessions()` — read-only discovery of existing native sessions on disk (`claude` `history.jsonl` + bounded head/tail JSONL scans per `CLAUDE_CONFIG_DIR`, `agy` read-only `conversation_summaries.db` + `history.jsonl` fallback, `pi` header-only session scans).
-- `version_args()` / `parse_version()` / `build_update_spec()` — non-blocking `--version` probing (stat-cached by canonical binary path in `eliv-server`) and direct, shell-free `<binary> update` spawn specs for ephemeral in-app update PTYs (`claude`, `agy`, `pi`; `None` for `shell`).
-- `usage_config_dir()` / `discover_usage_files()` / `parse_usage_lines()` — read-only local transcript discovery and per-turn token/cache extraction for the Usage dashboard (`claude`, `agy`, `pi`; unsupported on `shell`). Never reads credentials or makes network calls (§3.2).
+- `probe_native_title()` / `probe_native_titles_batch()` — read-only, cursor-cached probes for harness-native titles (`claude` `custom-title` / `ai-title`, `codex` `state_*.sqlite`, `agy` `conversation_summaries.db`, `pi` `session_info`), synced one-way into ELIV while `title_source = 'auto'`.
+- `discover_importable_sessions()` — read-only discovery of existing native sessions on disk (`claude` `history.jsonl` + bounded head/tail JSONL scans per `CLAUDE_CONFIG_DIR`, `codex` read-only `state_*.sqlite` + rollout header fallback per `CODEX_HOME`, `agy` read-only `conversation_summaries.db` + `history.jsonl` fallback, `pi` header-only session scans).
+- `version_args()` / `parse_version()` / `build_update_spec()` — non-blocking `--version` probing (stat-cached by canonical binary path in `eliv-server`) and direct, shell-free `<binary> update` spawn specs for ephemeral in-app update PTYs (`claude`, `codex`, `agy`, `pi`; `None` for `shell`).
+- `usage_config_dir()` / `discover_usage_files()` / `parse_usage_lines()` — read-only local transcript discovery and per-turn token/cache extraction for the Usage dashboard (`claude`, `codex`, `agy`, `pi`; unsupported on `shell`). Never reads credentials or makes network calls (§3.2).
 
 ### Command Matrix
 
-| Capability | `claude` | `agy` | `pi` | `shell` |
-| --- | --- | --- | --- | --- |
-| **Hook mode** | `EphemeralCli` (`--settings`) | `ProjectLocal` (`.agents/hooks.json`) | `EphemeralCli` (`--extension`) | `None` |
-| **Interactive start** | `claude --session-id <uuid> --settings <data_dir>/hooks/claude-hooks.json` | `agy` | `pi --session-id <uuid> --extension <data_dir>/hooks/pi-eliv.ts` | `<shell_binary>` |
-| **Interactive start with a first prompt** | `… -- "<prompt>"` (positional, last) | `agy --prompt-interactive="<prompt>" …` | Same command plus `ELIV_LAUNCH_PROMPT=1`; `pi-eliv.ts` collects the prompt at `session_start` | Refused: a shell takes no prompt |
-| **Native resume** | `claude --resume <native_id> --settings <ephemeral>` | `agy --conversation <native_id>` | `pi --session <transcript_path> --extension <ephemeral>` | `<shell_binary>` |
-| **Delegated child start** | `claude --session-id <uuid> --settings <delegated hooks> -- "<preamble+prompt>"` *(opt-in: `allow_delegation = true`)* | Disabled as target (`supports_delegation = false`) | `pi --session-id <uuid> --extension <ephemeral>` *(default-on; `seq 0` delivered by extension)* | N/A |
-| **Message while working** | `PostToolUse` → `hookSpecificOutput.additionalContext` | Disabled as target | `pi.sendUserMessage(msg, { deliverAs: "steer" })` | N/A |
-| **Message while idle** | `Stop` hook with `asyncRewake: true`, exit 2 + stderr (fallback: `--resume`) | Disabled as target | `pi.sendUserMessage(msg)` | N/A |
-| **Profile isolation** | `CLAUDE_CONFIG_DIR=<dir>` | Default `agy` config (or profile env) | Profile env overrides | Profile env overrides |
-| **Native ID capture** | Pre-assigned `--session-id` + `SessionStart` | `conversationId` from `SessionStart` | Pre-assigned `--session-id` + `session_start` | None |
-| **Transcript path** | `transcript_path` hook (+ `~/.claude/projects/...` fallback) | `transcriptPath` hook (+ `~/.gemini/.../brain/<id>` fallback) | `sessionFile` hook (+ `~/.pi/agent/sessions/` fallback) | None |
+| Capability | `claude` | `agy` | `pi` | `codex` | `shell` |
+| --- | --- | --- | --- | --- | --- |
+| **Hook mode** | `EphemeralCli` (`--settings`) | `ProjectLocal` (`.agents/hooks.json`) | `EphemeralCli` (`--extension`) | `EphemeralCli` for children, native OSC 7501 for all sessions | `None` |
+| **Interactive start** | `claude --session-id <uuid> --settings <data_dir>/hooks/claude-hooks.json` | `agy` | `pi --session-id <uuid> --extension <data_dir>/hooks/pi-eliv.ts` | `codex --no-daemon -c "tui.terminal_title=['session-id']"` | `<shell_binary>` |
+| **Interactive start with a first prompt** | `… -- "<prompt>"` (positional, last) | `agy --prompt-interactive="<prompt>" …` | Same command plus `ELIV_LAUNCH_PROMPT=1`; `pi-eliv.ts` collects the prompt at `session_start` | `… -- "<prompt>"` | Refused: a shell takes no prompt |
+| **Native resume** | `claude --resume <native_id> --settings <ephemeral>` | `agy --conversation <native_id>` | `pi --session <transcript_path> --extension <ephemeral>` | `codex resume … -- <native_id>` | `<shell_binary>` |
+| **Delegated child start** | `claude --session-id <uuid> --settings <delegated hooks> -- "<preamble+prompt>"` *(opt-in: `allow_delegation = true`)* | Disabled as target (`supports_delegation = false`) | `pi --session-id <uuid> --extension <ephemeral>` *(default-on; `seq 0` delivered by extension)* | `codex … -- "<preamble+prompt>"` (opt-in) | N/A |
+| **Message while working** | `PostToolUse` → `hookSpecificOutput.additionalContext` | Disabled as target | `pi.sendUserMessage(msg, { deliverAs: "steer" })` | `PostToolUse` additional context or `Stop` continuation | N/A |
+| **Message while idle** | `Stop` hook with `asyncRewake: true`, exit 2 + stderr (fallback: `--resume`) | Disabled as target | `pi.sendUserMessage(msg)` | `codex resume … -- <native_id> "<follow-up>"` | N/A |
+| **Profile isolation** | `CLAUDE_CONFIG_DIR=<dir>` | Default `agy` config (or profile env) | Profile env overrides | `CODEX_HOME=<dir>` | Profile env overrides |
+| **Native ID capture** | Pre-assigned `--session-id` + `SessionStart` | `conversationId` from `SessionStart` | Pre-assigned `--session-id` + `session_start` | Terminal title and matching rollout header | None |
+| **Transcript path** | `transcript_path` hook (+ `~/.claude/projects/...` fallback) | `transcriptPath` hook (+ `~/.gemini/.../brain/<id>` fallback) | `sessionFile` hook (+ `~/.pi/agent/sessions/` fallback) | `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-…-<id>.jsonl` | None |
 
 ### 1.1 An Interactive Session's First Prompt
 
@@ -39,7 +39,7 @@ A session started from a draft ([`architecture.md`](architecture.md) "Session Dr
 
 | `launch_prompt_delivery()` | Harness | How |
 | --- | --- | --- |
-| `Argument` | `claude`, `agy` | A launch argument, exactly as written (`claude … -- "<prompt>"`, `agy --prompt-interactive="<prompt>"`). The daemon removes the draft once the process runs. |
+| `Argument` | `claude`, `codex`, `agy` | A launch argument, exactly as written (`claude … -- "<prompt>"`, `codex … -- "<prompt>"`, `agy --prompt-interactive="<prompt>"`). The daemon removes the draft once the process runs. |
 | `Pull` | `pi` | `build_interactive_spec` sets `ELIV_LAUNCH_PROMPT=1`; at `session_start` `pi-eliv.ts` asks `POST /api/sessions/{id}/launch-prompt` once and passes the text to `pi.sendUserMessage`. The daemon holds the prompt in memory until then and removes the draft only when it is collected. |
 | `Unsupported` | `shell` | `POST /api/sessions` refuses a prompt. |
 
@@ -47,7 +47,7 @@ A session started from a draft ([`architecture.md`](architecture.md) "Session Dr
 - **Length.** A prompt is at most 24,000 UTF-16 units (`LAUNCH_PROMPT_MAX_CHARS`): Windows caps a whole command line at 32,767, and the prompt shares it with the harness's other arguments. The same limit applies to a pulled prompt, so a draft starts the same way under every profile.
 - **Attachments.** A draft's files live in `<data_dir>/attachments/<draft-id>/`. The daemon ends the prompt with their absolute paths, one per line, between `<attachments>` and `</attachments>`, and passes the folder in `SessionContext::attachment_dir`, which each harness reads its own way (on launch and on resume):
   - `claude` asks before reading outside its working directories, and an interactive `claude` started with `--add-dir <folder>` stops at a trust dialog ("Adding a new directory … Is this a directory you created or one you trust?") for every folder it has not seen. So it gets no flag: `ClaudeProvider` writes one settings file per folder, `<data_dir>/hooks/attachments/<draft-id>.json`, holding ELIV's hooks plus `permissions.additionalDirectories: [<folder>]`, and passes it as the session's only `--settings` (a second `--settings` replaces the first rather than adding to it, which would drop ELIV's hooks). The daemon deletes the file with the folder.
-  - `agy` gets `--add-dir <folder>` after the project's arguments.
+  - `agy` and `codex` get `--add-dir <folder>` after the project's arguments.
   - `pi` reads absolute paths as they are and gets nothing.
   - A resume through a batch shim leaves the folder out when its path holds a character `cmd.exe` reads as syntax (`batch_shim_unsafe_char`).
   - Verified on Windows 11 (Claude Code 2.1.337, Antigravity CLI 1.5.25, Pi 1.8.0): interactive `claude` reads a folder listed in its settings with no dialog and no permission prompt, and stops at a permission prompt for the same read without it; interactive `agy` (`--prompt-interactive` + `--add-dir`, tested in `auto`, `accept-edits`, and `--sandbox`) reads attached text and image files with no trust dialog or permission prompt; `pi` reads both files from the block through its pulled prompt. Print-mode probes (`claude -p`, `agy --print=`, `pi -p`) cannot show start-up dialogs.
@@ -55,7 +55,7 @@ A session started from a draft ([`architecture.md`](architecture.md) "Session Dr
 
 ### 1.2 Per-Project Launch Arguments & Environment
 
-Projects may store per-harness CLI arguments (`launch_args` for `claude`, `agy`, `pi` — never `shell`) and environment variables (`env`) in SQLite ([`workspaces.md`](workspaces.md) §6).
+Projects may store per-harness CLI arguments (`launch_args` for `claude`, `codex`, `agy`, `pi` — never `shell`) and environment variables (`env`) in SQLite ([`workspaces.md`](workspaces.md) §6).
 
 - **Argument order:** Project arguments are appended **after** profile `interactive_args` (or `delegate_args` on delegated runs) on every interactive launch, resume, and delegated child spawn/resume — and always **before** Claude's `-- "<prompt>"` positional separator so an option flag cannot swallow the prompt.
 - **Batch-shim guard (`batch_shim_unsafe_char`):** If a profile's `binary` resolves to a `.cmd`/`.bat` shim on Windows (such as `pi.cmd`), launches refuse project arguments containing `cmd.exe` metacharacters (`"`, `%`, `!`, `^`, `&`, `|`, `<`, `>`, `(`, `)`) or control characters (`400 Bad Request`). Point the profile at the executable directly or remove those characters.
@@ -76,8 +76,18 @@ Projects may store per-harness CLI arguments (`launch_args` for `claude`, `agy`,
 
 ## 2. Lifecycle Hooks (Zero Global Config Edits)
 
+#### Codex (`codex/`) — native terminal events
+
+ELIV runs the [official TUI](https://developers.openai.com/codex/cli/reference/) with `--no-daemon` so the process inherits the session's ELIV environment. It passes model selection via `--model` and reasoning effort via `-c model_reasoning_effort=…`. Draft text follows `--`. The CLI handles all trust and permission decisions.
+
+- [OSC 7501](https://github.com/openai/codex/blob/main/codex-rs/tui/src/terminal_program_status.rs) reports activity, blocking dialogs, completion and errors. ELIV scans only live bytes. Completion schedules Git, title, compaction, search, file and usage updates.
+- The per-launch [terminal title](https://github.com/openai/codex/blob/main/codex-rs/tui/src/chatwidget/status_surfaces.rs) requests `session-id`. ELIV accepts a UUID or Codex's truncated 29-character prefix and resolves it in the local thread index (highest `state_*.sqlite`, read-only) or dated rollout files. A unique match with the same working directory and matching session header is required. A saved ID stays bound to the session.
+- Import reads main-thread rollout headers and the native title when available. Legacy `user_message` and paginated `item_completed` user events supply prompts. Assistant messages and tool calls come from `response_item` so injected instructions and mirrored UI messages stay out of the transcript. ELIV extracts all paths from `apply_patch` calls.
+- Only delegated children receive [command hooks](https://developers.openai.com/codex/hooks/) via per-launch `-c hooks.<Event>=…` flags. Codex requires hook review. ELIV never bypasses review or writes a trust decision. See [delegation](delegation.md).
+
+
 ### Synchronous Hook Bridge: `eliv hook`
-Rather than shelling out to `curl`, `eliv hook <claude|agy|pi> [event]` runs **synchronously without booting the Tokio runtime**:
+Rather than shelling out to `curl`, `eliv hook <claude|codex|agy|pi> [event]` runs **synchronously without booting the Tokio runtime**:
 
 1. If `ELIV_URL` or `ELIV_SESSION_ID` is unset, prints `{}` and exits `0` immediately (<5ms).
 2. Reads the harness JSON hook payload from `stdin`.
@@ -164,6 +174,7 @@ marker is shared, so a new provider has one thing to do:
 
 | Harness | Marker in the transcript | Hook signal |
 | --- | --- | --- |
+| `codex` | `compacted` with the summary in `payload.message` | The daemon scans the tail when Codex becomes idle |
 | `claude` (2.1.332) | `{"type":"system","subtype":"compact_boundary","compactMetadata":{trigger, preTokens, postTokens}}`, then a user entry with `isCompactSummary: true` (folded into the same item). The `/compact` echo and its output are logged *after* the boundary and dropped | `SessionStart` with `source: "compact"` (seen in the transcript as `hook_success` `SessionStart:compact`) |
 | `agy` (1.5.14) | A `SYSTEM` step of type `CHECKPOINT` whose content is the resume summary; the `/compact` `USER_INPUT` comes before it | None used. A hook fires when the checkpoint is written (which one is not verified); the transcript is read after any hook that leaves the session idle |
 | `pi` | `{"type":"compaction","summary":…}` (`tokensBefore` when present) | None used; not probed |
@@ -177,6 +188,7 @@ Each non-shell provider implements `usage_config_dir()`, `discover_usage_files()
 
 | Harness | Local log locations | Counting & deduplication invariants |
 | --- | --- | --- |
+| `codex` | `<CODEX_HOME>/sessions/YYYY/MM/DD/rollout-*.jsonl` | Use per-response usage or the last token sample. Repeated thread totals count once. ELIV attributes native descendants listed in `thread_spawn_edges` to their root thread. Cached input is included in input and reasoning is included in output. |
 | `claude` | `<CLAUDE_CONFIG_DIR>/projects/<slug>/<id>.jsonl` plus recursive subagent logs under `<id>/subagents/agent-*.jsonl` and `<id>/subagents/workflows/<wf>/agent-*.jsonl` | Streamed assistant content blocks repeat identical `message.usage` under the same `message.id` — deduplicated by `message.id` (max-merged across incremental chunks). Main logs skip `isSidechain: true`; subagent files keep `isSidechain: true` and attribute to their parent `sessionId`. Splits `cache_creation.ephemeral_5m_input_tokens` (1.25×) vs `ephemeral_1h_input_tokens` (2.0×). |
 | `pi` | `<PI_CODING_AGENT_DIR>/sessions/<bucket>/<ts>_<id>.jsonl` | `usage.input`, `usage.cacheRead`, `usage.cacheWrite`, and `usage.output` are disjoint (`reasoning` is a subset of `output`). Preserves recorded `usage.cost.total` when present (including `$0` for self-hosted/local providers). |
 | `agy` | `<ANTIGRAVITY_APP_DATA_DIR>/brain/<conv-id>/.system_generated/logs/` | Selects **exactly one** file per conversation (`transcript.jsonl`, falling back to `transcript_full.jsonl`) and **never** scans `chunks/` (which mirror the same turns and would multiply counts). On `PLANNER_RESPONSE` rows, `cache_read_tokens` is a **subset** of `input_tokens` (`uncached = input_tokens - cache_read_tokens`). Subagent conversations link to parents via read-only `conversation_summaries.db`. |
@@ -204,5 +216,5 @@ Windows' inbox `conhost.exe` ConPTY differs substantially from POSIX PTYs. Prese
 6. **Pi ConPTY alternate-screen wheel bridge:** Pi writes SGR mouse-enable (`?1000h..?1006h`) before enabling `ENABLE_VIRTUAL_TERMINAL_INPUT`, so ConPTY drops the outbound mode switch while still forwarding inbound SGR wheel codes. When `harness === 'pi'` is in the alternate screen with `mouseTrackingMode === 'none'`, `TerminalControl` translates wheel events to `ESC[<64/65;col;rowM`.
 7. **Bold & typography fidelity:** `xterm.js` runs with `drawBoldTextInBrightColors: false`, `fontWeight: '400'`, `fontWeightBold: '700'`, and `font-synthesis: weight style` so bold accents don't distort ANSI hues.
 8. **Unicode 11 cell widths (`@xterm/addon-unicode11`):** Claude Code, Pi and ConPTY all count an emoji such as ✅ as two cells (verified from ConPTY's raw output, which sends `│ ok ✅│` with no cursor correction). xterm.js defaults to Unicode 6 widths (one cell), which shifted every table border after an emoji one column left and let in-place redraws leave stray characters behind. `TerminalControl` loads the addon and sets `terminal.unicode.activeVersion = '11'` before any output is written, the same as VS Code. Emoji with a variation selector (⚠️) or newer than Unicode 11 can still be off by one cell.
-9. **`Shift+Enter` multiline newline bridge (`key-bridge.ts`):** `@xterm/xterm` 5.x maps both `Enter` and `Shift+Enter` to plain `CR` (`\r`), causing agent composers to submit instead of inserting a newline. For interactive agent harnesses (`claude`, `pi`, `agy`), `TerminalControl` intercepts `Shift+Enter` via `attachCustomKeyEventHandler` and sends `LF` (`\n` / `0x0a`, identical to `Ctrl+J`), which passes through Windows ConPTY and POSIX PTYs cleanly without Kitty CSI-u negotiation (which Claude ignores when unnegotiated) and without colliding with Pi's `Alt+Enter` (`\x1b\r`) follow-up queue binding. Plain `shell` sessions pass `Shift+Enter` through untouched.
-10. **Live OSC 7501 Program Status scanning (`eliv-pty` `osc7501.rs`):** Windows inbox ConPTY (`conhost.exe`) passes `ESC ] 7501 ; ... (BEL | ST)` through intact, but answers `DA1` immediately before a downstream terminal can answer `ESC ] 7501 ; ?`. `eliv-pty` therefore scans live PTY output for OSC 7501 status records (`idle`, `working`, `blocked`, `done`, `error`, `clear` plus base64 `msg`) on `agy` sessions only — without replaying stale transitions on WebSocket reconnect and without auto-replying to `?` probes — and `agy.rs` enables reporting explicitly via `AGY_CLI_OSC7501=on`. `eliv-server` ignores OSC 7501 updates for non-`agy` sessions and coordinates transitions with `SessionSubagentState` so terminal status never reopens `Settled` sessions and never erases `Error` on `idle`/`clear`.
+9. **`Shift+Enter` multiline newline bridge (`key-bridge.ts`):** `@xterm/xterm` 5.x maps both `Enter` and `Shift+Enter` to plain `CR` (`\r`), causing agent composers to submit instead of inserting a newline. For interactive agent harnesses (`claude`, `codex`, `pi`, `agy`), `TerminalControl` intercepts `Shift+Enter` via `attachCustomKeyEventHandler` and sends `LF` (`\n` / `0x0a`, identical to `Ctrl+J`), which passes through Windows ConPTY and POSIX PTYs cleanly without Kitty CSI-u negotiation (which Claude ignores when unnegotiated) and without colliding with Pi's `Alt+Enter` (`\x1b\r`) follow-up queue binding. Plain `shell` sessions pass `Shift+Enter` through untouched.
+10. **Live OSC 7501 Program Status scanning (`eliv-pty` `osc7501.rs`):** Windows inbox ConPTY (`conhost.exe`) passes `ESC ] 7501 ; ... (BEL | ST)` through intact, but answers `DA1` immediately before a downstream terminal can answer `ESC ] 7501 ; ?`. `eliv-pty` therefore scans live PTY output for OSC 7501 status records (`idle`, `working`, `blocked`, `done`, `error`, `clear` plus base64 `msg`) on `agy` and `codex` sessions — without replaying stale transitions on WebSocket reconnect and without auto-replying to `?` probes — and `agy.rs` enables reporting explicitly via `AGY_CLI_OSC7501=on`. `eliv-server` ignores OSC 7501 updates for other harnesses and coordinates transitions with `SessionSubagentState` so terminal status never reopens `Settled` sessions and never erases `Error` on `idle`/`clear`.

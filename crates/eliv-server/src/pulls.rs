@@ -780,9 +780,14 @@ fn line_may_have_file_tool(harness: eliv_core::HarnessKind, line: &str) -> bool 
     if harness == eliv_core::HarnessKind::Claude && !line.contains("\"assistant\"") {
         return false;
     }
+    if harness == eliv_core::HarnessKind::Codex && line.contains("apply_patch") {
+        return true;
+    }
     let has_tool_call = line.contains("\"tool_use\"")
         || line.contains("\"toolCall\"")
-        || line.contains("\"tool_calls\"");
+        || line.contains("\"tool_calls\"")
+        || line.contains("\"function_call\"")
+        || line.contains("\"custom_tool_call\"");
     if !has_tool_call {
         return false;
     }
@@ -865,12 +870,25 @@ fn scan_transcript_file(
                             .or_else(|| args.get("target_file"))
                             .or_else(|| args.get("TargetFile"))
                             .and_then(|v| v.as_str());
-                        let Some(raw) = raw_path else { continue };
-                        let resolved = crate::routes::resolve_session_file(cwd, raw);
-                        if let Some(repo) = eliv_core::git::find_git_root_fast(Path::new(&resolved)) {
-                            let key = eliv_core::git::path_norm_key(&repo);
-                            if seen_repos.insert(key) {
-                                repo_roots.push(repo);
+                        let patch = (name == "apply_patch")
+                            .then(|| {
+                                args.get("input")
+                                    .or_else(|| args.get("patch"))
+                                    .and_then(|v| v.as_str())
+                            })
+                            .flatten();
+                        for raw in raw_path
+                            .into_iter()
+                            .chain(patch.into_iter().flat_map(eliv_providers::codex::patch_paths))
+                        {
+                            let resolved = crate::routes::resolve_session_file(cwd, raw);
+                            if let Some(repo) =
+                                eliv_core::git::find_git_root_fast(Path::new(&resolved))
+                            {
+                                let key = eliv_core::git::path_norm_key(&repo);
+                                if seen_repos.insert(key) {
+                                    repo_roots.push(repo);
+                                }
                             }
                         }
                     }
@@ -1482,6 +1500,55 @@ mod tests {
                 "https://github.com/cedar/service/pull/211",
                 "https://github.com/cedar/service/pull/215",
             ]
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scans_codex_rollout_for_apply_patch_repos_and_pr_links() {
+        let dir = std::env::temp_dir().join(format!("eliv-pulls-codex-{}", ulid::Ulid::new()));
+        let repo = dir.join("repos").join("app");
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        std::fs::create_dir_all(repo.join("src")).unwrap();
+        let file = repo.join("src").join("lib.rs");
+        std::fs::write(&file, "pub fn hi() {}\n").unwrap();
+
+        let transcript = dir.join("rollout.jsonl");
+        let lines = [
+            serde_json::json!({
+                "type": "response_item",
+                "payload": {
+                    "type": "custom_tool_call",
+                    "call_id": "c1",
+                    "name": "apply_patch",
+                    "input": "*** Begin Patch\n*** Update File: repos/app/src/lib.rs\n@@\n-pub fn hi() {}\n+pub fn hi() -> i32 { 1 }\n*** End Patch"
+                }
+            })
+            .to_string(),
+            serde_json::json!({
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [{"type": "output_text", "text": "Opened https://github.com/cedar/service/pull/31"}]
+                }
+            })
+            .to_string(),
+        ];
+        std::fs::write(&transcript, lines.join("\n")).unwrap();
+
+        let result = scan_transcript_file(
+            HarnessKind::Codex,
+            "s-codex",
+            dir.to_str().unwrap(),
+            &transcript,
+        );
+        assert_eq!(result.repo_roots.len(), 1);
+        assert!(result.repo_roots[0].ends_with("app"));
+        assert_eq!(
+            result.pr_links,
+            vec!["https://github.com/cedar/service/pull/31"]
         );
 
         let _ = std::fs::remove_dir_all(&dir);
