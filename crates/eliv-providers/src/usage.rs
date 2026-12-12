@@ -123,7 +123,7 @@ pub fn discover_claude_usage_files_in(cfg_dir: &Path) -> Vec<UsageTranscriptFile
             }
         }
     }
-    out.sort_by(|a, b| b.mtime_ms.cmp(&a.mtime_ms));
+    out.sort_by_key(|a| std::cmp::Reverse(a.mtime_ms));
     out
 }
 
@@ -279,7 +279,7 @@ pub fn discover_pi_usage_files_in(sessions_dir: &Path) -> Vec<UsageTranscriptFil
             });
         }
     }
-    out.sort_by(|a, b| b.mtime_ms.cmp(&a.mtime_ms));
+    out.sort_by_key(|a| std::cmp::Reverse(a.mtime_ms));
     out
 }
 
@@ -388,7 +388,7 @@ pub fn discover_agy_usage_files_cached(
             }
         }
     }
-    out.sort_by(|a, b| b.mtime_ms.cmp(&a.mtime_ms));
+    out.sort_by_key(|a| std::cmp::Reverse(a.mtime_ms));
     out
 }
 
@@ -449,7 +449,7 @@ fn discover_agy_usage_files_in_cached(
             mtime_ms: file_mtime_ms(&meta),
         });
     }
-    out.sort_by(|a, b| b.mtime_ms.cmp(&a.mtime_ms));
+    out.sort_by_key(|a| std::cmp::Reverse(a.mtime_ms));
     out
 }
 

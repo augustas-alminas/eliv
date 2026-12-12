@@ -1497,7 +1497,7 @@ impl UsageStore {
                 }
             })
             .collect();
-        models.sort_by(|a, b| b.totals.total_tokens.cmp(&a.totals.total_tokens));
+        models.sort_by_key(|a| std::cmp::Reverse(a.totals.total_tokens));
         let primary_model = models.first().map(|m| m.model.clone());
         let available = overall.turns > 0;
         Ok(SessionUsageSummary {
