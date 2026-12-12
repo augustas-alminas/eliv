@@ -1228,8 +1228,14 @@ impl AppState {
                     }
                 }
                 eliv_pty::TerminalEvent::Status(osc) => {
-                    if state.apply_terminal_status(&session_id, &osc, true)
-                        && let Some(tracker) = &mut codex
+                    let changed = state.apply_terminal_status(&session_id, &osc, true);
+                    if let Some(tracker) = &mut codex
+                        && !osc.app.as_deref().is_some_and(|app| app != "codex")
+                        && (changed
+                            || matches!(
+                                osc.state,
+                                eliv_pty::Osc7501State::Done | eliv_pty::Osc7501State::Error
+                            ))
                     {
                         tracker.status(osc.state);
                     }

@@ -19,8 +19,12 @@ impl Tracker {
         let home = spec
             .env
             .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case("CODEX_HOME"))
-            .map(|(_, path)| spec.cwd.join(path))
+            .find(|(k, _)| {
+                *k == "CODEX_HOME" || (cfg!(windows) && k.eq_ignore_ascii_case("CODEX_HOME"))
+            })
+            .map(|(_, path)| path.trim())
+            .filter(|path| !path.is_empty())
+            .map(|path| spec.cwd.join(path))
             .or_else(|| codex::home(None));
         let cwd = normalize_path(&spec.cwd);
         let mut linked = spec.assigned_native_id.is_some();
@@ -50,7 +54,12 @@ impl Tracker {
                     ..Default::default()
                 };
                 crate::titles::on_hook(&state, &session, &norm, Some(session.status));
-                crate::compaction::on_hook(&state, &session, &norm, false, Some(session.status));
+                if crate::compaction::on_hook(&state, &session, &norm, false, Some(session.status))
+                {
+                    state.broadcast(ServerEvent::SessionUpsert {
+                        session: state.session_view(session.clone()),
+                    });
+                }
                 if ended {
                     refreshed = completed;
                     if session.kind == eliv_core::SessionKind::Delegated
@@ -131,9 +140,21 @@ async fn scan_patches(
 }
 
 async fn link(state: &Arc<AppState>, id: &str, home: PathBuf, prefix: String, cwd: String) -> bool {
+    let Ok(Some(initial)) = state.db.get_session(id) else {
+        return false;
+    };
+    if initial.native_session_id.is_some() || initial.status == SessionStatus::Settled {
+        return true;
+    }
     // A fresh thread is announced before its first prompt is durable.
     for delay in [0, 250, 1000] {
         tokio::time::sleep(Duration::from_millis(delay)).await;
+        let Ok(Some(before)) = state.db.get_session(id) else {
+            return false;
+        };
+        if before.native_session_id.is_some() || before.status == SessionStatus::Settled {
+            return true;
+        }
         let (dir, key, root) = (home.clone(), prefix.clone(), cwd.clone());
         let Ok(Some((native, path, prompt))) =
             tokio::task::spawn_blocking(move || codex::match_rollout(&dir, &key, &root)).await

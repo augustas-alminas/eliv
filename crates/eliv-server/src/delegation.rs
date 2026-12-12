@@ -1011,22 +1011,27 @@ impl DelegationCoordinator {
 
         if session.harness == HarnessKind::Codex {
             check_codex_target(state, &session.profile_name)?;
-            if !state.pty.is_alive(session_id) && session.native_session_id.is_none() && session.status != SessionStatus::Starting {
-                return Err(DelegationError::Conflict("Cannot resume a Codex child without its native thread ID".into()));
-            }
         }
 
-        // Check cancellation before inserting message.
+        // Check cancellation (and Codex resume readiness) before inserting a message.
         {
             let guard = self.lock();
-            if guard
-                .runs
-                .get(session_id)
-                .is_some_and(|r| r.machine.state == DelegationState::Cancelled)
-            {
-                return Err(DelegationError::Conflict(
-                    "Run was cancelled — start a new delegation instead".to_string(),
-                ));
+            if let Some(run) = guard.runs.get(session_id) {
+                if run.machine.state == DelegationState::Cancelled {
+                    return Err(DelegationError::Conflict(
+                        "Run was cancelled — start a new delegation instead".to_string(),
+                    ));
+                }
+                if session.harness == HarnessKind::Codex
+                    && run.machine.state != DelegationState::Queued
+                    && session.status != SessionStatus::Waiting
+                    && !state.pty.is_alive(session_id)
+                    && session.native_session_id.is_none()
+                {
+                    return Err(DelegationError::Conflict(
+                        "Cannot resume a Codex child without its native thread ID".into(),
+                    ));
+                }
             }
         }
 

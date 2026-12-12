@@ -173,3 +173,92 @@ fn usage_index_groups_only_descendants_with_their_root_session() {
     drop(conn);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn state_db_picks_highest_numeric_schema_and_populates_import_and_usage_titles() {
+    let dir = std::env::temp_dir().join(format!("eliv-{}", Uuid::new_v4()));
+    let day = dir.join("sessions/2026/12/12");
+    fs::create_dir_all(&day).unwrap();
+    // Stale state_5.sqlite should lose to state_10.sqlite (numeric order, not lexicographic).
+    let old = rusqlite::Connection::open(dir.join("state_5.sqlite")).unwrap();
+    old.execute_batch("CREATE TABLE threads(id TEXT,title TEXT);").unwrap();
+    drop(old);
+
+    let root_path = day.join(format!("rollout-2026-12-12T10-00-00-{ID}.jsonl"));
+    // Rollout has no header content: import must still succeed via state_10.sqlite metadata without reading JSONL.
+    fs::write(&root_path, "{}\n").unwrap();
+    let sub_id = Uuid::new_v4().to_string();
+    let sub_path = day.join(format!("rollout-2026-12-12T10-01-00-{sub_id}.jsonl"));
+    fs::write(&sub_path, "{}\n").unwrap();
+
+    let conn = rusqlite::Connection::open(dir.join("state_10.sqlite")).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE threads(id TEXT, rollout_path TEXT, cwd TEXT, git_branch TEXT, name TEXT, title TEXT, \
+         first_user_message TEXT, created_at INTEGER, created_at_ms INTEGER, archived INTEGER, source TEXT);
+         CREATE TABLE thread_spawn_edges(parent_thread_id TEXT, child_thread_id TEXT);",
+    )
+    .unwrap();
+    let cwd = dir.to_string_lossy().into_owned();
+    conn.execute(
+        "INSERT INTO threads VALUES(?1,?2,?3,'feat/test','Custom Name','Auto Title','First prompt',1700000000,1700000000123,0,'cli')",
+        [ID, root_path.to_str().unwrap(), cwd.as_str()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO threads VALUES(?1,?2,?3,'feat/test',NULL,'Subagent','Child prompt',1700000001,1700000001000,0,'{\"subagent\":true}')",
+        [sub_id.as_str(), sub_path.to_str().unwrap(), cwd.as_str()],
+    )
+    .unwrap();
+    conn.execute("INSERT INTO thread_spawn_edges VALUES(?1,?2)", [ID, sub_id.as_str()])
+        .unwrap();
+    drop(conn);
+
+    assert_eq!(
+        history::state_db_path(&dir).as_deref(),
+        Some(dir.join("state_10.sqlite").as_path())
+    );
+
+    let mut profile = ProfileConfig::starter_for(HarnessKind::Codex);
+    profile.env.insert("CODEX_HOME".into(), cwd);
+    let provider = provider_for(HarnessKind::Codex);
+    let query = ImportDiscoveryQuery {
+        profile_name: "codex",
+        project_root: &dir,
+        include_other_dirs: false,
+        limit: 10,
+    };
+    let entries = provider.discover_importable_sessions(&profile, &query);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].native_session_id, ID);
+    assert_eq!(entries[0].title, "Custom Name");
+    assert_eq!(entries[0].git_branch.as_deref(), Some("feat/test"));
+    assert_eq!(entries[0].created_at, Some(1_700_000_000_123));
+
+    let usage_files = provider.discover_usage_files(&profile);
+    assert_eq!(usage_files.len(), 2);
+    assert!(
+        usage_files
+            .iter()
+            .all(|f| f.native_session_id.as_deref() == Some(ID) && f.title.as_deref() == Some("Custom Name"))
+    );
+
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn package_env_detects_nested_hoisted_and_pnpm_codex_layouts() {
+    let base = std::env::temp_dir().join(format!("eliv-pkg-{}", Uuid::new_v4()));
+    let codex_root = base.join("node_modules/@openai/codex");
+    fs::create_dir_all(codex_root.join("bin")).unwrap();
+    fs::write(codex_root.join("bin/codex.js"), "").unwrap();
+
+    let nested = codex_root.join("node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe");
+    let hoisted = base.join("node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe");
+    assert_eq!(package_env_for(&nested), Some((codex_root.clone(), "CODEX_MANAGED_BY_NPM")));
+    assert_eq!(package_env_for(&hoisted), Some((codex_root.clone(), "CODEX_MANAGED_BY_NPM")));
+
+    fs::write(base.join("node_modules/.modules.yaml"), "storeDir: ...\n").unwrap();
+    assert_eq!(package_env_for(&hoisted), Some((codex_root, "CODEX_MANAGED_BY_PNPM")));
+
+    fs::remove_dir_all(base).unwrap();
+}

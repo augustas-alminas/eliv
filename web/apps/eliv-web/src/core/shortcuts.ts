@@ -25,7 +25,7 @@ const GUARDED_STANDALONE_KEYS = new Set(['w', 't', 'n', 'r']);
 /**
  * xterm.js 5.x sends plain CR (`\r`) for Shift+Enter, causing interactive agent TUIs to submit
  * instead of inserting a newline. Line feed (`\n` / Ctrl+J) passes cleanly through Windows ConPTY
- * and POSIX PTYs and inserts a newline across Claude Code, Pi, and Antigravity without colliding
+ * and POSIX PTYs and inserts a newline across Claude Code, Codex, Pi, and Antigravity without colliding
  * with Pi's Alt+Enter (`\x1b\r`) follow-up binding or leaking Kitty CSI-u codes into shells.
  * Ctrl+` bubbles to the workbench so it toggles the side terminal even when a terminal has focus.
  */

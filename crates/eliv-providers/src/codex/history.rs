@@ -12,6 +12,7 @@ use eliv_core::titles::{clean_native_title, extract_prompt_title};
 use eliv_core::types::{HarnessKind, ImportableSession, SessionRecord, now_ms};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -48,9 +49,31 @@ pub fn thread_prefix(title: &str) -> Option<&str> {
     .then_some(prefix)
 }
 
+/// Locate the highest-versioned Codex thread index (`state_<N>.sqlite`) in `dir`.
+pub(super) fn state_db_path(dir: &Path) -> Option<PathBuf> {
+    fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter_map(|entry| {
+            if !entry.file_type().ok()?.is_file() {
+                return None;
+            }
+            let name = entry.file_name();
+            let num: u32 = name
+                .to_str()?
+                .strip_prefix("state_")?
+                .strip_suffix(".sqlite")?
+                .parse()
+                .ok()?;
+            Some((num, entry.path()))
+        })
+        .max_by_key(|(num, _)| *num)
+        .map(|(_, path)| path)
+}
+
 pub(super) fn db(dir: &Path) -> Option<Connection> {
     let conn = Connection::open_with_flags(
-        dir.join("state_5.sqlite"),
+        state_db_path(dir)?,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
     .ok()?;
@@ -204,6 +227,99 @@ pub fn match_rollout(
         .then(|| (h.id, path.to_owned(), h.prompt))
 }
 
+struct DbThread {
+    cwd: String,
+    branch: Option<String>,
+    title: Option<String>,
+    prompt: Option<String>,
+    created: Option<i64>,
+    archived: bool,
+    is_subagent: bool,
+}
+
+fn strip_verbatim(path: &str) -> String {
+    if let Some(unc) = path.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{unc}")
+    } else if let Some(local) = path.strip_prefix(r"\\?\") {
+        local.to_owned()
+    } else {
+        path.to_owned()
+    }
+}
+
+fn normalize_ts_ms(raw: i64) -> Option<i64> {
+    if raw <= 0 {
+        None
+    } else if raw < 100_000_000_000 {
+        raw.checked_mul(1000)
+    } else {
+        Some(raw)
+    }
+}
+
+fn load_db_threads(conn: &Connection) -> HashMap<String, DbThread> {
+    let child_ids: HashSet<String> = conn
+        .prepare("SELECT child_thread_id FROM thread_spawn_edges")
+        .ok()
+        .and_then(|mut q| {
+            q.query_map([], |r| r.get::<_, String>(0))
+                .ok()
+                .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default();
+
+    let mut out = HashMap::new();
+    let full = conn.prepare(
+        "SELECT id, cwd, git_branch, name, title, first_user_message, \
+         COALESCE(created_at_ms, created_at), archived, source FROM threads",
+    );
+    let rows = match full {
+        Ok(mut stmt) => stmt
+            .query_map([], |r| {
+                let id: String = r.get(0)?;
+                let cwd: Option<String> = r.get(1)?;
+                let branch: Option<String> = r.get(2)?;
+                let name: Option<String> = r.get(3)?;
+                let title: Option<String> = r.get(4)?;
+                let prompt: Option<String> = r.get(5)?;
+                let created: Option<i64> = r.get(6)?;
+                let archived: i64 = r.get::<_, Option<i64>>(7)?.unwrap_or(0);
+                let source: Option<String> = r.get(8)?;
+                Ok((id, cwd, branch, name, title, prompt, created, archived, source))
+            })
+            .ok()
+            .map(|iter| iter.flatten().collect::<Vec<_>>()),
+        Err(_) => None,
+    };
+    let Some(rows) = rows else {
+        return out;
+    };
+    for (id, cwd, branch, name, title, prompt, created, archived, source) in rows {
+        let Some(cwd) = cwd.map(|c| strip_verbatim(c.trim())).filter(|c| !c.is_empty()) else {
+            continue;
+        };
+        let resolved_title = name
+            .as_deref()
+            .and_then(clean_native_title)
+            .or_else(|| title.as_deref().and_then(clean_native_title));
+        let is_subagent = child_ids.contains(&id)
+            || source.as_deref().is_some_and(|s| s.contains("subagent"));
+        out.insert(
+            id,
+            DbThread {
+                cwd,
+                branch: branch.filter(|b| !b.trim().is_empty()),
+                title: resolved_title,
+                prompt: prompt.filter(|p| !p.trim().is_empty()),
+                created: created.and_then(normalize_ts_ms),
+                archived: archived != 0,
+                is_subagent,
+            },
+        );
+    }
+    out
+}
+
 pub(super) fn discover(
     profile: &ProfileConfig,
     q: &ImportDiscoveryQuery<'_>,
@@ -212,6 +328,7 @@ pub(super) fn discover(
         return vec![];
     };
     let conn = db(&dir);
+    let db_threads = conn.as_ref().map(load_db_threads).unwrap_or_default();
     let mut files: Vec<_> = rollouts(&dir)
         .into_iter()
         .filter_map(|path| Some((file_mtime_ms(&path.metadata().ok()?), path)))
@@ -220,8 +337,46 @@ pub(super) fn discover(
     files
         .into_iter()
         .filter_map(|(updated_at, path)| {
+            if let Some(id) = rollout_id(&path)
+                && let Some(row) = db_threads.get(id)
+            {
+                if row.archived || row.is_subagent {
+                    return None;
+                }
+                let matches_project = path_matches_project(&row.cwd, q.project_root);
+                if !matches_project && !q.include_other_dirs {
+                    return None;
+                }
+                let title = row
+                    .title
+                    .clone()
+                    .or_else(|| row.prompt.as_deref().and_then(extract_prompt_title))
+                    .unwrap_or_else(|| "Codex".into());
+                return Some(ImportableSession {
+                    native_session_id: id.to_owned(),
+                    harness: HarnessKind::Codex,
+                    profile_name: q.profile_name.into(),
+                    title,
+                    preview: row
+                        .prompt
+                        .as_deref()
+                        .and_then(|s| summarize_import_text(s, 180)),
+                    cwd: Some(row.cwd.clone()),
+                    git_branch: row.branch.clone(),
+                    transcript_path: Some(normalize_path(&path)),
+                    message_count: None,
+                    created_at: row.created,
+                    updated_at,
+                    active_externally: now_ms().saturating_sub(updated_at)
+                        < ACTIVE_EXTERNALLY_WINDOW_MS,
+                    matches_project,
+                    already_imported_session_id: None,
+                    already_imported_settled: false,
+                });
+            }
             let h = header(&path)?;
-            let matches_project = path_matches_project(&h.cwd, q.project_root);
+            let cwd = strip_verbatim(&h.cwd);
+            let matches_project = path_matches_project(&cwd, q.project_root);
             if h.parent.is_some() || (!matches_project && !q.include_other_dirs) {
                 return None;
             }
@@ -240,7 +395,7 @@ pub(super) fn discover(
                     .prompt
                     .as_deref()
                     .and_then(|s| summarize_import_text(s, 180)),
-                cwd: Some(h.cwd),
+                cwd: Some(cwd),
                 git_branch: h.branch,
                 transcript_path: Some(normalize_path(&path)),
                 message_count: None,
@@ -264,8 +419,16 @@ pub(super) fn probe(
 ) -> Option<NativeTitleProbe> {
     let dir = home(profile)?;
     let id = session.native_session_id.as_deref()?;
-    let cursor = file_title_cursor(&dir.join("state_5.sqlite-wal"))
-        .or_else(|| file_title_cursor(&dir.join("state_5.sqlite")))
+    let db_path = state_db_path(&dir);
+    let cursor = db_path
+        .as_deref()
+        .and_then(|p| {
+            let mut wal = p.as_os_str().to_os_string();
+            wal.push("-wal");
+            file_title_cursor(Path::new(&wal))
+                .filter(|c| c.file_len > 0)
+                .or_else(|| file_title_cursor(p))
+        })
         .or_else(|| file_title_cursor(Path::new(session.transcript_path.as_deref()?)))?;
     if Some(cursor) == known {
         return None;

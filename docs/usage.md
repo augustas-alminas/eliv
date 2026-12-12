@@ -54,7 +54,7 @@ Fresh installs start with **0 profiles** and probe `PATH` for official CLIs (`cl
 
 ELIV links a session to its local rollout once Codex saves the thread. If the terminal closes before a thread is linked, use **Import** to select the saved session. The provider never chooses the most recent thread on your behalf. Codex can delegate to enabled profiles and inspect runs with the ELIV CLI. To receive tasks, enable **Allow delegation** on that profile (off by default). We recommend a dedicated API-key profile. Review the ELIV commands in Codex when prompted or via `/hooks`. Delegated children use those hooks to deliver messages and report replies.
 
-> **Note:** Running multiple consumer accounts on the same machine for **Claude** or **Antigravity** is **not recommended**. Use extra profiles for API-key setups, model/flag presets, or alternate binaries instead.
+> **Note:** Running multiple consumer accounts on the same machine for **Claude**, **Codex**, or **Antigravity** is **not recommended**. Use extra profiles for API-key setups, model/flag presets, or alternate binaries instead.
 
 ---
 

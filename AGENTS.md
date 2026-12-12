@@ -4,9 +4,10 @@ Guide for contributors and coding agents working in `eliv` (**ELIV — Execution
 
 ## Hard Constraints (Non-Negotiable)
 
-1. **Official first-party CLI binaries only.** Always spawn official `claude`, `agy`, and `pi` binaries directly. Never extract, replay, or proxy consumer OAuth tokens into third-party API loops, and never wrap consumer subscriptions through third-party ACP shims.
-2. **Zero global harness config edits.** Never write to `~/.claude/*`, `~/.gemini/*`, or `~/.pi/*`.
+1. **Official first-party CLI binaries only.** Always spawn official `claude`, `codex`, `agy`, and `pi` binaries directly. Never extract, replay, or proxy consumer OAuth tokens into third-party API loops, and never wrap consumer subscriptions through third-party ACP shims.
+2. **Zero global harness config edits.** Never write to `~/.claude/*`, `~/.codex/*`, `~/.gemini/*`, or `~/.pi/*`.
    - `claude` and `pi` use ephemeral hooks inside ELIV's own `data_dir` (`--settings` / `--extension`).
+   - `codex` reports interactive activity via native OSC 7501; delegated children receive per-launch `-c hooks.*` flags without bypassing hook trust (`--dangerously-bypass-hook-trust` is never passed).
    - `agy` uses explicit per-project opt-in (`.agents/hooks.json`, merging only the `"eliv"` key and adding local `.git/info/exclude` entries for untracked files).
    - Never pass a theme-name string to Pi's `ctx.ui.setTheme(string)` (that writes `~/.pi/agent/settings.json`); pass an in-memory `Theme` instance only.
    - Never auto-answer a harness trust or permission prompt (accepting workspace trust writes global harness config); surface it to the user via the `Waiting` strip instead.
@@ -20,12 +21,12 @@ Guide for contributors and coding agents working in `eliv` (**ELIV — Execution
    - Keep `Content-Security-Policy: frame-src 'none'` on ELIV's own pages and keep the daemon restricted to its own origin and host (`same_origin_only`).
    - Always validate preview file paths after symlink canonicalization.
 7. **Never drive a harness by typing into its PTY.** Delegated children and sessions started from a draft get their first prompt via official launch arguments or the provider's own extension, and later messages via official hook/extension channels; ELIV never pushes updates into a parent session (see [`docs/delegation.md`](docs/delegation.md)). Free text is never an argument to a `.cmd`/`.bat` shim ([`docs/providers.md`](docs/providers.md) §1.1).
-8. **Delegation target policy (ToS-safe defaults).** `pi` (BYOK/API-key) allows delegation by default; `claude` requires explicit per-profile opt-in (`allow_delegation = true` in Settings → Profiles, recommended with an `ANTHROPIC_API_KEY` profile); `agy` is disabled as a delegation target (`supports_delegation = false`, kept first-class as an interactive terminal and parent session); `shell` is never a delegation target.
+8. **Delegation target policy (ToS-safe defaults).** `pi` (BYOK/API-key) allows delegation by default; `claude` and `codex` require explicit per-profile opt-in (`allow_delegation = true` in Settings → Profiles, recommended with an `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` profile); `agy` is disabled as a delegation target (`supports_delegation = false`, kept first-class as an interactive terminal and parent session); `shell` is never a delegation target.
 
 ## Workspace Layout
 
 - `crates/eliv-core` — Domain types, `config.toml`, SQLite store & migrations, lock-free git probes.
-- `crates/eliv-providers` — Per-provider implementations (`claude`, `agy`, `pi`, `shell`): specs, hooks, transcripts.
+- `crates/eliv-providers` — Per-provider implementations (`claude`, `codex`, `agy`, `pi`, `shell`): specs, hooks, transcripts.
 - `crates/eliv-pty` — Cross-platform `portable-pty` lifecycle, unattached DSR auto-reply, 64 KiB reader, bounded ring buffer.
 - `crates/eliv-delegate` — Delegation run state machine, request/reply sequencing, inbox bookkeeping, preamble & reply truncation.
 - `crates/eliv-server` — Axum HTTP/WS daemon, hook ingestion, session drafts, delegation coordinator, LRU transcript cache, scoped preview API, `notify` watcher.

@@ -358,7 +358,7 @@ function shiftEnter(
 
 describe('resolveTerminalKeyOverride', () => {
   it('maps Shift+Enter keydown to LF for interactive agent harnesses and suppresses follow-up events', () => {
-    for (const harness of ['claude', 'pi', 'agy'] as const) {
+    for (const harness of ['claude', 'codex', 'pi', 'agy'] as const) {
       expect(resolveTerminalKeyOverride(shiftEnter('keydown'), harness)).toEqual({ action: 'send', data: '\n' });
       expect(resolveTerminalKeyOverride(shiftEnter('keypress'), harness)).toEqual({ action: 'suppress' });
       expect(resolveTerminalKeyOverride(shiftEnter('keyup'), harness)).toEqual({ action: 'suppress' });

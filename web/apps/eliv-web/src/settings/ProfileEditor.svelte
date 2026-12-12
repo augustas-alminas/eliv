@@ -247,11 +247,13 @@
               </div>
             {/snippet}
             {#snippet body()}
-              {#if ctrl.harness === 'claude' || ctrl.harness === 'agy'}
+              {#if ctrl.harness === 'claude' || ctrl.harness === 'codex' || ctrl.harness === 'agy'}
                 <p class="eliv-prof-warn">
                   {ctrl.harness === 'claude'
                     ? 'Running multiple consumer Claude accounts on the same machine is not recommended. Use extra profiles for ANTHROPIC_API_KEY setups or model/flag presets.'
-                    : 'Running multiple consumer Antigravity accounts on the same machine is not recommended. Use extra profiles for model/flag presets or alternate binaries.'}
+                    : ctrl.harness === 'codex'
+                      ? 'Running multiple consumer ChatGPT accounts on the same machine is not recommended. Use extra profiles for OPENAI_API_KEY setups or model/flag presets.'
+                      : 'Running multiple consumer Antigravity accounts on the same machine is not recommended. Use extra profiles for model/flag presets or alternate binaries.'}
                 </p>
               {/if}
               {#if dirConflicts.length > 0}

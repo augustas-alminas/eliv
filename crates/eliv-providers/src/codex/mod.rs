@@ -30,19 +30,49 @@ use std::path::{Path, PathBuf};
 
 pub struct CodexProvider;
 
+/// Locate the `@openai/codex` package root and package-manager marker for both
+/// nested (`@openai/codex/node_modules/@openai/codex-win32-*`) and hoisted sibling
+/// (`@openai/codex-win32-*` beside `@openai/codex`) npm/pnpm/bun layouts.
+pub(super) fn package_env_for(program: &Path) -> Option<(PathBuf, &'static str)> {
+    let root = program.ancestors().find_map(|path| {
+        if path.ends_with("node_modules/@openai/codex") && path.join("bin/codex.js").is_file() {
+            return Some(path.to_path_buf());
+        }
+        if path.ends_with("node_modules/@openai") {
+            let sibling = path.join("codex");
+            if sibling.join("bin/codex.js").is_file() {
+                return Some(sibling);
+            }
+        }
+        None
+    })?;
+    let root_str = root.to_string_lossy();
+    let manager_var = if root
+        .parent()
+        .and_then(Path::parent)
+        .is_some_and(|nm| nm.join(".modules.yaml").is_file())
+    {
+        "CODEX_MANAGED_BY_PNPM"
+    } else if root_str.contains(".bun/install/global") || root_str.contains(r".bun\install\global")
+    {
+        "CODEX_MANAGED_BY_BUN"
+    } else {
+        "CODEX_MANAGED_BY_NPM"
+    };
+    Some((root, manager_var))
+}
+
 /// When bypassing npm's Windows batch launcher, preserve the package metadata
 /// the official CLI uses to choose its own update command.
 fn with_package_env(mut spec: SpawnSpec) -> SpawnSpec {
     if cfg!(windows)
-        && let Some(root) = spec.program.ancestors().find(|path| {
-            path.ends_with("node_modules/@openai/codex") && path.join("bin/codex.js").is_file()
-        })
+        && let Some((root, manager_var)) = package_env_for(&spec.program)
     {
         spec.env.insert(
             "CODEX_MANAGED_PACKAGE_ROOT".into(),
             root.to_string_lossy().into_owned(),
         );
-        spec.env.insert("CODEX_MANAGED_BY_NPM".into(), "1".into());
+        spec.env.insert(manager_var.into(), "1".into());
     }
     spec
 }

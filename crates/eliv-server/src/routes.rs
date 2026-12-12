@@ -4062,6 +4062,12 @@ mod tests {
         };
 
         let native = "0199ed42-4238-7c3b-87a3-38ca8ccad111";
+        // Dead, non-queued Starting child with no native thread ID must reject without enqueuing.
+        assert!(matches!(
+            state.delegations.send_message(&state, id, "Too early").await,
+            Err(crate::delegation::DelegationError::Conflict(_))
+        ));
+        assert!(state.db.list_undelivered_messages(id).unwrap().is_empty());
         hook("UserPromptSubmit", json!({"session_id":native})).await;
         queue("Also check lint").await;
         assert_eq!(hook("PostToolUse", json!({"agent_id":"nested"})).await, json!({}));

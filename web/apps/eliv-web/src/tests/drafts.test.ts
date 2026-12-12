@@ -40,7 +40,7 @@ function profile(name: string, harness: ProfilePublic['harness'], available = tr
     label: name,
     binary: name,
     available,
-    hook_mode: harness === 'codex' ? 'none' : harness === 'agy' ? 'project_local' : 'ephemeral_cli',
+    hook_mode: harness === 'agy' ? 'project_local' : harness === 'shell' ? 'none' : 'ephemeral_cli',
     supports_import: false,
     supports_delegation: false,
     allow_delegation: false,
