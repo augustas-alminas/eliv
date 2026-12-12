@@ -262,3 +262,65 @@ fn package_env_detects_nested_hoisted_and_pnpm_codex_layouts() {
 
     fs::remove_dir_all(base).unwrap();
 }
+
+#[test]
+fn cached_models_reads_visible_entries_and_deduplicates_across_homes() {
+    let dir1 = std::env::temp_dir().join(format!("eliv-codex-models-1-{}", Uuid::new_v4()));
+    let dir2 = std::env::temp_dir().join(format!("eliv-codex-models-2-{}", Uuid::new_v4()));
+    fs::create_dir_all(&dir1).unwrap();
+    fs::create_dir_all(&dir2).unwrap();
+
+    fs::write(
+        dir1.join("models_cache.json"),
+        json!({
+            "models": [
+                { "slug": "gpt-test-alpha", "display_name": "GPT Test Alpha", "visibility": "list" },
+                { "slug": "gpt-test-hidden", "display_name": "Hidden", "visibility": "hide" },
+                { "slug": "gpt-test-plain", "display_name": "gpt-test-plain", "visibility": "list" },
+                { "slug": "gpt-test-alpha", "display_name": "Duplicate", "visibility": "list" }
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(
+        dir2.join("models_cache.json"),
+        json!({
+            "models": [
+                { "slug": "gpt-test-alpha", "display_name": "Already Seen", "visibility": "list" },
+                { "slug": "gpt-test-beta", "visibility": "list" }
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let found = discover_models_for_homes(&[dir1.clone(), dir2.clone(), dir1.clone()]);
+    assert_eq!(found.len(), 3);
+    assert_eq!(found[0].value, "gpt-test-alpha");
+    assert_eq!(found[0].label, "GPT Test Alpha");
+    assert_eq!(found[0].detail.as_deref(), Some("gpt-test-alpha"));
+    assert_eq!(found[1].value, "gpt-test-plain");
+    assert_eq!(found[1].label, "gpt-test-plain");
+    assert_eq!(found[1].detail, None);
+    assert_eq!(found[2].value, "gpt-test-beta");
+    assert_eq!(found[2].label, "gpt-test-beta");
+    assert_eq!(found[2].detail, None);
+
+    fs::remove_dir_all(dir1).unwrap();
+    fs::remove_dir_all(dir2).unwrap();
+}
+
+#[test]
+fn needs_writable_sandbox_only_triggers_for_add_dir_without_explicit_sandbox() {
+    assert!(!needs_writable_sandbox(&[]));
+    assert!(!needs_writable_sandbox(&["--profile", "work"]));
+    assert!(needs_writable_sandbox(&["--add-dir", "../shared"]));
+    assert!(needs_writable_sandbox(&["--add-dir=../shared"]));
+    assert!(!needs_writable_sandbox(&["-s", "workspace-write", "--add-dir", "../shared"]));
+    assert!(!needs_writable_sandbox(&["--sandbox=read-only", "--add-dir", "../shared"]));
+    assert!(!needs_writable_sandbox(&["--dangerously-bypass-approvals-and-sandbox", "--add-dir", "../shared"]));
+    assert!(!needs_writable_sandbox(&["--approve-for-me", "--add-dir", "../shared"]));
+    assert!(!needs_writable_sandbox(&["-c", "sandbox_mode=\"danger-full-access\"", "--add-dir", "../shared"]));
+    assert!(!needs_writable_sandbox(&["--", "--add-dir", "literal-prompt"]));
+}

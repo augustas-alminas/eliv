@@ -464,6 +464,17 @@ async fn bootstrap(
         .db
         .list_session_ui_states(eliv_core::preferences::MAX_SESSION_UI_ENTRIES)
         .unwrap_or_default();
+    let codex_homes = codex_model_homes(&state.profiles_map());
+    let model_catalog = tokio::task::spawn_blocking(move || {
+        let mut catalog = eliv_core::preferences::default_model_catalog();
+        let codex_models = eliv_providers::codex::discover_models_for_homes(&codex_homes);
+        if !codex_models.is_empty() {
+            catalog.builtin_models.insert("codex".to_string(), codex_models);
+        }
+        catalog
+    })
+    .await
+    .unwrap_or_else(|_| eliv_core::preferences::default_model_catalog());
 
     Ok(Json(BootstrapResponse {
         version: env!("CARGO_PKG_VERSION").to_string(),
@@ -479,7 +490,7 @@ async fn bootstrap(
         preferences,
         workbench_state,
         session_ui,
-        model_catalog: eliv_core::preferences::default_model_catalog(),
+        model_catalog,
         profiles,
         projects,
         project_hooks,
@@ -487,6 +498,23 @@ async fn bootstrap(
         drafts: state.db.list_drafts().unwrap_or_default(),
         profile_updates: state.profile_updates.list_views(),
     }))
+}
+
+fn codex_model_homes(
+    profiles: &std::collections::BTreeMap<String, eliv_core::config::ProfileConfig>,
+) -> Vec<PathBuf> {
+    let mut homes = Vec::new();
+    for profile in profiles.values() {
+        if profile.harness == HarnessKind::Codex
+            && let Some(dir) = eliv_providers::codex::home(Some(profile))
+        {
+            homes.push(dir);
+        }
+    }
+    if let Some(default_home) = eliv_providers::codex::home(None) {
+        homes.push(default_home);
+    }
+    homes
 }
 
 #[derive(Debug, Default, Deserialize)]

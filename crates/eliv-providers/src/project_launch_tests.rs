@@ -298,7 +298,11 @@ fn codex_starts_and_resumes_with_native_arguments_only() {
     let text = "--help\n\"quoted\" & more";
     let first = provider.build_interactive_spec(&profile, &launch, Some(text));
     assert_eq!(tail(&first.args, 2), ["--", text]);
-    assert!(first.args.windows(5).any(|a| a == ["--profile", "work", "--sandbox", "read-only", "--add-dir"]));
+    assert!(first.args.windows(4).any(|a| a == ["--profile", "work", "--sandbox", "read-only"]));
+    assert!(
+        !first.args.iter().any(|a| a == "--add-dir"),
+        "codex reads attachment paths from the prompt without --add-dir"
+    );
     assert!(first.args.contains(&"model_reasoning_effort=\"high\"".to_string()));
     assert!(first.env_remove.iter().any(|k| k == "CODEX_THREAD_ID"));
     assert!(!first.env_remove.iter().any(|k| k == "CODEX_HOME"));
@@ -309,6 +313,21 @@ fn codex_starts_and_resumes_with_native_arguments_only() {
     assert_eq!(resume.assigned_native_id.as_deref(), Some("thread"));
     assert_eq!(provider.build_update_spec(&profile, &dir).unwrap().1, "codex update");
     assert_eq!(provider.parse_version("codex-cli 0.177.3", "").as_deref(), Some("0.177.3"));
+
+    // User-configured --add-dir automatically pairs with -s workspace-write when no sandbox is specified.
+    let add_dir_args = strings(&["--add-dir", SHARED]);
+    let add_dir_ctx = ctx(&dir, &add_dir_args, &env);
+    let with_add_dir = provider.build_interactive_spec(&profile, &add_dir_ctx, None);
+    assert!(
+        with_add_dir.args.windows(6).any(|a| a == ["-s", "workspace-write", "--profile", "work", "--add-dir", SHARED]),
+        "got {:?}",
+        with_add_dir.args
+    );
+    // An explicit sandbox flag (even read-only or danger-full-access) is respected verbatim.
+    let explicit_args = strings(&["--sandbox", "danger-full-access", "--add-dir", SHARED]);
+    let explicit_ctx = ctx(&dir, &explicit_args, &env);
+    let with_explicit = provider.build_interactive_spec(&profile, &explicit_ctx, None);
+    assert!(!with_explicit.args.iter().any(|a| a == "workspace-write"));
 }
 
 #[test]

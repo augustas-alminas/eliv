@@ -109,25 +109,31 @@
             <div class="eliv-tr-notice">{ctrl.error}</div>
           {:else if ctrl.doc === null || ctrl.doc.items.length === 0}
             <div class="eliv-tr-empty">
-              <Empty icon="book" title="No transcript recorded">
-                {#if session.harness === 'shell'}
-                  Shell sessions do not write structured transcripts.
-                {:else}
-                  No conversation history was captured for this session yet.
-                {/if}
-                {#snippet actions()}
-                  {#if needsProjectHooks}
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      icon="sliders"
-                      onclick={() => store.openSettings('projects', session.project_id)}
-                    >
-                      Project settings
-                    </Button>
+              {#if session.status === 'error' && session.error_message !== null && session.error_message !== ''}
+                <Empty icon="alert" title="Session exited with an error">
+                  {session.error_message}
+                </Empty>
+              {:else}
+                <Empty icon="book" title="No transcript recorded">
+                  {#if session.harness === 'shell'}
+                    Shell sessions do not write structured transcripts.
+                  {:else}
+                    No conversation history was captured for this session yet.
                   {/if}
-                {/snippet}
-              </Empty>
+                  {#snippet actions()}
+                    {#if needsProjectHooks}
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        icon="sliders"
+                        onclick={() => store.openSettings('projects', session.project_id)}
+                      >
+                        Project settings
+                      </Button>
+                    {/if}
+                  {/snippet}
+                </Empty>
+              {/if}
             </div>
           {:else}
             <div class="eliv-tr-meta-line">
