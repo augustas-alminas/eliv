@@ -16,6 +16,7 @@ export function normalizeBinaryKey(path: string | undefined): string {
 
 export function harnessDisplayName(harness: HarnessKind, fallbackLabel: string): string {
   if (harness === 'claude') return 'Claude Code';
+  if (harness === 'codex') return 'Codex';
   if (harness === 'agy') return 'Antigravity';
   if (harness === 'pi') return 'Pi';
   return fallbackLabel;

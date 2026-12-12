@@ -23,6 +23,10 @@
   color: light-dark(oklch(0.52 0.14 40), oklch(0.69 0.14 40));
 }
 
+.eliv-hmark[data-harness='codex'] {
+  color: var(--vl-ink-1);
+}
+
 .eliv-hmark[data-harness='agy'] {
   color: light-dark(oklch(0.52 0.145 258), oklch(0.69 0.15 258));
 }

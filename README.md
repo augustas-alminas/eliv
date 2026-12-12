@@ -2,7 +2,7 @@
 
 **Execution Layer & Interactive View** — a local-first desktop workbench for running and coordinating coding CLI sessions across repositories from one window.
 
-ELIV hosts your unmodified first-party CLIs — **Claude Code** (`claude`), **Antigravity** (`agy`), **Pi** (`pi`), and local shells — side by side with an attention-first session rail, native terminals, searchable transcripts, live diffs, and plain-CLI delegation.
+ELIV hosts your unmodified first-party CLIs — **Claude Code** (`claude`), **Codex** (`codex`), **Antigravity** (`agy`), **Pi** (`pi`), and local shells — side by side with an attention-first session rail, native terminals, searchable transcripts, live diffs, and plain-CLI delegation.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workbench-dark.png" />
@@ -16,7 +16,7 @@ ELIV hosts your unmodified first-party CLIs — **Claude Code** (`claude`), **An
 - **Real terminals and instant transcripts** — Active sessions run the real CLI inside a native PTY (`ConPTY` on Windows, POSIX PTY on macOS/Linux) so TUIs, slash commands, and approvals work unmodified. Stopped and settled sessions open in a fast read-only Transcript View with full-text search across every session and one-click native **Resume**.
 - **Files, diffs, PRs, and actions beside the terminal** — Toggle **Panel** (`Ctrl+Shift+F`) for a file tree, working and branch diffs (including multi-repo worktrees), live-reloaded Markdown/Mermaid, sandboxed HTML, image zoom/pan, `eliv open <path>[:line]`, and companion side terminals (`` Ctrl+` ``). Toggle **Activity** (`Ctrl+Shift+I`) for delegations, custom per-project runnable actions, outputs, GitHub pull request checks (read-only via your `gh` login), and changed files.
 - **Draft composer** — Press `Ctrl+N` to write a prompt, choose a project, profile, model, and reasoning effort, and launch through each CLI's official prompt channel. Drafts persist until sent.
-- **Cross-harness delegation without MCP** — Agents can hand subtasks to another enabled profile with plain CLI commands (`eliv delegate`, `eliv runs`). Delegated children open as live, watchable interactive terminals nested under their parent, with ToS-safe defaults (`pi` enabled by default, `claude` explicit opt-in, `agy` interactive-only).
+- **Cross-harness delegation without MCP** — Agents can hand subtasks to another enabled profile with plain CLI commands (`eliv delegate`, `eliv runs`). Delegated children open as live, watchable interactive terminals nested under their parent, with ToS-safe defaults (`pi` enabled by default, `claude` and `codex` explicit opt-in, `agy` available as a parent).
 
 ## Install (Windows x64)
 
@@ -35,8 +35,8 @@ Windows 10/11 (x64) is the primary tested platform.
 
 ## Principles
 
-- **Official first-party CLI binaries only.** ELIV spawns your installed `claude`, `agy`, and `pi` binaries directly. It never extracts, replays, or proxies consumer OAuth tokens.
-- **Zero global harness config writes.** ELIV never modifies `~/.claude/*`, `~/.gemini/*`, or `~/.pi/*`. `claude` and `pi` use ephemeral per-launch hooks in ELIV's own data directory; `agy` uses explicit per-project opt-in (`.agents/hooks.json`).
+- **Official first-party CLI binaries only.** ELIV spawns your installed `claude`, `codex`, `agy`, and `pi` binaries directly. It never extracts, replays, or proxies consumer OAuth tokens.
+- **Zero global harness config writes.** ELIV never modifies `~/.claude/*`, `~/.codex/*`, `~/.gemini/*`, or `~/.pi/*`. Codex reports activity directly through the terminal ([setup](docs/usage.md#codex)). `claude` and `pi` use ephemeral per-launch hooks in ELIV's own data directory; `agy` uses explicit per-project opt-in (`.agents/hooks.json`).
 - **Zero MCP overhead.** Agent helpers (`eliv open`, `eliv delegate`, `eliv runs`) are plain CLI commands documented in [`skills/eliv/SKILL.md`](skills/eliv/SKILL.md).
 - **Local-first and large-repo safe.** All state lives locally in SQLite, git probes run asynchronously with `--no-optional-locks`, file watching is non-recursive, HTML previews render inside `<iframe sandbox="allow-scripts">` (never `allow-same-origin`), and the local daemon enforces same-origin host and origin checks.
 

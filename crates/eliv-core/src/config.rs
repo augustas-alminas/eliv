@@ -163,6 +163,20 @@ impl ProfileConfig {
                 effort: None,
                 cache_warning: None,
             },
+            HarnessKind::Codex => Self {
+                harness,
+                label: Some("Codex".to_string()),
+                binary: "codex".to_string(),
+                badge: None,
+                env: BTreeMap::new(),
+                interactive_args: Vec::new(),
+                delegate_args: Vec::new(),
+                allow_delegation: Some(false),
+                model: None,
+                models: Vec::new(),
+                effort: None,
+                cache_warning: None,
+            },
             HarnessKind::Agy => Self {
                 harness,
                 label: Some("Antigravity".to_string()),
@@ -212,11 +226,11 @@ impl ProfileConfig {
     /// Antigravity (`agy`) is currently disabled as a delegation target pending policy review;
     /// `shell` is interactive-only.
     pub fn harness_supports_delegation(&self) -> bool {
-        matches!(self.harness, HarnessKind::Pi | HarnessKind::Claude)
+        matches!(self.harness, HarnessKind::Pi | HarnessKind::Claude | HarnessKind::Codex)
     }
 
     /// Whether this profile is enabled as a delegation target.
-    /// Defaults to `true` for `pi` (BYOK/API-key) and `false` for `claude` unless opted in
+    /// Defaults to `true` for `pi` (BYOK/API-key) and `false` for `claude` and `codex` unless opted in
     /// via the profile's settings.
     pub fn allows_delegation(&self) -> bool {
         if !self.harness_supports_delegation() {
@@ -347,6 +361,7 @@ pub(crate) fn profile_config_dir_raw(profile: &ProfileConfig) -> Option<&str> {
     let key = match profile.harness {
         HarnessKind::Claude => "CLAUDE_CONFIG_DIR",
         HarnessKind::Pi => "PI_CODING_AGENT_DIR",
+        HarnessKind::Codex => "CODEX_HOME",
         HarnessKind::Agy => "ANTIGRAVITY_APP_DATA_DIR",
         HarnessKind::Shell => return None,
     };
@@ -476,6 +491,12 @@ binary = "claude"
 
     #[test]
     fn profile_delegation_policy_respects_harness_and_opt_in() {
+        let mut codex = ProfileConfig::starter_for(HarnessKind::Codex);
+        assert!(!codex.allows_delegation());
+        codex.allow_delegation = None;
+        assert!(!codex.allows_delegation());
+        codex.allow_delegation = Some(true);
+        assert!(codex.allows_delegation());
         let mut agy = ProfileConfig::starter_for(HarnessKind::Agy);
         agy.allow_delegation = Some(true);
         assert!(!agy.allows_delegation(), "agy delegation stays disabled");

@@ -162,7 +162,7 @@ export class DraftsStore {
     const nextProfile = profileForProjectSwitch(host, projectId, this.working.profile);
     const changedProfile = nextProfile !== this.working.profile;
     const harness = host.profiles.find((p) => p.name === nextProfile)?.harness;
-    const keepsEffort = harness === 'claude' || harness === 'agy';
+    const keepsEffort = harness === 'claude' || harness === 'codex' || harness === 'agy';
     this.edit({
       projectId,
       profile: nextProfile,
@@ -175,7 +175,7 @@ export class DraftsStore {
   setProfile(host: DraftHostData, name: string): void {
     if (name === this.working.profile) return;
     const harness = host.profiles.find((p) => p.name === name)?.harness;
-    const keepsEffort = harness === 'claude' || harness === 'agy';
+    const keepsEffort = harness === 'claude' || harness === 'codex' || harness === 'agy';
     this.edit({ profile: name, model: '', effort: keepsEffort ? this.working.effort : '' });
   }
 

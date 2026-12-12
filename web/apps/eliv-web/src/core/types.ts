@@ -9,7 +9,7 @@ import type {
 import type { ProjectAction } from './preview-types';
 import type { ProfilePublic, ProfileUpdateServerEvent, ProfileUpdateView } from './profile-types';
 
-export type HarnessKind = 'claude' | 'agy' | 'pi' | 'shell';
+export type HarnessKind = 'claude' | 'codex' | 'agy' | 'pi' | 'shell';
 /** Harnesses a project can attach extra CLI arguments to; shells take none. */
 export type LaunchHarness = Exclude<HarnessKind, 'shell'>;
 export type ProjectLaunchArgs = Readonly<Partial<Record<LaunchHarness, readonly string[]>>>;

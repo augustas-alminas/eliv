@@ -2126,23 +2126,27 @@ async fn backfill_session_activity_from_transcript(
                     .or_else(|| args.get("target_file"))
                     .or_else(|| args.get("TargetFile"))
                     .and_then(|v| v.as_str());
-                let Some(raw) = raw_path else { continue };
-                let resolved = resolve_session_file(&sess_clone.cwd, raw);
-                let p_key = eliv_core::git::path_norm_key(&resolved);
-                if seen_paths.insert(p_key.clone()) {
-                    touched_paths.push(resolved.clone());
-                }
-                if let Some(repo) = eliv_core::git::find_git_root_fast(FsPath::new(&resolved)) {
-                    let r_key = eliv_core::git::path_norm_key(&repo);
-                    if seen_repos.insert(r_key) {
-                        repos.push(repo);
+                let patch = (name == "apply_patch")
+                    .then(|| args.get("input").or_else(|| args.get("patch")).and_then(|v| v.as_str()))
+                    .flatten();
+                for raw in raw_path.into_iter().chain(patch.into_iter().flat_map(eliv_providers::codex::patch_paths)) {
+                    let resolved = resolve_session_file(&sess_clone.cwd, raw);
+                    let p_key = eliv_core::git::path_norm_key(&resolved);
+                    if seen_paths.insert(p_key.clone()) {
+                        touched_paths.push(resolved.clone());
                     }
-                }
-                if preview::is_output_artifact_hook(Some(name), &resolved)
-                    && FsPath::new(&resolved).is_file()
-                    && seen_outputs.insert(p_key)
-                {
-                    outputs.push((resolved, name.clone()));
+                    if let Some(repo) = eliv_core::git::find_git_root_fast(FsPath::new(&resolved)) {
+                        let r_key = eliv_core::git::path_norm_key(&repo);
+                        if seen_repos.insert(r_key) {
+                            repos.push(repo);
+                        }
+                    }
+                    if preview::is_output_artifact_hook(Some(name), &resolved)
+                        && FsPath::new(&resolved).is_file()
+                        && seen_outputs.insert(p_key)
+                    {
+                        outputs.push((resolved, name.clone()));
+                    }
                 }
             }
         }
@@ -2639,6 +2643,12 @@ async fn ingest_hook(
         .unwrap_or("");
 
     let norm = eliv_providers::provider_for(kind).normalize_hook(event_name, &req.payload);
+    if (kind == HarnessKind::Codex || session.harness == HarnessKind::Codex)
+        && (session.harness != kind || session.kind != SessionKind::Delegated
+            || matches!((&session.native_session_id, &norm.native_session_id), (Some(id), Some(hook)) if id != hook))
+    {
+        return Ok(Json(serde_json::json!({})));
+    }
     let prev_status = session.status;
     let was_working = prev_status == SessionStatus::Working;
 
@@ -2662,45 +2672,8 @@ async fn ingest_hook(
         changed = true;
     }
 
-    if let Some((file_path, tool_name)) = norm.touched_file.clone() {
-        let resolved = resolve_session_file(&session.cwd, &file_path);
-        if preview::is_mutating_file_tool(tool_name.as_deref()) {
-            let _ = state.db.record_session_touched_path(&session.id, &resolved);
-            if let Some(repo_root) = eliv_core::git::find_git_root_fast(FsPath::new(&resolved)) {
-                let (slug, branch) = eliv_core::workspace::repo_git_identity(FsPath::new(&repo_root));
-                let _ = state.db.record_session_repo_with_git(
-                    &session.id,
-                    &repo_root,
-                    slug.as_deref(),
-                    branch.as_deref(),
-                );
-            }
-        }
-        if preview::is_output_artifact_hook(tool_name.as_deref(), &resolved) {
-            let project_root = state
-                .db
-                .get_project(&session.project_id)
-                .ok()
-                .flatten()
-                .map(|p| p.root_path);
-            let rel = project_root
-                .as_deref()
-                .and_then(|root| FsPath::new(&resolved).strip_prefix(root).ok())
-                .map(|p| p.to_string_lossy().replace('\\', "/"));
-            if let Ok(file_rec) = state.db.upsert_session_file(
-                &session.id,
-                &resolved,
-                rel.as_deref(),
-                eliv_core::FileSource::Hook,
-                tool_name.as_deref(),
-                None,
-            ) {
-                state.broadcast(ServerEvent::SessionFileAdded {
-                    session_id: session.id.clone(),
-                    file: file_rec,
-                });
-            }
-        }
+    if let Some((file_path, tool_name)) = &norm.touched_file {
+        record_touched_file(&state, &session, file_path, tool_name.as_deref());
     }
 
     let (effective_status, subagent_changed) =
@@ -2768,13 +2741,62 @@ async fn ingest_hook(
     }
 
     if let Some(cwd) = refresh_cwd {
-        // A turn just ended: the agent may have pushed a branch or opened a pull request.
-        crate::pulls::spawn_pr_refresh(&state, refresh_sid.clone(), PrRefresh::TurnEnded);
-        state.search.request_session(&refresh_sid);
-        state.usage.request_session(&refresh_sid);
-        state.spawn_git_refresh(refresh_sid, cwd);
+        refresh_after_turn(&state, refresh_sid, cwd);
     }
     Ok(Json(hook_output.unwrap_or_else(|| serde_json::json!({}))))
+}
+
+pub(crate) fn record_touched_file(
+    state: &AppState,
+    session: &eliv_core::SessionRecord,
+    file_path: &str,
+    tool_name: Option<&str>,
+) {
+    let resolved = resolve_session_file(&session.cwd, file_path);
+    if preview::is_mutating_file_tool(tool_name) {
+        let _ = state.db.record_session_touched_path(&session.id, &resolved);
+        if let Some(repo_root) = eliv_core::git::find_git_root_fast(FsPath::new(&resolved)) {
+            let (slug, branch) = eliv_core::workspace::repo_git_identity(FsPath::new(&repo_root));
+            let _ = state.db.record_session_repo_with_git(
+                &session.id,
+                &repo_root,
+                slug.as_deref(),
+                branch.as_deref(),
+            );
+        }
+    }
+    if preview::is_output_artifact_hook(tool_name, &resolved) {
+        let project_root = state
+            .db
+            .get_project(&session.project_id)
+            .ok()
+            .flatten()
+            .map(|p| p.root_path);
+        let rel = project_root
+            .as_deref()
+            .and_then(|root| FsPath::new(&resolved).strip_prefix(root).ok())
+            .map(|p| p.to_string_lossy().replace('\\', "/"));
+        if let Ok(file_rec) = state.db.upsert_session_file(
+            &session.id,
+            &resolved,
+            rel.as_deref(),
+            eliv_core::FileSource::Hook,
+            tool_name,
+            None,
+        ) {
+            state.broadcast(ServerEvent::SessionFileAdded {
+                session_id: session.id.clone(),
+                file: file_rec,
+            });
+        }
+    }
+}
+
+pub(crate) fn refresh_after_turn(state: &Arc<AppState>, id: String, cwd: String) {
+    crate::pulls::spawn_pr_refresh(state, id.clone(), PrRefresh::TurnEnded);
+    state.search.request_session(&id);
+    state.usage.request_session(&id);
+    state.spawn_git_refresh(id, cwd);
 }
 
 pub(crate) fn resolve_session_file(cwd: &str, raw_path: &str) -> String {
@@ -3984,6 +4006,134 @@ mod tests {
         assert!(ctx.contains("Also check lint"), "expected follow-up delivery, got: {out}");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn codex_delegation_requires_opt_in_and_waits_for_the_latest_reply() {
+        use eliv_core::DelegationState;
+        use serde_json::json;
+
+        let (state, dir) = test_state();
+        let root = normalize_path(&dir);
+        let project = state.db.upsert_project("p", "Repo", &root, None).unwrap();
+        let mut profile = eliv_core::config::ProfileConfig::starter_for(HarnessKind::Codex);
+        profile.env.insert("CODEX_HOME".into(), root.clone());
+        state.db.create_profile("codex", &profile).unwrap();
+        let denied = create_delegation(State(state.clone()), Json(CreateDelegationReq {
+            profile: "codex".into(), prompt: "Test".into(), parent_session_id: None,
+            cwd: None, title: None, model: None, effort: None, parent_depth: None,
+        })).await.expect_err("Codex is opt-in");
+        assert_eq!(denied.status, StatusCode::FORBIDDEN);
+        profile.allow_delegation = Some(true);
+        state.db.create_profile("opt-in", &profile).unwrap();
+
+        for (id, kind, parent) in [
+            ("parent", SessionKind::Interactive, None),
+            ("child", SessionKind::Delegated, Some("parent")),
+        ] {
+            state.db.create_session(NewSession {
+                id, project_id: &project.id, profile_name: "opt-in", harness: HarnessKind::Codex,
+                kind, parent_session_id: parent, title: "Codex",
+                title_source: TitleSource::Auto, status: SessionStatus::Starting, cwd: &root,
+                native_session_id: None, transcript_path: None, git: GitSnapshot::default(),
+                created_at: None, last_activity_at: None,
+            }).unwrap();
+        }
+        let id = "child";
+        state.db.create_delegation_run(&eliv_core::DelegationRunRecord {
+            session_id: id.into(), prompt: "Test".into(), state: DelegationState::Running,
+            model_override: None, effort_override: None, result_summary: None, last_message: None,
+            replied_seq: None, user_stepped_in: false, started_at: eliv_core::now_ms(), finished_at: None,
+        }).unwrap();
+        state.db.insert_delegation_message(id, 0, "Test", Some(eliv_core::now_ms()), Some("launch")).unwrap();
+
+        let hook = async |event: &str, payload| {
+            ingest_hook(State(state.clone()), Path("codex".into()), Json(HookIngestReq {
+                session_id: id.into(), event: Some(event.into()), payload,
+            })).await.unwrap().0
+        };
+        let queue = async |text: &str| {
+            let blocked = eliv_pty::osc7501::parse_osc7501_body("state=blocked:app=codex").unwrap();
+            assert!(state.apply_terminal_status(id, &blocked, true));
+            let result = state.delegations.send_message(&state, id, text).await.unwrap();
+            assert_eq!(result.delivery, "queued (waiting for approval)");
+            let active = eliv_pty::osc7501::parse_osc7501_body("state=working:app=codex").unwrap();
+            assert!(state.apply_terminal_status(id, &active, true));
+        };
+
+        let native = "0199ed42-4238-7c3b-87a3-38ca8ccad111";
+        hook("UserPromptSubmit", json!({"session_id":native})).await;
+        queue("Also check lint").await;
+        assert_eq!(hook("PostToolUse", json!({"agent_id":"nested"})).await, json!({}));
+        let first = hook("PostToolUse", json!({"session_id":native})).await;
+        assert!(first["hookSpecificOutput"]["additionalContext"].as_str().unwrap().contains("Also check lint"));
+        queue("Include results").await;
+        let stop = hook("Stop", json!({"last_assistant_message":"Partial"})).await;
+        assert_eq!(stop["decision"], "block");
+        assert!(stop["reason"].as_str().unwrap().contains("Include results"));
+        assert_eq!(state.db.get_delegation_run(id).unwrap().unwrap().state, DelegationState::Running);
+        hook("Stop", json!({"stop_hook_active":true,"last_assistant_message":"All checks passed"})).await;
+        let run = state.db.get_delegation_run(id).unwrap().unwrap();
+        assert_eq!(run.state, DelegationState::Replied);
+        assert_eq!(run.replied_seq, Some(2));
+        assert_eq!(run.result_summary.as_deref(), Some("All checks passed"));
+        drop(state);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn codex_links_the_terminal_title_and_tracks_waiting_until_the_turn_finishes() {
+        use eliv_pty::Osc7501State;
+        let (state, dir) = test_state();
+        let root = normalize_path(&dir);
+        let project = state.db.upsert_project("p", "Repo", &root, None).unwrap();
+        let mut profile = eliv_core::config::ProfileConfig::starter_for(HarnessKind::Codex);
+        profile.env.insert("CODEX_HOME".into(),root.clone());
+        state.db.create_profile("codex",&profile).unwrap();
+        let id = "codex-live";
+        let native = "0199ed42-4238-7c3b-87a3-38ca8ccad111";
+        state.db.create_session(NewSession {
+            id, project_id: &project.id, profile_name: "codex", harness: HarnessKind::Codex,
+            kind: SessionKind::Interactive, parent_session_id: None, title: "Codex",
+            title_source: TitleSource::Auto, status: SessionStatus::Idle, cwd: &root,
+            native_session_id: None, transcript_path: None, git: GitSnapshot::default(),
+            created_at: None, last_activity_at: None,
+        }).unwrap();
+        let day = dir.join("sessions/2026/12/12");
+        std::fs::create_dir_all(&day).unwrap();
+        let path = day.join(format!("rollout-2026-12-12T10-15-00-{native}.jsonl"));
+        let meta = serde_json::json!({"type":"session_meta","payload":{"id":native,"cwd":root}});
+        std::fs::write(&path, format!("{meta}\n")).unwrap();
+        let spec = eliv_core::SpawnSpec {
+            program: "codex".into(), cwd: dir.clone(), args: Vec::new(), assigned_native_id: None,
+            env: [("CODEX_HOME".to_owned(), root.clone())].into(), env_remove: Vec::new(),
+        };
+        let mut tracker = crate::codex::Tracker::new(&state, id, &spec);
+        tracker.title(&format!("{}...", &native[..29]));
+        let signal = |status: &str| {
+            let event = eliv_pty::osc7501::parse_osc7501_body(&format!("state={status}:app=codex")).unwrap();
+            assert!(state.apply_terminal_status(id, &event, true));
+            tracker.status(event.state);
+        };
+        signal("blocked");
+        assert_eq!(state.db.get_session(id).unwrap().unwrap().status, SessionStatus::Waiting);
+        signal("working");
+        signal("done");
+        assert!(state.session_attention_of(id).unread_done);
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            loop {
+                let session = state.db.get_session(id).unwrap().unwrap();
+                if session.native_session_id.as_deref() == Some(native) {
+                    assert_eq!(session.transcript_path, Some(normalize_path(&path)));
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        }).await.unwrap();
+        tracker.status(Osc7501State::Idle);
+        drop(tracker);
+        drop(state);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]

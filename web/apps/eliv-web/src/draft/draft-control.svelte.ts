@@ -51,7 +51,8 @@ export class DraftControl {
   /** A plain shell takes no prompt, no model and no effort. */
   readonly takesPrompt = $derived(this.profile !== undefined && this.profile.harness !== 'shell');
   readonly canChooseEffort = $derived(
-    this.ready && (this.profile?.harness === 'claude' || this.profile?.harness === 'agy'),
+    this.ready &&
+      (this.profile?.harness === 'claude' || this.profile?.harness === 'codex' || this.profile?.harness === 'agy'),
   );
   readonly hasText = $derived(this.working.body.trim() !== '');
   /** Text or files: what makes the session start with a first prompt rather than bare. */

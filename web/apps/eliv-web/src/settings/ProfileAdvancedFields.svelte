@@ -11,7 +11,7 @@
   const toaster = useToaster();
 
   const hasModelControls = $derived(ctrl.harness !== 'shell');
-  const hasEffort = $derived(ctrl.harness === 'claude' || ctrl.harness === 'agy');
+  const hasEffort = $derived(ctrl.harness === 'claude' || ctrl.harness === 'codex' || ctrl.harness === 'agy');
   const configDirKey = $derived(CONFIG_DIR_ENV_KEY[ctrl.harness]);
   const isBatchShim = $derived(ctrl.binaryCheck?.is_batch_shim === true);
 

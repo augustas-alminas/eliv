@@ -72,11 +72,11 @@ export class ProfilesControl {
   #checkSeq = 0;
 
   get supportsDelegation(): boolean {
-    return this.harness === 'claude' || this.harness === 'pi';
+    return this.harness === 'claude' || this.harness === 'codex' || this.harness === 'pi';
   }
 
   get isPromptArgHarness(): boolean {
-    return this.harness === 'claude' || this.harness === 'agy';
+    return this.harness === 'claude' || this.harness === 'codex' || this.harness === 'agy';
   }
 
   async loadPresets(store: WorkbenchStore): Promise<void> {

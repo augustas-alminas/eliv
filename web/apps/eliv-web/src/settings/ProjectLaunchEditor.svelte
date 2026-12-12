@@ -21,13 +21,15 @@
 
   const HARNESS_TAB_LABEL: Readonly<Record<LaunchHarness, string>> = {
     claude: 'Claude',
-    agy: 'Antigravity',
+    codex: 'Codex',
+  agy: 'Antigravity',
     pi: 'Pi',
   };
 
   const HARNESS_PLACEHOLDER: Readonly<Record<LaunchHarness, string>> = {
     claude: 'e.g. --add-dir D:/docs',
-    agy: 'e.g. --flag value',
+    codex: 'e.g. --profile work --add-dir ../shared',
+  agy: 'e.g. --flag value',
     pi: 'e.g. --append-system-prompt D:/docs/system.md',
   };
 

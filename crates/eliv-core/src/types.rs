@@ -13,6 +13,7 @@ pub fn now_ms() -> i64 {
 #[serde(rename_all = "lowercase")]
 pub enum HarnessKind {
     Claude,
+    Codex,
     Agy,
     Pi,
     Shell,
@@ -22,6 +23,7 @@ impl HarnessKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Claude => "claude",
+            Self::Codex => "codex",
             Self::Agy => "agy",
             Self::Pi => "pi",
             Self::Shell => "shell",
@@ -31,6 +33,7 @@ impl HarnessKind {
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "claude" => Some(Self::Claude),
+            "codex" => Some(Self::Codex),
             "agy" => Some(Self::Agy),
             "pi" => Some(Self::Pi),
             "shell" => Some(Self::Shell),

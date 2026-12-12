@@ -45,6 +45,7 @@ export function classifyTool(name: string): ToolCategory {
   if (low === 'skill') return 'skill';
   if (
     low === 'edit' ||
+    low === 'apply_patch' ||
     low === 'multiedit' ||
     low === 'edit_file' ||
     low === 'replace_file_content' ||
@@ -53,6 +54,7 @@ export function classifyTool(name: string): ToolCategory {
     return 'edit';
   }
   if (low === 'write' || low === 'write_file' || low === 'write_to_file') return 'write';
+  if (low === 'exec_command' || low === 'shell_command') return 'command';
   if (low === 'bash' || low === 'run_command' || low === 'shell' || low === 'exec') return 'command';
   if (low === 'read' || low === 'read_file' || low === 'view_file') return 'read';
   if (low === 'grep' || low === 'glob' || low === 'grep_search' || low === 'find_by_name' || low === 'search') {
@@ -275,7 +277,7 @@ export function describeToolStep(
   }
   if (category === 'command') {
     const desc = readStr(args, ['description', 'toolSummary']);
-    const cmd = readStr(args, ['command', 'CommandLine']);
+    const cmd = readStr(args, ['command', 'CommandLine', 'cmd']);
     if (desc !== null) {
       return { ...EMPTY_STEP, verb: '', target: desc, targetTitle: cmd ?? desc, codeTarget: false, commandText: cmd };
     }

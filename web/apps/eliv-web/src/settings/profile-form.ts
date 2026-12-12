@@ -3,6 +3,7 @@ import { EFFORT_CHOICES, type HarnessKind, type ProfileDetails, type ProfilePubl
 
 export const HARNESS_OPTIONS: readonly SelectOption[] = [
   { value: 'claude', label: 'Claude Code' },
+  { value: 'codex', label: 'Codex' },
   { value: 'agy', label: 'Antigravity' },
   { value: 'pi', label: 'Pi' },
   { value: 'shell', label: 'Shell' },
@@ -15,6 +16,7 @@ export const EFFORT_SELECT_OPTIONS: readonly SelectOption[] = [
 
 export const HARNESS_LABEL: Readonly<Record<HarnessKind, string>> = {
   claude: 'Claude Code',
+  codex: 'Codex',
   agy: 'Antigravity',
   pi: 'Pi',
   shell: 'Shell',
@@ -22,12 +24,14 @@ export const HARNESS_LABEL: Readonly<Record<HarnessKind, string>> = {
 
 export const CONFIG_DIR_ENV_KEY: Readonly<Partial<Record<HarnessKind, string>>> = {
   claude: 'CLAUDE_CONFIG_DIR',
+  codex: 'CODEX_HOME',
   agy: 'ANTIGRAVITY_APP_DATA_DIR',
   pi: 'PI_CODING_AGENT_DIR',
 };
 
 export const CONFIG_DIR_PLACEHOLDER: Readonly<Partial<Record<HarnessKind, string>>> = {
   claude: '~/.claude-api',
+  codex: '~/.codex-custom',
   agy: '~/.gemini/antigravity-custom',
   pi: '~/.pi-custom',
 };
@@ -48,6 +52,7 @@ export const PROFILE_STARTERS: Readonly<Record<HarnessKind, HarnessStarter>> = {
     allowDelegation: false,
     delegateArgs: ['--permission-mode', 'acceptEdits'],
   },
+  codex: { label: 'Codex', binary: 'codex', supportsDelegation: true, allowDelegation: false, delegateArgs: [] },
   agy: { label: 'Antigravity', binary: 'agy', supportsDelegation: false, allowDelegation: false, delegateArgs: [] },
   pi: { label: 'Pi', binary: 'pi', supportsDelegation: true, allowDelegation: true, delegateArgs: [] },
   shell: { label: 'Shell', binary: 'pwsh', supportsDelegation: false, allowDelegation: false, delegateArgs: [] },

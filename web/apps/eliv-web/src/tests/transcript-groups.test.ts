@@ -139,6 +139,34 @@ const MULTI_ACTION_TURN: TranscriptItem = {
   ],
 };
 
+describe('Codex transcript details', () => {
+  it('shows Codex commands and patch targets with their details', () => {
+    const [work] = groupTurnBlocks({
+      ...MIXED_TURN,
+      blocks: [
+        { kind: 'tool_call', id: 'cmd', name: 'exec_command', summary: null, args: { cmd: 'cargo test' } },
+        {
+          kind: 'tool_call',
+          id: 'edit',
+          name: 'apply_patch',
+          summary: null,
+          args: { input: '*** Begin Patch\n*** Update File: src/lib.rs\n@@\n-old\n+new\n*** End Patch' },
+        },
+      ],
+    });
+    if (work?.kind !== 'work') throw new Error('expected work segment');
+    expect(work.steps[0]).toMatchObject({ detailKind: 'command', commandText: 'cargo test' });
+    expect(work.steps[1]).toMatchObject({
+      detailKind: 'diff',
+      filePath: 'src/lib.rs',
+      diffLines: [
+        { kind: 'remove', text: 'old' },
+        { kind: 'add', text: 'new' },
+      ],
+    });
+  });
+});
+
 describe('groupTurnBlocks tool details', () => {
   it('collapses tools and thoughts with rich skill, diff, command, and line-range details', () => {
     const segments = groupTurnBlocks(MIXED_TURN);

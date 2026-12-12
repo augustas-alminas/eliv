@@ -149,7 +149,7 @@
               No native sessions found for this folder. Try enabling "Other folders" to browse sessions from other
               directories.
             {:else}
-              No native Claude, Antigravity, or Pi sessions were found on disk.
+              No native Claude, Codex, Antigravity, or Pi sessions were found on disk.
             {/if}
           </Empty>
         </div>

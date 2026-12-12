@@ -5,7 +5,7 @@
 ## 1. Goals, Design Boundaries & Hard Constraints
 
 ### Goals
-- **One host for `claude`, `agy`, `pi`, and `shell`** across user-configured SQLite profiles (e.g. `claude`, `claude-api`, `agy`, `pi`, `shell`).
+- **One host for `claude`, `codex`, `agy`, `pi`, and `shell`** across user-configured SQLite profiles (e.g. `claude`, `claude-api`, `agy`, `pi`, `shell`).
 - **Real unmodified interactive CLIs** inside embedded PTYs—preserving every harness's native TUI, slash commands, approval prompts, and upstream cadence.
 - **Zero-global-config lifecycle hooks** driving accurate session state (`working`, `waiting`, `idle`, `error`, true last-turn timestamps, captured files, and native resume IDs) without mutating global harness config directories.
 - **Fast read-only Transcript View** so settled or active sessions can be reviewed cleanly without spawning a PTY, with one-click native resume back into the live terminal.
@@ -36,7 +36,7 @@ eliv/
 │   │                       # workspace layouts & attribution (workspace.rs), read-only `gh` (github.rs),
 │   │                       # transcript search index (search.rs, `search.db`),
 │   │                       # local token usage store & repo-bundled pricing catalog (usage.rs, usage_pricing.rs, data/model_prices.json, `usage.db`)
-│   ├── eliv-providers/     # Per-provider crate (claude, agy, pi, shell): HarnessProvider trait,
+│   ├── eliv-providers/     # Per-provider crate (claude, codex, agy, pi, shell): HarnessProvider trait,
 │   │                       # SpawnSpec builders, ephemeral/project-local hooks, git info/exclude,
 │   │                       # JSONL transcript parsers, read-only local token/cache parsers (usage.rs)
 │   ├── eliv-pty/           # portable-pty (ConPTY / POSIX) lifecycle, unattached DSR auto-reply,
@@ -97,7 +97,7 @@ CREATE TABLE projects (
     layout          TEXT,           -- 'single' | 'wrapper' chosen in the UI; NULL = detected
     base_branches   TEXT,           -- JSON array of extra base refs chosen in the UI
     actions         TEXT,           -- JSON array of user-configured runnable ProjectActions
-    launch_args     TEXT,           -- JSON object of per-harness extra CLI args (claude | agy | pi)
+    launch_args     TEXT,           -- JSON object of per-harness extra CLI args (claude | codex | agy | pi)
     env             TEXT            -- JSON object of project environment variables
 );
 
@@ -105,7 +105,7 @@ CREATE TABLE sessions (
     id                TEXT PRIMARY KEY,          -- ULID
     project_id        TEXT NOT NULL REFERENCES projects(id),
     profile_name      TEXT NOT NULL,
-    harness           TEXT NOT NULL,             -- claude | agy | pi | shell
+    harness           TEXT NOT NULL,             -- claude | codex | agy | pi | shell
     kind              TEXT NOT NULL,             -- interactive | delegated | external
     parent_session_id TEXT REFERENCES sessions(id),
 
@@ -227,7 +227,7 @@ CREATE TABLE draft_attachments (
 -- User-managed CLI profiles stored in SQLite
 CREATE TABLE profiles (
     name             TEXT PRIMARY KEY,
-    harness          TEXT NOT NULL,   -- claude | agy | pi | shell
+    harness          TEXT NOT NULL,   -- claude | codex | agy | pi | shell
     label            TEXT,
     binary           TEXT NOT NULL,
     badge            TEXT,            -- optional 1-2 char alphanumeric icon badge
@@ -285,8 +285,8 @@ A project's `layout`, `base_branches`, and `actions` come from the SQLite column
 - **A draft is not a session.** `New session` opens a composer, not a terminal. What is written there is a row in `session_drafts` (`eliv-core/src/drafts.rs`), never a `sessions` row, so search, cache warnings, git probes, filters and settling never meet a session that is not real yet.
 - **Kept while it has text or files.** The web client saves a draft 500 ms after typing rests (`DraftsStore` in `$core`), creating it on its first words or its first file and deleting it when it has neither; the project, profile, model, effort and subfolder chosen in the composer travel with it. The rail lists drafts in their own `Drafts` section.
 - **Sent once.** `POST /api/sessions` with `prompt` and `draft_id` starts the session under the draft's ID and removes the draft (`eliv-server/src/drafts.rs`, `LaunchPlan`). A prompt delivered as a launch argument is with the harness once the process runs, so the draft goes then; a prompt the harness pulls (Pi) is held in memory and its draft goes only when it is collected, so a prompt that is never collected is never lost: the draft is still there after a restart. If the process cannot be started, no session row is kept and the draft stays.
-- **The prompt reaches the harness through its own channels only** ([`providers.md`](providers.md) §1.1): a launch argument for `claude` and `agy`, the ELIV extension for `pi`. ELIV never types it into the terminal, and never passes free text as an argument to a `.cmd`/`.bat` shim.
-- **Attachments are copies in ELIV's data folder.** Files picked, pasted or dropped in the composer are copied to `<data_dir>/attachments/<draft-id>/` (`eliv-core/src/attachments.rs`, `eliv-server/src/attachments.rs`), never referenced where they lie and never written into the project. Sending appends an `<attachments>` block of their absolute paths to the prompt, and the session reads the folder through `permissions.additionalDirectories` in its own settings file (`claude`), `--add-dir` (`agy`) or the paths alone (`pi`); the folder stays the session's (`sessions.attachments_id`) and is deleted, with Claude's settings file for it, when the draft is discarded or the project archived, when the session is settled or deleted, or by a sweep at start-up, whenever no draft and no unsettled session still reads it. Title rules strip the block (`titles.rs` `ADDED_BLOCKS`).
+- **The prompt reaches the harness through its own channels only** ([`providers.md`](providers.md) §1.1): a launch argument for `claude`, `codex` and `agy`, the ELIV extension for `pi`. ELIV never types it into the terminal, and never passes free text as an argument to a `.cmd`/`.bat` shim.
+- **Attachments are copies in ELIV's data folder.** Files picked, pasted or dropped in the composer are copied to `<data_dir>/attachments/<draft-id>/` (`eliv-core/src/attachments.rs`, `eliv-server/src/attachments.rs`), never referenced where they lie and never written into the project. Sending appends an `<attachments>` block of their absolute paths to the prompt, and the session reads the folder through `permissions.additionalDirectories` in its own settings file (`claude`), `--add-dir` (`agy` and `codex`) or the paths alone (`pi`); the folder stays the session's (`sessions.attachments_id`) and is deleted, with Claude's settings file for it, when the draft is discarded or the project archived, when the session is settled or deleted, or by a sweep at start-up, whenever no draft and no unsettled session still reads it. Title rules strip the block (`titles.rs` `ADDED_BLOCKS`).
 
 ### Session Lifecycle & Activity Semantics
 - **Durable `status`** (SQLite): `starting` → `idle` ⇄ `working` ⇄ `waiting` → `settled` (or `error`).
@@ -320,7 +320,7 @@ A project's `layout`, `base_branches`, and `actions` come from the SQLite column
 
 ### Local Token Usage & Cost Index
 - **Separate SQLite store (`<data_dir>/usage.db`):** `eliv_core::usage` stores normalized file metadata and cursors (`usage_files`), deduplicated per-turn events (`usage_events`), and 15-minute aggregate rollups (`usage_rollups`, exact for all IANA timezone offsets including half-hour and quarter-hour zones) in its own WAL database beside `eliv.db` and `search.db`. Keeping usage history in `usage.db` prevents write contention with hooks, preserves long-term history across schema migrations and harness log pruning (e.g. Claude Code's 30-day default cleanup), and answers uncached multi-month summary queries in milliseconds. Retention is configurable (`Unlimited` by default, or `365` / `92` / `30` days, with confirmation before shortening).
-- **Strictly local and read-only:** `eliv-server/src/usage.rs` scans only local transcript files for ELIV-tracked sessions and, when opted in per profile (`kv_state["usage_config"]`), each profile's harness config directory (`claude`, `agy`, `pi`). It never reads credentials or OAuth tokens and never calls remote billing or quota endpoints.
+- **Strictly local and read-only:** `eliv-server/src/usage.rs` scans only local transcript files for ELIV-tracked sessions and, when opted in per profile (`kv_state["usage_config"]`), each profile's harness config directory (`claude`, `codex`, `agy`, `pi`). It never reads credentials or OAuth tokens and never calls remote billing or quota endpoints.
 - **Incremental background indexing & cross-file deduplication:** A dedicated `eliv-usage-index` worker thread reads transcript files in 8 MiB chunks, tracks `(file_path, byte_offset, file_len, mtime_ms)` cursors, attributes ELIV sessions first without downgrading pre-`/clear` files while their session exists, deduplicates profiles sharing the same config directory, and enforces cross-file uniqueness (`global_key`) on provider-issued message IDs (`msg:`, `req:`, `pi:`) so resumed/forked transcripts never double-count copied history (ELIV-owned files win over external logs, and ties favor the earlier-modified file regardless of scan order). Queries run off the async runtime (`spawn_blocking`) on a separate read connection with an epoch-guarded response cache.
 - **Offline pricing & overrides (`eliv_core::usage_pricing`, `crates/eliv-core/data/model_prices.json`):** Estimates API-equivalent value and prompt-cache savings offline from the repo-bundled JSON rate table with precedence `custom override` > `Map to alias` > `recorded cost` (including `$0` from local/self-hosted Pi endpoints) > `bundled catalog` (including `:free` models) > `unpriced`. Custom rates and aliases persist in `kv_state["usage_config"]` and re-evaluate live at query time without rescanning logs.
 

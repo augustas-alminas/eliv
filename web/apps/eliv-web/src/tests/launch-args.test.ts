@@ -93,6 +93,8 @@ describe('project harness helpers and batch-shim detection', () => {
     expect(withLaunchArgs(updated, 'claude', [])).toEqual({ pi: ['--append-system-prompt', 'D:/prompt.md'] });
 
     const profiles = [makeProfile('pi', 'pi'), makeProfile('claude', 'claude')];
+    expect(initialLaunchHarness([makeProfile('codex', 'codex')], {}, null)).toBe('codex');
+    expect(withLaunchArgs({}, 'codex', ['--profile', 'work'])).toEqual({ codex: ['--profile', 'work'] });
     expect(initialLaunchHarness(profiles, {}, 'pi')).toBe('pi');
     expect(initialLaunchHarness(profiles, { agy: ['--flag'] }, null)).toBe('agy');
     expect(initialLaunchHarness([makeProfile('pi', 'pi')], {}, null)).toBe('pi');

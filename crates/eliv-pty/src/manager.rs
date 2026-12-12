@@ -1,4 +1,4 @@
-use crate::osc7501::{Osc7501Scanner, Osc7501Status};
+use crate::osc7501::{Osc7501Scanner, TerminalEvent};
 use crate::ring::RingBuffer;
 use anyhow::{Context, Result, anyhow};
 use bytes::Bytes;
@@ -40,7 +40,7 @@ pub struct PtyOutputSnapshot {
 
 #[derive(Default)]
 struct PtyStreamHooks {
-    on_status: Option<Box<dyn FnMut(Osc7501Status) + Send>>,
+    on_status: Option<Box<dyn FnMut(TerminalEvent) + Send>>,
     on_eof: Option<Box<dyn FnOnce(PtyOutputSnapshot) + Send>>,
 }
 
@@ -83,7 +83,7 @@ impl PtyManager {
         self.spawn_inner(session_id, spec, cols, rows, on_exit, PtyStreamHooks::default())
     }
 
-    /// Spawns a PTY and invokes `on_status` in arrival order for each live OSC 7501 status update.
+    /// Spawns a PTY and invokes `on_status` in arrival order for live OSC 7501 status and OSC 0/2 title changes.
     /// Status updates are scanned only from live output, never replayed on WebSocket reconnect.
     pub fn spawn_with_status<F, S>(
         &self,
@@ -96,7 +96,7 @@ impl PtyManager {
     ) -> Result<()>
     where
         F: FnOnce(PtyExitInfo) + Send + 'static,
-        S: FnMut(Osc7501Status) + Send + 'static,
+        S: FnMut(TerminalEvent) + Send + 'static,
     {
         self.spawn_inner(
             session_id,
@@ -261,7 +261,7 @@ impl PtyManager {
                             }
                             let _ = reader_active.output_tx.send(chunk);
                             if let Some(cb) = on_status.as_mut() {
-                                osc7501.feed(raw, cb);
+                                osc7501.feed_events(raw, cb);
                             }
                         }
                         Err(err) => {

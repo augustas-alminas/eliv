@@ -122,6 +122,14 @@ impl Drop for ListenerGuard {
     }
 }
 
+fn check_codex_target(state: &AppState, profile_name: &str) -> Result<(), DelegationError> {
+    if state.profile_config(profile_name).is_some_and(|p| p.harness == HarnessKind::Codex && p.allows_delegation()) {
+        Ok(())
+    } else {
+        Err(DelegationError::Forbidden("Codex delegation is disabled for this profile".into()))
+    }
+}
+
 impl DelegationCoordinator {
     fn lock(&self) -> std::sync::MutexGuard<'_, CoordinatorInner> {
         self.inner.lock().expect("delegations mutex poisoned")
@@ -243,7 +251,7 @@ impl DelegationCoordinator {
         if !profile.harness_supports_delegation() {
             let reason = match profile.harness {
                 HarnessKind::Agy => format!(
-                    "Profile '{}' uses Antigravity (agy), which is currently disabled as a delegation target. Use an interactive agy session or delegate to a 'pi' / opted-in 'claude' profile.",
+                    "Profile '{}' uses Antigravity (agy), which is currently disabled as a delegation target. Use an interactive agy session or delegate to a 'pi' / opted-in 'claude' or 'codex' profile.",
                     req.profile
                 ),
                 HarnessKind::Shell => {
@@ -430,6 +438,10 @@ impl DelegationCoordinator {
             );
             return;
         };
+        if profile.harness != session.harness || !profile.allows_delegation() {
+            self.mark_spawn_failure(state, &launch.session_id, "Delegation is no longer enabled for this profile".into());
+            return;
+        }
         let project_launch = state.project_launch(&session.project_id);
         if let Err(reason) =
             project_launch.check_shim(&profile, &format!("Profile '{}'", launch.profile_name))
@@ -637,9 +649,13 @@ impl DelegationCoordinator {
             self.notify_inbox(&session.id);
         }
 
-        // 1. Mid-turn PostToolUse checkpoint (Claude): deliver queued parent messages synchronously.
-        if norm.is_post_tool_checkpoint
-            && let Some(output) = self.try_deliver_post_tool(state, session)
+        // A Codex Stop may continue the same request if a follow-up arrived
+        // after the last tool. Withhold the old reply until that work finishes.
+        let continue_codex = session.harness == HarnessKind::Codex
+            && matches!(norm.turn_event, Some(TurnHookEvent::TurnEnd { error: None, .. }))
+            && self.lock().runs.get(&session.id).is_some_and(|r| r.machine.turn_active);
+        if (norm.is_post_tool_checkpoint || continue_codex)
+            && let Some(output) = self.try_deliver_hook_messages(state, session, continue_codex)
         {
             return Some(output);
         }
@@ -675,6 +691,9 @@ impl DelegationCoordinator {
                     .filter(|s| !s.is_empty())
                 {
                     Some(msg.to_string())
+                } else if session.harness == HarnessKind::Codex && error.is_some() {
+                    // An interrupted turn has no final answer. Do not report the previous turn's reply.
+                    None
                 } else {
                     let sess = session.clone();
                     let profile = state.profile_config(&session.profile_name);
@@ -780,10 +799,11 @@ impl DelegationCoordinator {
         None
     }
 
-    fn try_deliver_post_tool(
+    fn try_deliver_hook_messages(
         &self,
         state: &Arc<AppState>,
         session: &SessionRecord,
+        continue_codex: bool,
     ) -> Option<Value> {
         if session.status == SessionStatus::Waiting {
             return None;
@@ -804,11 +824,13 @@ impl DelegationCoordinator {
         let max_seq = followups.last()?.seq;
         let bodies: Vec<&str> = followups.iter().map(|m| m.body.as_str()).collect();
         let formatted = format_batched_followups(&parent_title, &session.id, &bodies);
-        let output = eliv_providers::format_post_tool_context_output(session.harness, &formatted)?;
+        let (output, via) = if continue_codex {
+            (serde_json::json!({"decision": "block", "reason": formatted}), "codex_stop")
+        } else {
+            (eliv_providers::format_post_tool_context_output(session.harness, &formatted)?, "post_tool_use")
+        };
 
-        let _ = state
-            .db
-            .mark_messages_delivered(&session.id, max_seq, "post_tool_use");
+        state.db.mark_messages_delivered(&session.id, max_seq, via).ok()?;
         {
             let mut guard = self.lock();
             if let Some(live) = guard.runs.get_mut(&session.id) {
@@ -987,6 +1009,13 @@ impl DelegationCoordinator {
         }
         self.ensure_live_run(state, &session);
 
+        if session.harness == HarnessKind::Codex {
+            check_codex_target(state, &session.profile_name)?;
+            if !state.pty.is_alive(session_id) && session.native_session_id.is_none() && session.status != SessionStatus::Starting {
+                return Err(DelegationError::Conflict("Cannot resume a Codex child without its native thread ID".into()));
+            }
+        }
+
         // Check cancellation before inserting message.
         {
             let guard = self.lock();
@@ -1064,15 +1093,22 @@ impl DelegationCoordinator {
             } else {
                 "waking".to_string()
             }
+        } else if harness == HarnessKind::Codex
+            && (session.native_session_id.is_none()
+                || session.status == SessionStatus::Starting
+                || self.lock().runs.get(session_id).is_some_and(|r| !r.ever_started_turn))
+        {
+            "queued (waiting for Codex to start)".to_string()
         } else if turn_active {
-            if harness == HarnessKind::Claude {
+            if matches!(harness, HarnessKind::Claude | HarnessKind::Codex) {
                 "working — delivers after current tool".to_string()
             } else {
                 "working — delivers after current step".to_string()
             }
-        } else if harness == HarnessKind::Claude {
-            // Idle Claude child whose asyncRewake listener already timed out:
-            // guard against recent human typing before restarting PTY via `--resume`.
+        } else if harness == HarnessKind::Codex && session.status == SessionStatus::Working {
+            "queued (waiting for Codex hooks)".to_string()
+        } else if matches!(harness, HarnessKind::Claude | HarnessKind::Codex) {
+            // Guard against recent human typing before restarting an idle PTY.
             if recent_user_input {
                 "queued — user recently typed in terminal".to_string()
             } else {
@@ -1100,6 +1136,30 @@ impl DelegationCoordinator {
         })
     }
 
+    /// A message can arrive after Codex's Stop hook returned but before the
+    /// terminal reported Done. Drain it only once that same child is idle.
+    pub(crate) async fn on_codex_done(&self, state: &Arc<AppState>, session: &SessionRecord) {
+        if session.status != SessionStatus::Idle || session.native_session_id.is_none()
+            || !state.pty.is_alive(&session.id)
+        {
+            return;
+        }
+        let (depth, parent_title) = {
+            let guard = self.lock();
+            let Some(live) = guard.runs.get(&session.id) else { return };
+            if !live.ever_started_turn || live.machine.turn_active || live.restarting_for_resume
+                || live.machine.state != DelegationState::Running || !live.machine.has_undelivered_messages()
+                || live.last_user_input_ms.is_some_and(|ts| now_ms().saturating_sub(ts) < RECENT_USER_INPUT_GUARD_MS)
+            {
+                return;
+            }
+            (live.depth, live.parent_title.clone())
+        };
+        if let Err(err) = self.handoff_idle_pty_for_resume(state, session, depth, &parent_title).await {
+            warn!(session_id = %session.id, ?err, "failed to deliver a pending Codex follow-up");
+        }
+    }
+
     async fn handoff_idle_pty_for_resume(
         &self,
         state: &Arc<AppState>,
@@ -1107,9 +1167,22 @@ impl DelegationCoordinator {
         depth: u32,
         parent_title: &str,
     ) -> Result<(), DelegationError> {
+        if session.harness == HarnessKind::Codex {
+            check_codex_target(state, &session.profile_name)?;
+            if !state.db.get_session(&session.id).ok().flatten().is_some_and(|s| {
+                matches!(s.status, SessionStatus::Idle | SessionStatus::Error)
+            }) {
+                return Ok(());
+            }
+        }
         {
             let mut guard = self.lock();
             if let Some(live) = guard.runs.get_mut(&session.id) {
+                if live.restarting_for_resume || (session.harness == HarnessKind::Codex
+                    && (live.machine.turn_active || !live.machine.has_undelivered_messages()))
+                {
+                    return Ok(());
+                }
                 live.restarting_for_resume = true;
             }
         }
@@ -1149,6 +1222,9 @@ impl DelegationCoordinator {
                     session.profile_name
                 ))
             })?;
+        if session.harness == HarnessKind::Codex && session.native_session_id.is_none() {
+            return Err(DelegationError::Conflict("Cannot resume a Codex child without its native thread ID".into()));
+        }
         let project_launch = state.project_launch(&session.project_id);
         project_launch
             .check_shim(&profile, &format!("Profile '{}'", session.profile_name))
@@ -1214,9 +1290,8 @@ impl DelegationCoordinator {
             .update_session_status(&session.id, SessionStatus::Starting, None, None, false);
 
         if let Some(max_seq) = delivered_max_seq {
-            let _ = state
-                .db
-                .mark_messages_delivered(&session.id, max_seq, "claude_resume");
+            let via = if session.harness == HarnessKind::Codex { "codex_resume" } else { "claude_resume" };
+            let _ = state.db.mark_messages_delivered(&session.id, max_seq, via);
             let mut guard = self.lock();
             if let Some(live) = guard.runs.get_mut(&session.id) {
                 live.machine.on_messages_delivered(max_seq);

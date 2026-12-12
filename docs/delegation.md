@@ -16,6 +16,7 @@ All repo-wide hard constraints (official binaries only, zero global config write
 ### Delegation Target Policy (ToS-Safe Defaults)
 - **`pi` (BYOK / API-key):** allowed as a delegation target by default (`allow_delegation` defaults to `true`; can be set to `false` per profile).
 - **`claude`:** disabled as a delegation target by default (`allow_delegation` defaults to `false`). Explicitly opt a profile in via **Settings → Profiles** (`Allow delegation`, recommended with an `ANTHROPIC_API_KEY` profile).
+- **`codex`** can run `eliv delegate` and `eliv runs` as a parent. Targeting a Codex profile requires explicit opt-in (`allow_delegation = true`). Use a dedicated API-key profile and review ELIV's per-launch commands in Codex with `/hooks`.
 - **`agy` (Antigravity):** disabled as a delegation target for now (`supports_delegation = false`; returns `400 Bad Request`). Antigravity remains a first-class interactive terminal and delegation **parent**; target support will be revisited if upstream policy changes.
 - **`shell`:** never a delegation target (`supports_delegation = false`).
 
@@ -59,6 +60,7 @@ If no turn-start hook arrives within `startup_prompt_timeout_secs` (default **20
 | Harness | Turn start | Turn end | Reply source |
 | --- | --- | --- | --- |
 | `claude` | `UserPromptSubmit` | `Stop` | `Stop` payload field `last_assistant_message` |
+| `codex` | `UserPromptSubmit` | `Stop` after pending follow-ups, `Interrupt` or terminal error | `last_assistant_message` or native rollout |
 | `pi` | `agent_start` | `agent_settled` (enriched by `pi-eliv.ts` with the final `agent_end` `stopReason` / `errorMessage`) | Session JSONL (`sessionFile`), last assistant text |
 | `agy` | `PreInvocation` with `invocationNum == 0` | `Stop` with `fullyIdle == true` | `transcript_full.jsonl`, last `PLANNER_RESPONSE` `content` |
 
@@ -131,6 +133,7 @@ Messages go into a per-child inbox (`delegation_messages`) and are delivered thr
 | | Child working | Child idle | Child waiting for approval |
 | --- | --- | --- | --- |
 | **claude** | `PostToolUse` hook response `hookSpecificOutput.additionalContext` (after the current tool) | Background `Stop` hook with `asyncRewake: true` long-polls the inbox; exit `2` + message on stderr wakes the model | Held until the user decides |
+| **codex** | `PostToolUse` additional context or a `Stop` continuation | Native `codex resume` with the same thread ID and a follow-up argument, guarded against recent typing | Held |
 | **pi** | ELIV extension: `pi.sendUserMessage(msg, { deliverAs: "steer" })` (before the next LLM call) | `pi.sendUserMessage(msg)` starts a turn | Held |
 | **agy** | *(Disabled as target — `supports_delegation = false`)* | *(Disabled as target)* | *(Disabled as target)* |
 
@@ -166,6 +169,7 @@ The preamble is visible in the child's transcript (three short sentences, zero t
 | Harness | Launch (plus ephemeral hooks) |
 | --- | --- |
 | `claude` *(opt-in: `allow_delegation = true`)* | `claude --session-id <uuid> --settings <data_dir>/hooks/claude-delegated-hooks.json [delegate_args] -- "<preamble+prompt>"` |
+| `codex` *(opt-in)* | `codex --no-daemon [delegate_args] … -- "<preamble+prompt>"` with per-launch hooks |
 | `pi` *(default-on)* | `pi --session-id <uuid> --extension <data_dir>/hooks/pi-eliv.ts [delegate_args]`; the extension delivers message `seq 0` (preamble+prompt) from `/api/sessions/:id/inbox` on `session_start`, avoiding `pi.cmd` argument mangling and `@file` `<file>` wrapping |
 | `agy` | Disabled as delegation target (`supports_delegation = false`); supported as interactive parent |
 
@@ -241,6 +245,7 @@ Schema (Migration V2):
 - `delegation_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, seq INTEGER NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, delivered_at INTEGER, delivered_via TEXT, UNIQUE(session_id, seq))`; `seq 0` is the initial prompt.
 
 Hooks:
+- **codex** receives inline `UserPromptSubmit`, `PostToolUse`, `Stop` and `Interrupt` hooks. Only the main thread can consume follow-ups. A pending message at `Stop` becomes a continuation via `decision: block` and the earlier answer is withheld. The user controls hook trust in Codex.
 - **claude:** `<data_dir>/hooks/claude-delegated-hooks.json`: shares the interactive hook set (including all-tool `PostToolUse`, which doubles as the mid-turn inbox checkpoint) plus a `Stop` entry `{ "type": "command", "command": "<eliv> hook claude wait-inbox", "asyncRewake": true, "timeout": 120 }`.
 - **pi:** `pi-eliv.ts` runs an inbox long-poll loop when `ELIV_DELEGATED=1`, delivering `seq 0` on `session_start` and calling `pi.sendUserMessage(msg, { deliverAs: 'steer' })` when busy or `pi.sendUserMessage(msg)` when idle.
 

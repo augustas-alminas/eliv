@@ -33,6 +33,11 @@
         <rect x="8.9" y="2" width="2.2" height="16" rx="1.1" transform="rotate(90 10 10)" />
         <rect x="8.9" y="2" width="2.2" height="16" rx="1.1" transform="rotate(135 10 10)" />
       </g>
+    {:else if harness === 'codex'}
+      <g stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="2" y="3" width="16" height="14" rx="4" />
+        <path d="m6 7 3 3-3 3m5 0h3" />
+      </g>
     {:else if harness === 'agy'}
       <path
         fill="currentColor"

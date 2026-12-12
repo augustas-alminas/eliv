@@ -43,6 +43,7 @@ pub fn usage_config_dir_for(harness: HarnessKind, profile: &ProfileConfig) -> Op
                 .cloned()
                 .or_else(|| dirs.into_iter().next())
         }
+        HarnessKind::Codex => crate::codex::home(Some(profile)),
         HarnessKind::Shell => None,
     }
 }

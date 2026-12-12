@@ -45,7 +45,7 @@ const VALID_RAIL_MODES: &[&str] = &["flat", "grouped"];
 const VALID_SESSION_MODES: &[&str] = &["terminal", "transcript"];
 const VALID_CHANGES_MODES: &[&str] = &["working", "branch"];
 const VALID_SIDEBAR_SECTIONS: &[&str] = &["actions", "outputs", "prs", "changes", "details"];
-const VALID_CACHE_HARNESSES: &[&str] = &["claude", "agy", "pi"];
+const VALID_CACHE_HARNESSES: &[&str] = &["claude", "codex", "agy", "pi"];
 
 /// Deserializes a JSON field that distinguishes omitted (`None`), explicit `null` (`Some(None)`),
 /// and a present value (`Some(Some(T))`).
@@ -219,6 +219,7 @@ pub fn default_model_catalog() -> ModelCatalog {
             },
         ],
     );
+    builtin_models.insert("codex".to_string(), Vec::new());
     builtin_models.insert("agy".to_string(), Vec::new());
     builtin_models.insert("pi".to_string(), Vec::new());
     builtin_models.insert("shell".to_string(), Vec::new());

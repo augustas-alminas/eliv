@@ -270,7 +270,9 @@
             title="Allow delegation"
             desc={ctrl.harness === 'claude'
               ? 'Opt in to let other sessions delegate tasks here (recommended with an ANTHROPIC_API_KEY profile).'
-              : 'Let other sessions target this profile with `eliv delegate`.'}
+              : ctrl.harness === 'codex'
+                ? 'Opt in for an API-key profile. Review the ELIV hooks in Codex to receive follow-ups and report replies.'
+                : 'Let other sessions target this profile with `eliv delegate`.'}
           >
             {#snippet control()}
               <Checkbox

@@ -307,6 +307,7 @@ fn sweep_inner(state: &Arc<AppState>, store: &mut UsageStore) -> bool {
     let cursors = store.file_cursors().unwrap_or_default();
     let live_session_ids: HashSet<&str> = sessions.iter().map(|s| s.id.as_str()).collect();
     let mut agy_summaries = AgySummaryCache::default();
+    let mut codex_children = eliv_providers::codex::ChildIndex::default();
 
     let mut seen_paths: HashSet<String> = HashSet::new();
     let mut jobs: Vec<SweepJob> = Vec::new();
@@ -321,6 +322,7 @@ fn sweep_inner(state: &Arc<AppState>, store: &mut UsageStore) -> bool {
             session,
             profile,
             &mut agy_summaries,
+            &mut codex_children,
             &mut seen_paths,
             &mut jobs,
         );
@@ -459,12 +461,14 @@ fn index_single_session(
     }
     let profile = state.profile_config(&session.profile_name);
     let mut agy_summaries = AgySummaryCache::default();
+    let mut codex_children = eliv_providers::codex::ChildIndex::default();
     let mut seen = HashSet::new();
     let mut jobs = Vec::new();
     collect_session_jobs(
         session,
         profile.as_ref(),
         &mut agy_summaries,
+        &mut codex_children,
         &mut seen,
         &mut jobs,
     );
@@ -483,6 +487,7 @@ fn collect_session_jobs(
     session: &SessionRecord,
     profile: Option<&ProfileConfig>,
     agy_summaries: &mut AgySummaryCache,
+    codex_children: &mut eliv_providers::codex::ChildIndex,
     seen_paths: &mut HashSet<String>,
     jobs: &mut Vec<SweepJob>,
 ) {
@@ -525,6 +530,9 @@ fn collect_session_jobs(
     let subagent_files: Vec<UsageTranscriptFile> = match (session.harness, session.native_session_id.as_deref()) {
         (HarnessKind::Claude, Some(nat)) => {
             discover_claude_session_subagents(&main_path, nat, &config_dir)
+        }
+        (HarnessKind::Codex, Some(nat)) => {
+            codex_children.for_session(FsPath::new(&config_dir), nat)
         }
         (HarnessKind::Agy, Some(nat)) => {
             discover_agy_session_subagents_cached(profile, nat, agy_summaries)
@@ -610,6 +618,9 @@ fn process_usage_file(
         line_count = 0;
         reset_file = true;
     }
+    let mut codex = (job.meta.harness == HarnessKind::Codex)
+        .then(|| eliv_providers::codex::UsageParser::resume(&mut file, offset))
+        .transpose()?;
     file.seek(SeekFrom::Start(offset))?;
     let buf_cap = actual_len
         .saturating_sub(offset)
@@ -640,12 +651,11 @@ fn process_usage_file(
             }
             return Ok(wrote_any);
         }
-        let events = provider.parse_usage_lines(
-            &lines,
-            line_count,
-            job.meta.is_subagent,
-            job.mtime_ms,
-        );
+        let events = if let Some(parser) = &mut codex {
+            parser.parse(&lines, line_count, job.meta.is_subagent, job.mtime_ms)
+        } else {
+            provider.parse_usage_lines(&lines, line_count, job.meta.is_subagent, job.mtime_ms)
+        };
         offset += consumed;
         line_count += lines.len() as u64;
         wrote_any |= !events.is_empty() || attribution_changed;
@@ -688,13 +698,20 @@ fn read_chunk_lines(
         // Skip allocating/copying huge non-usage lines (base64 images, tool outputs, thinking)
         // while preserving exact line indices for fallback event keys.
         let line = match std::str::from_utf8(&buf) {
-            Ok(s) if s.contains("\"usage\"") || s.contains("\"PLANNER_RESPONSE\"") => {
+            Ok(s)
+                if s.contains("\"usage\"")
+                    || s.contains("\"PLANNER_RESPONSE\"")
+                    || eliv_providers::codex::is_usage_line(s) =>
+            {
                 s.trim_end().to_string()
             }
             Ok(_) => String::new(),
             Err(_) => {
                 let s = String::from_utf8_lossy(&buf);
-                if s.contains("\"usage\"") || s.contains("\"PLANNER_RESPONSE\"") {
+                if s.contains("\"usage\"")
+                    || s.contains("\"PLANNER_RESPONSE\"")
+                    || eliv_providers::codex::is_usage_line(&s)
+                {
                     s.trim_end().to_string()
                 } else {
                     String::new()
