@@ -98,3 +98,45 @@ describe('SyncOutputBuffer screen-clear coalescing', () => {
     });
   });
 });
+
+function pushAll(sync: SyncOutputBuffer, chunks: readonly string[]): void {
+  for (const chunk of chunks) sync.push(enc.encode(chunk));
+}
+
+describe('SyncOutputBuffer cursor-hide coalescing', () => {
+  it('holds ConPTY split BSU+?25l+ESU and intervening empty sync pairs until repaint and ?25h arrive', () => {
+    withFakeTimers(() => {
+      const { sync, flushed } = createBuffer();
+      pushAll(sync, ['\u001B[?2026h\u001B[?25l', '\u001B[?2026l']);
+      vi.advanceTimersByTime(13);
+      pushAll(sync, ['\u001B[?2026h', '\u001B[?2026l']);
+      expect(flushed).toEqual([]);
+      vi.advanceTimersByTime(10);
+      sync.push(enc.encode('\u001B[30;3HWorking\u001B[33;3H\u001B[?25h'));
+      vi.advanceTimersByTime(16);
+      expect(flushed).toHaveLength(1);
+      expect(flushed[0]).toContain('\u001B[?25l');
+      expect(flushed[0]).toContain('Working');
+      expect(flushed[0]).toContain('\u001B[?25h');
+    });
+  });
+
+  it('holds standalone ?25l for cursor-only restores and still hides after the grace window', () => {
+    withFakeTimers(() => {
+      const { sync, flushed } = createBuffer();
+      sync.push(enc.encode('\u001B[?25l'));
+      expect(flushed).toEqual([]);
+      vi.advanceTimersByTime(20);
+      sync.push(enc.encode('\u001B[33;3H\u001B[?25h'));
+      vi.advanceTimersByTime(16);
+      expect(flushed).toEqual(['\u001B[?25l\u001B[33;3H\u001B[?25h']);
+
+      sync.push(enc.encode('\u001B[?25l'));
+      vi.advanceTimersByTime(30);
+      expect(flushed).toHaveLength(1);
+      vi.advanceTimersByTime(35);
+      expect(flushed).toHaveLength(2);
+      expect(flushed[1]).toBe('\u001B[?25l');
+    });
+  });
+});
