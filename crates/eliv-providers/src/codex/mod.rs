@@ -3,7 +3,9 @@
 mod children;
 mod delegation;
 mod history;
+mod models;
 pub use children::ChildIndex;
+pub use models::{cached_models, discover_models_for_homes};
 mod patches;
 pub use patches::{new_patch_paths, patch_paths};
 #[cfg(test)]
@@ -77,6 +79,59 @@ fn with_package_env(mut spec: SpawnSpec) -> SpawnSpec {
     spec
 }
 
+/// Codex treats `--add-dir` as additional writable roots and exits with code 1
+/// if the effective sandbox is `read-only` (its default until `-s` is given).
+/// When the user explicitly passes `--add-dir` without a sandbox flag, prepend
+/// `-s workspace-write` (which still preserves workspace trust and approval prompts).
+pub(super) fn needs_writable_sandbox(args: &[&str]) -> bool {
+    let mut has_add_dir = false;
+    let mut has_sandbox = false;
+    let mut iter = args.iter().copied();
+    while let Some(arg) = iter.next() {
+        if arg == "--" {
+            break;
+        }
+        if arg == "--add-dir" || arg.starts_with("--add-dir=") {
+            has_add_dir = true;
+            if arg == "--add-dir" {
+                let _ = iter.next();
+            }
+            continue;
+        }
+        if arg == "-s"
+            || arg == "--sandbox"
+            || arg.starts_with("--sandbox=")
+            || (arg.starts_with("-s") && arg.len() > 2 && !arg.starts_with("--"))
+            || arg == "--dangerously-bypass-approvals-and-sandbox"
+            || arg == "--full-auto"
+            || arg == "--approve-for-me"
+        {
+            has_sandbox = true;
+            if arg == "-s" || arg == "--sandbox" {
+                let _ = iter.next();
+            }
+            continue;
+        }
+        if arg == "-c" || arg == "--config" {
+            if let Some(val) = iter.next()
+                && is_sandbox_mode_override(val)
+            {
+                has_sandbox = true;
+            }
+        } else if let Some(val) = arg.strip_prefix("--config=")
+            && is_sandbox_mode_override(val)
+        {
+            has_sandbox = true;
+        }
+    }
+    has_add_dir && !has_sandbox
+}
+
+fn is_sandbox_mode_override(raw: &str) -> bool {
+    raw.split_once('=')
+        .is_some_and(|(key, _)| key.trim() == "sandbox_mode")
+}
+
 fn spec(
     profile: &ProfileConfig,
     ctx: &SessionContext<'_>,
@@ -99,13 +154,23 @@ fn spec(
             format!("model_reasoning_effort={}", Value::String(effort.clone())),
         ]);
     }
-    args.extend_from_slice(if depth.is_some() {
+    let profile_args = if depth.is_some() {
         &profile.delegate_args
     } else {
         &profile.interactive_args
-    });
+    };
+    let user_args: Vec<&str> = profile_args
+        .iter()
+        .chain(ctx.project_args.iter())
+        .map(String::as_str)
+        .collect();
+    if needs_writable_sandbox(&user_args) {
+        args.extend(["-s".into(), "workspace-write".into()]);
+    }
+    args.extend_from_slice(profile_args);
     args.extend_from_slice(ctx.project_args);
-    args.extend(ctx.attachment_dir_args());
+    // Draft attachments are read-only paths embedded in the prompt; Codex reads them
+    // directly without `--add-dir` (which requests writable roots and fails under read-only).
     args.extend(["-c".into(), "tui.terminal_title=['session-id']".into()]);
     let mut env = base_env(profile, ctx, true);
     if let Some(depth) = depth {

@@ -133,6 +133,13 @@
     <span class="eliv-ss-dd-text"><Time value={session.last_activity_at} mode="relative" /></span>
   </dd>
 
+  {#if session.error_message !== null && session.error_message !== ''}
+    <dt class="eliv-ss-dt">Error</dt>
+    <dd class="eliv-ss-dd">
+      <span class="eliv-ss-dd-text" title={session.error_message}>{session.error_message}</span>
+    </dd>
+  {/if}
+
   {#if session.native_session_id !== null}
     <dt class="eliv-ss-dt">Session ID</dt>
     <dd class="eliv-ss-dd">

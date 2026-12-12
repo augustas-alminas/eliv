@@ -27,6 +27,8 @@ pub struct PtyExitInfo {
     pub session_id: String,
     pub exit_code: i32,
     pub killed: bool,
+    /// Short ANSI-stripped excerpt from the end of PTY output when a process exits non-zero.
+    pub output_excerpt: Option<String>,
 }
 
 /// Final scrollback snapshot captured when a PTY's reader reaches EOF.
@@ -218,6 +220,7 @@ impl PtyManager {
         }
 
         // Dedicated reader thread pumping PTY output into ring buffer + broadcast channel.
+        let (eof_tx, eof_rx) = mpsc::channel::<()>();
         let reader_active = Arc::clone(&active);
         let reader_sid = session_id.clone();
         std::thread::Builder::new()
@@ -286,6 +289,7 @@ impl PtyManager {
                         rows,
                     });
                 }
+                let _ = eof_tx.send(());
             })
             .context("failed to spawn PTY reader thread")?;
 
@@ -317,10 +321,22 @@ impl PtyManager {
                 // input queue lets the writer thread finish and drop its handle).
                 *wait_active.input_tx.lock().expect("input mutex poisoned") = None;
                 *wait_active.master.lock().expect("master mutex poisoned") = None;
+                let output_excerpt = if exit_code != 0 && !killed {
+                    let _ = eof_rx.recv_timeout(std::time::Duration::from_millis(250));
+                    let snapshot = wait_active
+                        .scrollback
+                        .lock()
+                        .expect("scrollback mutex poisoned")
+                        .snapshot();
+                    extract_exit_error_excerpt(&snapshot)
+                } else {
+                    None
+                };
                 on_exit(PtyExitInfo {
                     session_id: wait_sid,
                     exit_code,
                     killed,
+                    output_excerpt,
                 });
             })
             .context("failed to spawn PTY wait thread")?;
@@ -486,6 +502,140 @@ fn strip_dsr_query(input: &[u8]) -> Vec<u8> {
     out
 }
 
+const MAX_EXIT_EXCERPT_CHARS: usize = 300;
+const ERROR_KEYWORDS: &[&str] = &[
+    "error",
+    "fatal",
+    "panic",
+    "failed",
+    "invalid",
+    "unknown option",
+    "unexpected argument",
+    "permission denied",
+    "not found",
+    "cannot ",
+    "refusing",
+];
+
+/// Extracts a readable single-line diagnostic excerpt from raw PTY output after a non-zero exit.
+/// Replaces cursor-positioning CSI sequences with line breaks so TUI error text is not glued to
+/// adjacent status bar cells.
+pub(crate) fn extract_exit_error_excerpt(raw: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(raw);
+    let cleaned = strip_ansi_preserving_breaks(&text);
+    let candidates: Vec<String> = cleaned
+        .lines()
+        .map(collapse_whitespace)
+        .filter(|line| is_readable_diagnostic_line(line))
+        .collect();
+    let chosen = candidates
+        .iter()
+        .rev()
+        .find(|line| {
+            let lower = line.to_ascii_lowercase();
+            ERROR_KEYWORDS.iter().any(|kw| lower.contains(kw))
+        })
+        .or_else(|| candidates.last())?;
+    Some(truncate_chars(chosen, MAX_EXIT_EXCERPT_CHARS))
+}
+
+fn strip_ansi_preserving_breaks(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == 0x1b {
+            if i + 1 >= bytes.len() {
+                break;
+            }
+            match bytes[i + 1] {
+                b'[' => {
+                    // CSI: ESC [ <params> <intermediates> <final 0x40..=0x7E>
+                    i += 2;
+                    while i < bytes.len() && !(0x40..=0x7e).contains(&bytes[i]) {
+                        i += 1;
+                    }
+                    if i < bytes.len() {
+                        let final_byte = bytes[i];
+                        i += 1;
+                        if matches!(final_byte, b'H' | b'f' | b'E' | b'F' | b'J' | b'K' | b'G' | b'd') {
+                            out.push('\n');
+                        } else if final_byte == b'C' {
+                            out.push(' ');
+                        }
+                    }
+                }
+                b']' | b'P' | b'_' | b'^' | b'X' => {
+                    // OSC / DCS / APC / PM / SOS terminated by BEL or ST (ESC \)
+                    i += 2;
+                    while i < bytes.len() {
+                        if bytes[i] == 0x07 {
+                            i += 1;
+                            break;
+                        }
+                        if bytes[i] == 0x1b && i + 1 < bytes.len() && bytes[i + 1] == b'\\' {
+                            i += 2;
+                            break;
+                        }
+                        i += 1;
+                    }
+                }
+                b'(' | b')' | b'*' | b'+' => {
+                    // 3-byte charset designation sequence (e.g. ESC ( B)
+                    i = (i + 3).min(bytes.len());
+                }
+                _ => {
+                    // 2-byte ESC sequence (e.g. ESC =, ESC >)
+                    i += 2;
+                }
+            }
+            continue;
+        }
+        if bytes[i] == b'\r' {
+            out.push('\n');
+            i += 1;
+            continue;
+        }
+        if bytes[i] < 0x20 && bytes[i] != b'\n' && bytes[i] != b'\t' {
+            i += 1;
+            continue;
+        }
+        let ch = input[i..].chars().next().unwrap_or(' ');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn collapse_whitespace(line: &str) -> String {
+    line.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn is_readable_diagnostic_line(line: &str) -> bool {
+    let alnum = line.chars().filter(|c| c.is_alphanumeric()).count();
+    if alnum < 4 {
+        return false;
+    }
+    let total = line.chars().filter(|c| !c.is_whitespace()).count();
+    // Skip TUI banners/braille art/box-drawing borders.
+    let decorative = line
+        .chars()
+        .filter(|&c| {
+            ('\u{2500}'..='\u{259F}').contains(&c) || ('\u{2800}'..='\u{28FF}').contains(&c)
+        })
+        .count();
+    decorative * 2 < total
+}
+
+fn truncate_chars(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let mut out: String = text.chars().take(max.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -567,6 +717,33 @@ mod tests {
             cmd.get_env("ELIV_OVERRIDE_REMOVED").and_then(|v| v.to_str()),
             Some("kept"),
             "explicit spec.env values must override env_remove"
+        );
+    }
+
+    #[test]
+    fn extract_exit_error_excerpt_isolates_tui_error_lines_from_conpty_output() {
+        let raw = concat!(
+            "\x1b]0;codex\x07",
+            "⣀⣤⣤⣤⣀⣀\r\n",
+            "────────────────────────\r\n",
+            "\x1b[20;1H? for shortcuts\x1b[20;20HD:\\dev\\eliv\x1b[21;1H",
+            "\x1b[31mError adding directories: Ignoring --add-dir (D:\\dev\\notes) because the effective permissions do not allow additional writable roots.\x1b[0m\r\n"
+        );
+        assert_eq!(
+            extract_exit_error_excerpt(raw.as_bytes()).as_deref(),
+            Some(
+                "Error adding directories: Ignoring --add-dir (D:\\dev\\notes) because the effective permissions do not allow additional writable roots."
+            )
+        );
+    }
+
+    #[test]
+    fn extract_exit_error_excerpt_ignores_empty_or_decorative_output() {
+        assert_eq!(extract_exit_error_excerpt(b"\x1b[2J\x1b[H   \r\n"), None);
+        assert_eq!(extract_exit_error_excerpt("───────\n⣀⣤⣤⣤\n".as_bytes()), None);
+        assert_eq!(
+            extract_exit_error_excerpt(b"custom binary failed to initialize\r\n").as_deref(),
+            Some("custom binary failed to initialize")
         );
     }
 }

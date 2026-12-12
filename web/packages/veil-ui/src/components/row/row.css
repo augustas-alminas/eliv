@@ -13,9 +13,12 @@
 .vl-row-lead {
   display: flex;
   flex: none;
+  color: var(--vl-ink-3);
+}
+
+.vl-row[data-desc] > .vl-row-lead {
   align-self: flex-start;
   padding-top: var(--vl-space-half);
-  color: var(--vl-ink-3);
 }
 
 .vl-row-main {

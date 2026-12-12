@@ -3,14 +3,16 @@
 // DEC Private Mode 2026: Begin Synchronized Update (ESC [ ? 2026 h) and End (ESC [ ? 2026 l), 8 bytes each.
 const ESU = new Uint8Array([0x1b, 0x5b, 0x3f, 0x32, 0x30, 0x32, 0x36, 0x6c]);
 const SYNC_MARKER_BYTES = 8;
+const CURSOR_MARKER_BYTES = 6;
 const ESC = 0x1b;
 const MAX_BUFFER_BYTES = 256 * 1024;
 const SAFETY_FLUSH_MS = 32;
-// WORKAROUND(Windows ConPTY / conhost.exe): ConPTY breaks DEC 2026 (BSU..ESU) atomicity on resize/redraw,
-// forwarding standalone ESC[2J/3J, empty BSU+2J+ESU pairs, and blank ESC[K\r\n sweeps immediately while
-// holding the painted characters for its 16-25ms VtEngine tick. We hold screen-clearing bursts up to 60ms
-// until printable content arrives so xterm.js never flashes black or collapses scrollback mid-redraw.
-// Trade-off: adds <=60ms latency to a genuine empty `cls`/`clear` when no prompt follows.
+// WORKAROUND(Windows ConPTY / conhost.exe): ConPTY breaks DEC 2026 (BSU..ESU) atomicity on redraws,
+// forwarding standalone ESC[2J/3J, empty BSU+2J+ESU / BSU+?25l+ESU pairs, and blank ESC[K\r\n sweeps
+// immediately while holding the painted characters and matching ESC[?25h for its 16-40ms VtEngine tick.
+// We hold screen-clearing and bare cursor-hiding bursts up to 60ms until painted content or ESC[?25h arrives
+// so xterm.js never flashes black, collapses scrollback, or flickers the caret mid-redraw.
+// Trade-off: adds <=60ms latency to a genuine empty `cls`/`clear` or bare cursor hide when no paint follows.
 // Removable once Windows ships a pass-through ConPTY that preserves DEC 2026 frame boundaries end-to-end.
 const CLEAR_REPAINT_HOLD_MS = 60;
 const FALLBACK_FRAME_MS = 16;
@@ -31,15 +33,13 @@ function lastIndexOfSeq(haystack: Uint8Array, needle: Uint8Array): number {
 
 /** Last occurrences in a chunk; every field is -1 when absent. */
 interface FrameMarkers {
-  /** Start of the last Begin Synchronized Update. */
   readonly bsu: number;
-  /** Offset just past the last End Synchronized Update. */
   readonly esuEnd: number;
-  /** Offset just past the last Erase Display (ESC [ 2 J) or Erase Scrollback (ESC [ 3 J). */
   readonly clearEnd: number;
+  readonly hideCursorEnd: number;
+  readonly showCursorEnd: number;
 }
 
-/** True for the six bytes `[?2026` that follow ESC in both synchronized-update markers. */
 function isSyncMarkerBody(chunk: Uint8Array, esc: number): boolean {
   return (
     chunk[esc + 1] === 0x5b &&
@@ -51,14 +51,22 @@ function isSyncMarkerBody(chunk: Uint8Array, esc: number): boolean {
   );
 }
 
-/**
- * Finds every marker the buffer cares about in one backward pass. This runs on each PTY chunk, so it jumps
- * between ESC bytes with the engine's own byte search instead of comparing each marker at every offset.
- */
+function isCursorMarkerBody(chunk: Uint8Array, esc: number): boolean {
+  return chunk[esc + 1] === 0x5b && chunk[esc + 2] === 0x3f && chunk[esc + 3] === 0x32 && chunk[esc + 4] === 0x35;
+}
+
+function trailingHoldEnd(markers: FrameMarkers): number {
+  const hideEnd = markers.hideCursorEnd > markers.showCursorEnd ? markers.hideCursorEnd : -1;
+  return Math.max(markers.clearEnd, hideEnd);
+}
+
+/** Finds every marker the buffer cares about in one backward pass using native ESC byte jumps. */
 function scanFrameMarkers(chunk: Uint8Array): FrameMarkers {
   let bsu = -1;
   let esuEnd = -1;
   let clearEnd = -1;
+  let hideCursorEnd = -1;
+  let showCursorEnd = -1;
   let esc = chunk.lastIndexOf(ESC);
   while (esc !== -1) {
     const kind = chunk[esc + 2];
@@ -67,6 +75,10 @@ function scanFrameMarkers(chunk: Uint8Array): FrameMarkers {
         const final = chunk[esc + 7];
         if (final === 0x68 && bsu === -1) bsu = esc;
         else if (final === 0x6c && esuEnd === -1) esuEnd = esc + SYNC_MARKER_BYTES;
+      } else if (isCursorMarkerBody(chunk, esc)) {
+        const final = chunk[esc + 5];
+        if (final === 0x6c && hideCursorEnd === -1) hideCursorEnd = esc + CURSOR_MARKER_BYTES;
+        else if (final === 0x68 && showCursorEnd === -1) showCursorEnd = esc + CURSOR_MARKER_BYTES;
       }
     } else if (
       clearEnd === -1 &&
@@ -76,10 +88,12 @@ function scanFrameMarkers(chunk: Uint8Array): FrameMarkers {
     ) {
       clearEnd = esc + 4;
     }
-    if (esc === 0 || (bsu !== -1 && esuEnd !== -1 && clearEnd !== -1)) break;
+    if (esc === 0 || (bsu !== -1 && esuEnd !== -1 && clearEnd !== -1 && hideCursorEnd !== -1 && showCursorEnd !== -1)) {
+      break;
+    }
     esc = chunk.lastIndexOf(ESC, esc - 1);
   }
-  return { bsu, esuEnd, clearEnd };
+  return { bsu, esuEnd, clearEnd, hideCursorEnd, showCursorEnd };
 }
 
 function skipEscapeSequence(chunk: Uint8Array, start: number): number {
@@ -150,6 +164,7 @@ function canUseAnimationFrame(): boolean {
 export class SyncOutputBuffer {
   readonly #onFlush: (data: Uint8Array) => void;
   #syncActive = false;
+  #syncHoldPending = false;
   #awaitingRepaint = false;
   #chunks: Uint8Array[] = [];
   #totalBytes = 0;
@@ -170,6 +185,13 @@ export class SyncOutputBuffer {
       return;
     }
 
+    // While holding a split ConPTY clear or cursor-hide prologue, keep absorbing intervening empty
+    // BSU/ESU markers instead of flushing the held hide/clear prematurely before the repaint arrives.
+    if (this.#awaitingRepaint) {
+      this.#queueFrame(chunk, markers);
+      return;
+    }
+
     // A frame that begins here and has not ended yet: flush what precedes it, then hold the frame.
     const { bsu } = markers;
     if (bsu !== -1 && markers.esuEnd <= bsu) {
@@ -182,13 +204,13 @@ export class SyncOutputBuffer {
       return;
     }
 
-    // Small single-keystroke echoes (< 64 bytes) without a screen clear flush immediately for zero typing latency.
-    if (this.#chunks.length === 0 && chunk.length < 64 && markers.clearEnd === -1) {
+    // Small single-keystroke echoes (< 64 bytes) without a screen clear or cursor hide flush immediately.
+    if (this.#chunks.length === 0 && chunk.length < 64 && trailingHoldEnd(markers) === -1) {
       this.#onFlush(chunk);
       return;
     }
 
-    this.#queueFrame(chunk, markers.clearEnd);
+    this.#queueFrame(chunk, markers);
   }
 
   flush(): void {
@@ -198,6 +220,7 @@ export class SyncOutputBuffer {
   reset(): void {
     this.#clearScheduled();
     this.#syncActive = false;
+    this.#syncHoldPending = false;
     this.#awaitingRepaint = false;
     this.#chunks = [];
     this.#totalBytes = 0;
@@ -217,9 +240,10 @@ export class SyncOutputBuffer {
       }
       this.#chunks.push(chunk);
       this.#totalBytes += chunk.length;
-      const { clearEnd } = markers;
-      if (clearEnd !== -1 && !hasVisibleContentAfter(chunk, clearEnd)) {
+      this.#updateSyncHold(chunk, markers);
+      if (this.#syncHoldPending) {
         this.#syncActive = false;
+        this.#syncHoldPending = false;
         this.#holdForRepaint();
         return;
       }
@@ -229,13 +253,26 @@ export class SyncOutputBuffer {
 
     this.#chunks.push(chunk);
     this.#totalBytes += chunk.length;
+    this.#updateSyncHold(chunk, markers);
     this.#tail = chunk.subarray(Math.max(0, chunk.length - (ESU.length - 1)));
     if (this.#totalBytes >= MAX_BUFFER_BYTES) {
       this.#flushNow();
     }
   }
 
-  #queueFrame(chunk: Uint8Array, clearEnd: number): void {
+  #updateSyncHold(chunk: Uint8Array, markers: FrameMarkers): void {
+    const holdEnd = trailingHoldEnd(markers);
+    if (holdEnd !== -1) {
+      this.#syncHoldPending = !hasVisibleContentAfter(chunk, holdEnd);
+    } else if (
+      this.#syncHoldPending &&
+      (markers.showCursorEnd > markers.hideCursorEnd || hasVisibleContentAfter(chunk, 0))
+    ) {
+      this.#syncHoldPending = false;
+    }
+  }
+
+  #queueFrame(chunk: Uint8Array, markers: FrameMarkers): void {
     this.#chunks.push(chunk);
     this.#totalBytes += chunk.length;
 
@@ -244,8 +281,9 @@ export class SyncOutputBuffer {
       return;
     }
 
-    if (clearEnd !== -1) {
-      if (hasVisibleContentAfter(chunk, clearEnd)) {
+    const holdEnd = trailingHoldEnd(markers);
+    if (holdEnd !== -1) {
+      if (hasVisibleContentAfter(chunk, holdEnd)) {
         this.#resumeNormalFlush();
       } else {
         this.#holdForRepaint();
@@ -254,7 +292,9 @@ export class SyncOutputBuffer {
     }
 
     if (this.#awaitingRepaint) {
-      if (hasVisibleContentAfter(chunk, 0)) this.#resumeNormalFlush();
+      if (markers.showCursorEnd > markers.hideCursorEnd || hasVisibleContentAfter(chunk, 0)) {
+        this.#resumeNormalFlush();
+      }
       return;
     }
 
@@ -305,9 +345,11 @@ export class SyncOutputBuffer {
   #startSync(initial: Uint8Array): void {
     this.#clearScheduled();
     this.#syncActive = true;
+    this.#syncHoldPending = false;
     this.#awaitingRepaint = false;
     this.#chunks = [initial];
     this.#totalBytes = initial.length;
+    this.#updateSyncHold(initial, scanFrameMarkers(initial));
     this.#tail = initial.subarray(Math.max(0, initial.length - (ESU.length - 1)));
     this.#timer = setTimeout(() => {
       this.#timer = null;
@@ -319,11 +361,13 @@ export class SyncOutputBuffer {
     this.#clearScheduled();
     if (this.#chunks.length === 0) {
       this.#syncActive = false;
+      this.#syncHoldPending = false;
       this.#awaitingRepaint = false;
       return;
     }
     const merged = concatChunks(this.#chunks, this.#totalBytes);
     this.#syncActive = false;
+    this.#syncHoldPending = false;
     this.#awaitingRepaint = false;
     this.#chunks = [];
     this.#totalBytes = 0;

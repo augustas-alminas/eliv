@@ -1289,7 +1289,10 @@ impl AppState {
             let err_msg = if info.exit_code == 0 {
                 None
             } else {
-                Some(format!("Process exited with code {}", info.exit_code))
+                match info.output_excerpt {
+                    Some(excerpt) => Some(format!("{excerpt} (exit code {})", info.exit_code)),
+                    None => Some(format!("Process exited with code {}", info.exit_code)),
+                }
             };
             if let Ok(Some(record)) = state.db.update_session_status(
                 &info.session_id,

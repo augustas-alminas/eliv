@@ -31,9 +31,10 @@
   } = $props();
 
   const titleId = $props.id();
+  const hasDesc = $derived(desc !== undefined || description !== undefined);
 </script>
 
-<li class="vl-row">
+<li class="vl-row" data-desc={hasDesc ? '' : undefined}>
   {#if lead !== undefined}<div class="vl-row-lead">{@render lead()}</div>{/if}
   <div class="vl-row-main">
     <div class="vl-row-title"><span id={titleId}>{title}</span>{#if aside !== undefined}{@render aside()}{/if}</div>

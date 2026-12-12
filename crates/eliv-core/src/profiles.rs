@@ -108,17 +108,20 @@ fn npm_codex_exe(bin: &Path) -> Option<PathBuf> {
     } else {
         ("codex-win32-x64", "x86_64-pc-windows-msvc")
     };
-    let scope = bin.join("node_modules/@openai");
+    let scope = bin.join("node_modules").join("@openai");
     let root = scope.join("codex");
     [
-        root.join("node_modules/@openai").join(package),
+        root.join("node_modules").join("@openai").join(package),
         scope.join(package),
         root,
     ]
     .into_iter()
     .flat_map(|dir| {
         let vendor = dir.join("vendor").join(target);
-        [vendor.join("bin/codex.exe"), vendor.join("codex/codex.exe")]
+        [
+            vendor.join("bin").join("codex.exe"),
+            vendor.join("codex").join("codex.exe"),
+        ]
     })
     .find(|exe| exe.is_file())
 }
@@ -607,5 +610,38 @@ mod tests {
         assert_eq!(collisions[0].2, vec!["claude", "claude-2"]);
         assert_eq!(collisions[1].0, HarnessKind::Pi);
         assert_eq!(collisions[1].2, vec!["pi-a", "pi-b"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn npm_codex_exe_uses_native_windows_separators() {
+        let base = std::env::temp_dir().join(format!("eliv-codex-bin-{}", ulid::Ulid::new()));
+        let (package, target) = if cfg!(target_arch = "aarch64") {
+            ("codex-win32-arm64", "aarch64-pc-windows-msvc")
+        } else {
+            ("codex-win32-x64", "x86_64-pc-windows-msvc")
+        };
+        let exe = base
+            .join("node_modules")
+            .join("@openai")
+            .join("codex")
+            .join("node_modules")
+            .join("@openai")
+            .join(package)
+            .join("vendor")
+            .join(target)
+            .join("bin")
+            .join("codex.exe");
+        std::fs::create_dir_all(exe.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&exe, b"").expect("write");
+
+        let resolved = npm_codex_exe(&base).expect("resolved");
+        assert_eq!(resolved, exe);
+        assert!(
+            !resolved.to_string_lossy().contains('/'),
+            "expected native Windows separators, got {}",
+            resolved.display()
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
