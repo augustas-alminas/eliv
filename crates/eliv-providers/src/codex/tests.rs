@@ -52,6 +52,30 @@ fn rollout_turns_keep_search_positions_without_duplicates_or_instructions() {
 }
 
 #[test]
+fn compacted_tail_accepts_the_completion_without_duplicating_the_summary() {
+    use eliv_core::{CompactionTail, compaction_tail};
+    let completed = json!({"type":"event_msg","timestamp":"2026-12-12T12:01:00Z",
+        "payload":{"type":"item_completed","item":{"type":"ContextCompaction"}}}).to_string();
+    let mut lines = vec![samples()[8].clone(), samples()[7].clone(), completed.clone()];
+    let parse = |lines: &[String]| CodexProvider.parse_transcript_lines("s", None, lines);
+    let doc = parse(&lines);
+    assert_eq!(doc.items.len(), 1);
+    assert!(matches!(&doc.items[0].blocks[0],
+        TranscriptBlock::Compaction { summary: Some(summary), .. } if summary == "Summary"));
+    assert_eq!(compaction_tail(&parse(&lines[1..]).items), CompactionTail::Compacted {
+        timestamp: Some("2026-12-12T12:01:00Z".into()),
+    });
+    let large = json!({"type":"compacted","payload":{"replacement_history":[
+        {"image_url":format!("data:image/png;base64,{}", "A".repeat(300_000))}
+    ]}}).to_string();
+    lines[0] = large;
+    assert!(matches!(compaction_tail(&parse(&lines).items), CompactionTail::Compacted { .. }));
+    lines.push(samples()[9].clone());
+    assert_eq!(compaction_tail(&parse(&lines).items), CompactionTail::Continued);
+    assert!(parse(&[completed.replace("item_completed", "item_started")]).items.is_empty());
+}
+
+#[test]
 fn usage_prefers_the_response_id_and_skips_the_matching_snapshot() {
     let record = json!({"type":"token_usage_record","payload":{
         "response_id":"resp_fixture","model":"gpt-5.4",

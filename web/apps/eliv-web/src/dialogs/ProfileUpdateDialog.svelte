@@ -3,6 +3,7 @@
   import { Button, Notice, Status, Tag, useToaster } from 'veil-ui';
   import {
     formatUpdateDuration,
+    profileUpdateStatus,
     harnessDisplayName,
     HarnessMark,
     liveSessionsUsingBinary,
@@ -37,7 +38,9 @@
   $effect(() => {
     store.profileUpdates.setBackgroundFinishHandler((finished) => {
       const name = harnessDisplayName(finished.harness, finished.profile_label);
-      const verb = finished.state === 'failed' ? 'failed' : finished.state === 'cancelled' ? 'cancelled' : 'finished';
+      const verb = finished.state === 'failed' || finished.state === 'cancelled'
+        ? finished.state
+        : finished.warning === undefined ? 'finished' : 'finished with warnings';
       toaster.show(`${name} update ${verb}`, {
         label: 'View',
         act: () => store.profileUpdates.openRun(finished.run_id),
@@ -70,21 +73,6 @@
       clearInterval(timer);
     };
   });
-
-  function statusOf(current: ProfileUpdateView): {
-    readonly tone: 'info' | 'ok' | 'fail' | 'neutral';
-    readonly label: string;
-  } {
-    if (current.state === 'running') return { tone: 'info', label: 'Updating' };
-    if (current.state === 'failed') return { tone: 'fail', label: 'Failed' };
-    if (current.state === 'cancelled') return { tone: 'neutral', label: 'Cancelled' };
-    if (current.version_before !== undefined && current.version_after !== undefined) {
-      return current.version_before === current.version_after
-        ? { tone: 'ok', label: 'Up to date' }
-        : { tone: 'ok', label: 'Updated' };
-    }
-    return { tone: 'ok', label: 'Finished' };
-  }
 
   function footerMeta(current: ProfileUpdateView): string {
     const dur = formatUpdateDuration(current.started_at, current.finished_at, nowMs);
@@ -141,7 +129,7 @@
   }}
 >
   {#if run !== undefined}
-    {@const st = statusOf(run)}
+    {@const st = profileUpdateStatus(run)}
     {@const heading = harnessDisplayName(run.harness, run.profile_label)}
     {@const displayedVersion = run.version_after ?? run.version_before}
     <header class="eliv-upd-dlg-head">
@@ -200,6 +188,10 @@
               </li>
             {/each}
           </ul>
+        </Notice>
+      {:else if run.state === 'succeeded' && run.warning !== undefined}
+        <Notice tone="warn" title={upgraded ? 'Updated with warnings' : 'Update warning'}>
+          <p class="eliv-upd-dlg-notice-copy">{run.warning}</p>
         </Notice>
       {:else if upgraded && run.version_after !== undefined && affectedSessions.length > 0}
         <Notice tone="ok" title={`Updated to v${run.version_after}`}>

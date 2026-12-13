@@ -50,11 +50,28 @@ export function applyProfileVersionUpdates(
   return changed ? next : profiles;
 }
 
+export function profileUpdateStatus(current: ProfileUpdateView): {
+  readonly tone: 'info' | 'ok' | 'fail' | 'neutral' | 'warn';
+  readonly label: string;
+} {
+  if (current.state === 'running') return { tone: 'info', label: 'Updating' };
+  if (current.state === 'failed') return { tone: 'fail', label: 'Failed' };
+  if (current.state === 'cancelled') return { tone: 'neutral', label: 'Cancelled' };
+  if (current.warning !== undefined) return { tone: 'warn', label: 'Finished with warnings' };
+  if (current.version_before !== undefined && current.version_after !== undefined) {
+    return current.version_before === current.version_after
+      ? { tone: 'ok', label: 'Up to date' }
+      : { tone: 'ok', label: 'Updated' };
+  }
+  return { tone: 'ok', label: 'Finished' };
+}
+
 function mergeProfileUpdate(prev: ProfileUpdateView, incoming: ProfileUpdateView): ProfileUpdateView {
   // Never let a late HTTP `running` response regress a terminal state already received via WebSocket.
   if (prev.state !== 'running' && incoming.state === 'running') return prev;
   return {
     ...incoming,
+    ...(incoming.warning === undefined && prev.warning !== undefined ? { warning: prev.warning } : {}),
     ...(incoming.version_before === undefined && prev.version_before !== undefined
       ? { version_before: prev.version_before }
       : {}),

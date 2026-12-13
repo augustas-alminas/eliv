@@ -4,6 +4,7 @@ import {
   deduplicatedUpdatableBinaries,
   findRunningUpdateForProfile,
   formatUpdateDuration,
+  profileUpdateStatus,
   liveSessionsUsingBinary,
   profilesSharingBinary,
   ProfileUpdatesStore,
@@ -162,6 +163,19 @@ function makeRun(overrides?: Partial<ProfileUpdateView>): ProfileUpdateView {
     ...overrides,
   };
 }
+
+describe('updater results', () => {
+  it('shows cleanup warnings even when exit and version probes look successful', () => {
+    const clean = makeRun({ state: 'succeeded', exit_code: 0, version_after: '2.1.334' });
+    const warning = { ...clean, warning: 'Cleanup failed' };
+    expect(profileUpdateStatus(clean).label).toBe('Up to date');
+    expect(profileUpdateStatus(warning).tone).toBe('warn');
+    expect(profileUpdateStatus({ ...warning, version_after: '2.1.335' }).tone).toBe('warn');
+    expect(profileUpdateStatus({ ...warning, state: 'failed' }).tone).toBe('fail');
+    expect(profileUpdateStatus({ ...warning, state: 'cancelled' }).label).toBe('Cancelled');
+    expect(upsertProfileUpdate([warning], clean)[0]?.warning).toBe(warning.warning);
+  });
+});
 
 interface RefreshResp {
   readonly versions: Readonly<Record<string, string | null>>;

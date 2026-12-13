@@ -14,8 +14,8 @@ import {
 } from '$core';
 import { attachTerminalKeyBridge } from './key-bridge';
 import { createTerminalLinkProvider, shouldActivateTerminalLink } from './link-provider';
+import { attachTerminalPointerBridge } from './pointer-bridge';
 import {
-  attachAltWheelBridge,
   attachResizeScrollPin,
   isAtBottom,
   loadTerminalFonts,
@@ -83,7 +83,7 @@ export class TerminalControl {
       if (ws.readyState === WebSocket.OPEN) ws.send(this.#encoder.encode(text));
     });
     attachTerminalKeyBridge(terminal, ws, this.#encoder, harness, ephemeral);
-    if (harness === 'pi') attachAltWheelBridge(terminal, ws, this.#encoder);
+    const disposePointer = attachTerminalPointerBridge(harness, terminal, ws, this.#encoder, onOpenLink);
     const disposePin = attachResizeScrollPin(
       container,
       terminal,
@@ -97,6 +97,7 @@ export class TerminalControl {
     this.#themeObserver = observeTerminalTheme(terminal);
     this.#observeVisibility(terminal);
     return () => {
+      disposePointer?.();
       disposePin();
       for (const sub of oscSubs) sub.dispose();
       linkSub.dispose();
