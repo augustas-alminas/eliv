@@ -311,6 +311,14 @@ fn codex_starts_and_resumes_with_native_arguments_only() {
     assert_eq!(resume.args[0], "resume");
     assert_eq!(tail(&resume.args, 2), ["--", "thread"]);
     assert_eq!(resume.assigned_native_id.as_deref(), Some("thread"));
+    for spec in [&first, &resume] {
+        assert!(spec.args.windows(2).any(|a| a == ["-c", "tui.mouse_scroll_speed=3"]));
+    }
+    let custom = strings(&["--config=tui.mouse_scroll_speed=1.5"]);
+    let custom_ctx = ctx(&dir, &custom, &env);
+    let explicit = provider.build_interactive_spec(&profile, &custom_ctx, None);
+    assert!(explicit.args.contains(&custom[0]));
+    assert!(!explicit.args.contains(&"tui.mouse_scroll_speed=3".to_string()));
     assert_eq!(provider.build_update_spec(&profile, &dir).unwrap().1, "codex update");
     assert_eq!(provider.parse_version("codex-cli 0.177.3", "").as_deref(), Some("0.177.3"));
 

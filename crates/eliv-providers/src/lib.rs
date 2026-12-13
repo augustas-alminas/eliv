@@ -378,6 +378,16 @@ pub trait HarnessProvider: Send + Sync {
         util::extract_semver_token(stdout).or_else(|| util::extract_semver_token(stderr))
     }
 
+    /// Run a private copy when the updater would otherwise lock the file it replaces.
+    fn stage_update_binary(&self, _spec: &SpawnSpec) -> bool {
+        false
+    }
+
+    /// Recognize non-fatal diagnostics without sending raw terminal output as a status message.
+    fn update_warning(&self, _output: &[u8]) -> Option<String> {
+        None
+    }
+
     /// Builds the direct `SpawnSpec` and display command for running this harness's official CLI updater,
     /// or `None` when the harness does not support self-updates (e.g. `shell`).
     fn build_update_spec(

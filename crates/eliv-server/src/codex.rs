@@ -109,7 +109,15 @@ impl Tracker {
         }
     }
 
-    pub fn status(&self, state: Osc7501State) {
+    pub fn on_status(&self, event: &eliv_pty::Osc7501Status, changed: bool) {
+        if event.app.as_deref().is_some_and(|app| app != "codex") {
+            return;
+        }
+        let state = event.state;
+        // A completion may arrive when the session already reads idle.
+        if !changed && !matches!(state, Osc7501State::Done | Osc7501State::Error) {
+            return;
+        }
         // Coalesce status bursts without losing a completion followed by idle.
         self.changes.send_modify(|(_, completed)| {
             if matches!(state, Osc7501State::Done | Osc7501State::Error) {

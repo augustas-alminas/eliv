@@ -17,14 +17,20 @@
   height: 18px;
 }
 
-/* Each agent harness in a hue near its own brand, at the lightness the system's status marks hold (0.52 by day,
-   0.69 at night), which keeps every mark at 3:1 or more on every ground. A shell stays neutral. */
+/* Colored marks use the status mark lightness for contrast. Codex uses a monochrome blossom. */
 .eliv-hmark[data-harness='claude'] {
   color: light-dark(oklch(0.52 0.14 40), oklch(0.69 0.14 40));
 }
 
 .eliv-hmark[data-harness='codex'] {
-  color: light-dark(oklch(0.52 0.14 295), oklch(0.69 0.135 295));
+  color: var(--vl-mark-mono);
+}
+
+/* Keep the fine loops legible inside the standard small mark. */
+.eliv-hmark[data-harness='codex'][data-size='sm'] {
+  stroke: currentColor;
+  stroke-width: 0.26;
+  stroke-linejoin: round;
 }
 
 .eliv-hmark[data-harness='agy'] {

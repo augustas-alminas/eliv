@@ -11,6 +11,7 @@ pub use patches::{new_patch_paths, patch_paths};
 #[cfg(test)]
 mod tests;
 mod transcript;
+mod update;
 mod usage;
 
 pub use history::{home, match_rollout, thread_prefix};
@@ -164,6 +165,11 @@ fn spec(
         .chain(ctx.project_args.iter())
         .map(String::as_str)
         .collect();
+    // Fullscreen Codex consumes wheel events itself. Keep explicit profile and project
+    // overrides authoritative, including the short and long forms of the config flag.
+    if !user_args.iter().any(|arg| arg.contains("tui.mouse_scroll_speed")) {
+        args.extend(["-c".into(), "tui.mouse_scroll_speed=3".into()]);
+    }
     if needs_writable_sandbox(&user_args) {
         args.extend(["-s".into(), "workspace-write".into()]);
     }
@@ -344,6 +350,14 @@ impl HarnessProvider for CodexProvider {
 
     fn version_args(&self) -> Option<&'static [&'static str]> {
         Some(&["--version"])
+    }
+
+    fn stage_update_binary(&self, spec: &SpawnSpec) -> bool {
+        cfg!(windows) && update::is_npm_install(spec)
+    }
+
+    fn update_warning(&self, output: &[u8]) -> Option<String> {
+        update::npm_cleanup_warning(output)
     }
 
     fn build_update_spec(

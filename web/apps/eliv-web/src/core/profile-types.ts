@@ -88,6 +88,7 @@ export interface ProfileUpdateView {
   readonly state: ProfileUpdateState;
   readonly version_before?: string;
   readonly version_after?: string;
+  readonly warning?: string;
   readonly exit_code?: number;
   readonly started_at: number;
   readonly finished_at?: number;

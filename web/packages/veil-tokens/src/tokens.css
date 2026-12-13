@@ -223,6 +223,7 @@
   --vl-knob: #ffffff;
   --vl-line-control: #8d8b90;
   --vl-ink: #1f1d21;
+  --vl-mark-mono: #1f1d21;
   --vl-ink-2: #5a585d;
   --vl-ink-3: #76757a;
   --vl-ink-disabled: #b8b6bc;
@@ -288,6 +289,7 @@
     --vl-knob: #e9e6ee;
     --vl-line-control: #817f86;
     --vl-ink: #e9e6ee;
+    --vl-mark-mono: #ffffff;
     --vl-ink-2: #d0cdd5;
     --vl-ink-3: #a5a3ab;
     --vl-ink-disabled: #817f86;
@@ -351,6 +353,7 @@
   --vl-knob: #e9e6ee;
   --vl-line-control: #817f86;
   --vl-ink: #e9e6ee;
+  --vl-mark-mono: #ffffff;
   --vl-ink-2: #d0cdd5;
   --vl-ink-3: #a5a3ab;
   --vl-ink-disabled: #817f86;

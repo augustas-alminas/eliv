@@ -76,6 +76,14 @@ fn response(p: &Value) -> Option<Block> {
     }
 }
 
+fn completed_compaction(row: &Value) -> bool {
+    let payload = &row["payload"];
+    row["type"] == "event_msg"
+        && (payload["type"] == "context_compacted"
+            || (payload["type"] == "item_completed"
+                && payload["item"]["type"] == "ContextCompaction"))
+}
+
 pub(super) fn parse(session: &str, native: Option<String>, lines: &[String]) -> TranscriptDocument {
     let mut doc = TranscriptDocument::empty(session.to_owned(), HarnessKind::Codex, native);
     let mut usage = UsageParser::default();
@@ -116,7 +124,16 @@ pub(super) fn parse(session: &str, native: Option<String>, lines: &[String]) -> 
                     vec![block],
                 );
             }
-        } else if row["type"] == "compacted" {
+        } else if row["type"] == "compacted" || completed_compaction(&row) {
+            // A paginated rollout echoes the boundary after the (potentially huge)
+            // replacement history. A tail read may contain just the small completion.
+            if row["type"] == "event_msg"
+                && doc.items.last().is_some_and(|item| {
+                    matches!(item.blocks.first(), Some(Block::Compaction { .. }))
+                })
+            {
+                continue;
+            }
             doc.items.push(compaction_item(
                 id,
                 timestamp,

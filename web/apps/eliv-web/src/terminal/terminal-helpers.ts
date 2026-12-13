@@ -21,7 +21,7 @@ export function parsePtyControl(raw: string): PtyServerControl | null {
   return null;
 }
 
-export function wheelCellCoords(terminal: Terminal, event: WheelEvent): { readonly col: number; readonly row: number } {
+export function mouseCellCoords(terminal: Terminal, event: MouseEvent): { readonly col: number; readonly row: number } {
   const screen = terminal.element?.querySelector<HTMLElement>('.xterm-screen');
   if (screen === null || screen === undefined) {
     return { col: Math.max(1, Math.ceil(terminal.cols / 2)), row: Math.max(1, Math.ceil(terminal.rows / 2)) };
@@ -106,7 +106,7 @@ export function attachAltWheelBridge(terminal: Terminal, ws: WebSocket, encoder:
       event.preventDefault();
       return false;
     }
-    const { col, row } = wheelCellCoords(terminal, event);
+    const { col, row } = mouseCellCoords(terminal, event);
     const base = ticks < 0 ? 64 : 65;
     const mod = (event.shiftKey ? 4 : 0) | (event.altKey ? 8 : 0) | (event.ctrlKey ? 16 : 0);
     const seq = `\u001B[<${String(base | mod)};${String(col)};${String(row)}M`.repeat(Math.min(5, Math.abs(ticks)));

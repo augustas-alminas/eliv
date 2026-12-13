@@ -712,6 +712,9 @@ pub struct ProfileUpdateView {
     pub version_before: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version_after: Option<String>,
+    /// Provider diagnostic from the updater output, independent of its process exit code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i32>,
     pub started_at: i64,

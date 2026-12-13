@@ -81,6 +81,8 @@ Projects may store per-harness CLI arguments (`launch_args` for `claude`, `codex
 
 ELIV runs the [official TUI](https://developers.openai.com/codex/cli/reference/) with `--no-daemon` so the process inherits the session's ELIV environment. It passes model selection via `--model` and reasoning effort via `-c model_reasoning_effort=…`. Draft text follows `--`. The CLI handles all trust and permission decisions.
 
+- Fullscreen Codex consumes wheel input directly. ELIV sets `tui.mouse_scroll_speed=3` for the invocation unless profile or project arguments specify a speed. In mouse capture mode, clicking a complete local path on a `Viewed image` row opens the session preview.
+- On Windows, npm-managed Codex updates run an unchanged copy of the official executable in a temporary directory under ELIV's data directory. The installation stays the target for version checks. Other running sessions can still lock the old executable, so ELIV reports npm cleanup warnings even on exit code zero.
 - [OSC 7501](https://github.com/openai/codex/blob/main/codex-rs/tui/src/terminal_program_status.rs) reports activity, blocking dialogs, completion and errors. ELIV scans only live bytes. Completion schedules Git, title, compaction, search, file and usage updates.
 - The per-launch [terminal title](https://github.com/openai/codex/blob/main/codex-rs/tui/src/chatwidget/status_surfaces.rs) requests `session-id`. ELIV accepts a UUID or Codex's truncated 29-character prefix and resolves it in the local thread index (highest `state_*.sqlite`, read-only) or dated rollout files. A unique match with the same working directory and matching session header is required. A saved ID stays bound to the session.
 - Import reads main-thread rollout headers and the native title when available. Legacy `user_message` and paginated `item_completed` user events supply prompts. Assistant messages and tool calls come from `response_item` so injected instructions and mirrored UI messages stay out of the transcript. ELIV extracts all paths from `apply_patch` calls.
@@ -175,7 +177,7 @@ marker is shared, so a new provider has one thing to do:
 
 | Harness | Marker in the transcript | Hook signal |
 | --- | --- | --- |
-| `codex` | `compacted` with the summary in `payload.message` | The daemon scans the tail when Codex becomes idle |
+| `codex` | `compacted` with the summary in `payload.message`, or a `ContextCompaction` completion when the boundary is outside the tail | The daemon scans the tail when Codex becomes idle |
 | `claude` (2.1.332) | `{"type":"system","subtype":"compact_boundary","compactMetadata":{trigger, preTokens, postTokens}}`, then a user entry with `isCompactSummary: true` (folded into the same item). The `/compact` echo and its output are logged *after* the boundary and dropped | `SessionStart` with `source: "compact"` (seen in the transcript as `hook_success` `SessionStart:compact`) |
 | `agy` (1.5.14) | A `SYSTEM` step of type `CHECKPOINT` whose content is the resume summary; the `/compact` `USER_INPUT` comes before it | None used. A hook fires when the checkpoint is written (which one is not verified); the transcript is read after any hook that leaves the session idle |
 | `pi` | `{"type":"compaction","summary":…}` (`tokensBefore` when present) | None used; not probed |

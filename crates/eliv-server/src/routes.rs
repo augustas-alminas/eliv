@@ -4117,7 +4117,6 @@ mod tests {
 
     #[tokio::test]
     async fn codex_links_the_terminal_title_and_tracks_waiting_until_the_turn_finishes() {
-        use eliv_pty::Osc7501State;
         let (state, dir) = test_state();
         let root = normalize_path(&dir);
         let project = state.db.upsert_project("p", "Repo", &root, None).unwrap();
@@ -4147,7 +4146,7 @@ mod tests {
         let signal = |status: &str| {
             let event = eliv_pty::osc7501::parse_osc7501_body(&format!("state={status}:app=codex")).unwrap();
             assert!(state.apply_terminal_status(id, &event, true));
-            tracker.status(event.state);
+            tracker.on_status(&event, true);
         };
         signal("blocked");
         assert_eq!(state.db.get_session(id).unwrap().unwrap().status, SessionStatus::Waiting);
@@ -4164,7 +4163,27 @@ mod tests {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
         }).await.unwrap();
-        tracker.status(Osc7501State::Idle);
+        // A completed compaction can be the only boundary in the final 256 KiB.
+        let completion = serde_json::json!({
+            "type": "event_msg", "timestamp": "2026-12-12T12:01:00Z",
+            "payload": {"type":"item_completed", "item":{"type":"ContextCompaction"}}
+        });
+        std::fs::write(&path, format!("{meta}\n{completion}\n")).unwrap();
+        let done = eliv_pty::osc7501::parse_osc7501_body("state=done:app=codex").unwrap();
+        tracker.on_status(&done, false);
+        let wait_for_mark = |expected: bool| {
+            let state = Arc::clone(&state);
+            async move {
+                tokio::time::timeout(std::time::Duration::from_secs(4), async {
+                    while state.compaction_of(id).and_then(|c| c.compacted_at).is_some() != expected {
+                        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                    }
+                }).await.unwrap();
+            }
+        };
+        wait_for_mark(true).await;
+        signal("working");
+        wait_for_mark(false).await;
         drop(tracker);
         drop(state);
         let _ = std::fs::remove_dir_all(dir);

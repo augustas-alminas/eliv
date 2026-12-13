@@ -345,16 +345,24 @@ impl ProfileUpdateManager {
         Some(rec.view.clone())
     }
 
-    fn set_final_output(&self, run_id: &str, snapshot: PtyOutputSnapshot) {
-        let notify = {
+    fn set_final_output(
+        &self,
+        run_id: &str,
+        snapshot: PtyOutputSnapshot,
+        warning: Option<String>,
+    ) -> Option<ProfileUpdateView> {
+        let (notify, changed) = {
             let mut store = self.inner.lock().expect("profile updates mutex poisoned");
-            let Some(rec) = store.runs.get_mut(run_id) else {
-                return;
-            };
+            let rec = store.runs.get_mut(run_id)?;
             rec.final_output = Some(snapshot);
-            Arc::clone(&rec.output_ready)
+            rec.view.warning = warning;
+            // EOF and process exit arrive on independent threads. If EOF won,
+            // mark_exited will publish the diagnostic along with the exit status.
+            let late = rec.view.warning.is_some() && rec.view.state == ProfileUpdateState::Succeeded;
+            (Arc::clone(&rec.output_ready), late.then(|| rec.view.clone()))
         };
         notify.notify_waiters();
+        changed
     }
 
     fn remove_run(&self, run_id: &str) -> Option<(String, String, bool)> {
@@ -373,6 +381,12 @@ impl ProfileUpdateManager {
             rec.canonical_key,
             rec.view.state == ProfileUpdateState::Running,
         ))
+    }
+
+    fn active_run(&self, key: &str) -> Option<ProfileUpdateView> {
+        let store = self.inner.lock().expect("profile updates mutex poisoned");
+        let id = store.active_by_binary.get(key)?;
+        Some(store.runs.get(id)?.view.clone())
     }
 
     fn get_view(&self, run_id: &str) -> Option<ProfileUpdateView> {
@@ -598,6 +612,16 @@ pub(crate) struct StartProfileUpdateReq {
     pub rows: Option<u16>,
 }
 
+/// Keep the installation path for locking and version probes. Only the updater process
+/// runs from the temporary directory, which is dropped on spawn failure or process exit.
+fn stage_updater(source: &FsPath, data_dir: &FsPath) -> std::io::Result<(PathBuf, tempfile::TempDir)> {
+    let name = source.file_name().ok_or(std::io::ErrorKind::InvalidInput)?;
+    let dir = tempfile::Builder::new().prefix("updater-").tempdir_in(data_dir)?;
+    let target = dir.path().join(name);
+    std::fs::copy(source, &target)?;
+    Ok((target, dir))
+}
+
 pub(crate) async fn start_profile_update(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
@@ -623,8 +647,8 @@ pub(crate) async fn start_profile_update(
         .filter(|d| d.is_dir())
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_else(std::env::temp_dir);
-    let Some((spec, command_display)) = provider_for(profile.harness).build_update_spec(&profile, &cwd)
-    else {
+    let provider = provider_for(profile.harness);
+    let Some((mut spec, command_display)) = provider.build_update_spec(&profile, &cwd) else {
         return Err(ApiError::bad_request(format!(
             "Harness '{}' does not support in-app updates",
             profile.harness.as_str()
@@ -633,6 +657,22 @@ pub(crate) async fn start_profile_update(
 
     let program_path = PathBuf::from(&resolved_path);
     let canonical_key = canonical_binary_key(&program_path);
+
+    let staging = if provider.stage_update_binary(&spec) {
+        if let Some(active) = state.profile_updates.active_run(&canonical_key) {
+            return Ok((StatusCode::OK, Json(active)));
+        }
+        let program = spec.program.clone();
+        let dir = state.data_dir.clone();
+        let (path, guard) = tokio::task::spawn_blocking(move || stage_updater(&program, &dir))
+            .await
+            .map_err(|err| ApiError::internal(err.to_string()))?
+            .map_err(|err| ApiError::internal(format!("Could not prepare updater copy: {err}")))?;
+        spec.program = path;
+        Some(guard)
+    } else {
+        None
+    };
 
     let all_profiles = state.profiles_map();
     let shared_profiles = profiles_sharing_binary(&all_profiles, &canonical_key);
@@ -661,6 +701,7 @@ pub(crate) async fn start_profile_update(
             state: ProfileUpdateState::Running,
             version_before,
             version_after: None,
+            warning: None,
             exit_code: None,
             started_at: now_ms(),
             finished_at: None,
@@ -696,6 +737,7 @@ pub(crate) async fn start_profile_update(
         cols,
         rows,
         move |info| {
+            drop(staging);
             if let Some(updated) =
                 exit_state
                     .profile_updates
@@ -763,9 +805,13 @@ pub(crate) async fn start_profile_update(
             });
         },
         move |snapshot| {
-            eof_state
+            let warning = provider.update_warning(&snapshot.snapshot);
+            if let Some(update) = eof_state
                 .profile_updates
-                .set_final_output(&eof_run_id, snapshot);
+                .set_final_output(&eof_run_id, snapshot, warning)
+            {
+                eof_state.broadcast(ServerEvent::ProfileUpdateChanged { update });
+            }
         },
     ) {
         let _ = state.profile_updates.remove_run(&run_id);
@@ -910,6 +956,7 @@ mod tests {
                 state: ProfileUpdateState::Running,
                 version_before: Some("2.1.0".to_string()),
                 version_after: None,
+                warning: None,
                 exit_code: None,
                 started_at: 100,
                 finished_at: None,
@@ -917,6 +964,52 @@ mod tests {
             canonical_key: key.to_string(),
             final_output: None,
             output_ready: Arc::new(Notify::new()),
+        }
+    }
+
+    #[test]
+    fn staged_updater_is_an_independent_copy_and_cleans_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("tool.exe");
+        std::fs::write(&original, b"before").unwrap();
+        let (copy, guard) = stage_updater(&original, dir.path()).unwrap();
+        std::fs::write(&original, b"after").unwrap();
+        assert_eq!(std::fs::read(&copy).unwrap(), b"before");
+        assert_eq!(copy.file_name(), original.file_name());
+        drop(guard);
+        assert!(!copy.exists());
+        assert_eq!(std::fs::read(original).unwrap(), b"after");
+    }
+
+    #[test]
+    fn update_warnings_survive_either_order_of_eof_and_exit() {
+        for eof_first in [true, false] {
+            let mgr = ProfileUpdateManager::default();
+            mgr.try_claim_run("key", || dummy_record("r", "p", "key"));
+            let eof = || {
+                mgr.set_final_output(
+                    "r",
+                    PtyOutputSnapshot {
+                        snapshot: bytes::Bytes::new(),
+                        truncated: false,
+                        cols: 80,
+                        rows: 24,
+                    },
+                    Some("cleanup".into()),
+                )
+            };
+            let exit = || mgr.mark_exited("r", 0, false).unwrap();
+            let finished = if eof_first {
+                assert!(eof().is_none());
+                exit()
+            } else {
+                exit();
+                eof().unwrap()
+            };
+            assert_eq!(finished.state, ProfileUpdateState::Succeeded);
+            assert_eq!(finished.warning.as_deref(), Some("cleanup"));
+            let final_view = mgr.set_version_after("r", Some("1.0.0".into())).unwrap();
+            assert_eq!(final_view.warning, finished.warning);
         }
     }
 
@@ -965,6 +1058,7 @@ mod tests {
                     cols: 80,
                     rows: 24,
                 },
+                None,
             );
         });
 

@@ -258,6 +258,7 @@ export {
   type SessionUiPatch,
   type SessionUiState,
 } from './session-state';
+export { codexImageLinkAt } from './codex-image-link';
 export {
   findTerminalLinks,
   parseOsc8Link,
@@ -377,6 +378,7 @@ export {
   deduplicatedUpdatableBinaries,
   findRunningUpdateForProfile,
   formatUpdateDuration,
+  profileUpdateStatus,
   harnessDisplayName,
   liveSessionsUsingBinary,
   normalizeBinaryKey,

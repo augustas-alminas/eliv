@@ -144,6 +144,7 @@ export const ROLES: Readonly<Record<string, Readonly<Record<Theme, Pick>>>> = {
   knob: { light: '#ffffff', dark: ['gray', 12] },
   'line-control': { light: ['gray', 9], dark: ['gray', 9] },
   ink: { light: ['gray', 12], dark: ['gray', 12] },
+  'mark-mono': { light: ['gray', 12], dark: '#ffffff' },
   'ink-2': { light: ['gray', 11], dark: ['gray', 11] },
   'ink-3': { light: ['gray', 10], dark: ['gray', 10] },
   'ink-disabled': { light: ['gray', 'disabled'], dark: ['gray', 'disabled'] },

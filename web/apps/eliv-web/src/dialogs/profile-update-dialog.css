@@ -9,7 +9,7 @@
   background: var(--vl-surface);
   color: var(--vl-ink);
   box-shadow: var(--vl-shadow-pop);
-  overflow: hidden;
+  overflow: auto;
 }
 
 .eliv-upd-dlg::backdrop {
@@ -176,7 +176,7 @@
 
 .eliv-upd-dlg-term-wrap {
   position: relative;
-  height: 240px;
+  height: clamp(120px, 100dvh - 352px, 240px);
   width: 100%;
   background: var(--vl-sunken);
 }
