@@ -1,5 +1,5 @@
 /* oxlint-disable typescript/prefer-readonly-parameter-types -- binds mutable DOM elements to live workbench state */
-import type { WorkbenchStore } from './store.svelte';
+import type { WorkbenchStore } from '$core';
 
 /** Load only through scoped preview. Approving an out-of-project path takes an explicit click. */
 export function attachReplyImage(

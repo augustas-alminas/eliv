@@ -1,7 +1,6 @@
 pub mod attachments;
 mod codex;
 pub mod compaction;
-mod reply_images;
 pub mod companions;
 pub mod delegation;
 pub mod drafts;

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { attachReplyImage, replyImage, useWorkbench } from '$core';
+  import { replyImage, useWorkbench } from '$core';
+  import { attachReplyImage } from './reply-image.svelte';
   import { renderMarkdown } from './markdown';
 
   let { text, sessionId, note = false }: { text: string; sessionId: string; note?: boolean } = $props();

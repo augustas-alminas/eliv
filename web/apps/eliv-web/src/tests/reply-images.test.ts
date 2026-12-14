@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ApiClient, collectReplyImages, replyImage } from '$core';
+import { ApiClient, replyImage } from '$core';
 
 describe('local image paths', () => {
   it('preserves local paths and decodes Markdown escapes once', () => {
@@ -35,22 +35,8 @@ describe('local image paths', () => {
   });
 });
 
-describe('images in session replies', () => {
-  it('uses parsed Markdown including references but ignores code, remote images and duplicates', () => {
-    const blocks = [
-      '![Preview](C:/temp/preview.png) ![Again](C:\\temp\\preview.png)',
-      '`![ignored](code.png)`\n\n~~~md\n![ignored](example.png)\n~~~',
-      '![Web](https://example.org/a.png)\n\n![Map][x]\n\n[x]: <shots/two words.png>',
-    ];
-    expect(collectReplyImages(blocks)).toEqual([
-      { path: 'C:/temp/preview.png', label: 'Preview' },
-      { path: 'shots/two words.png', label: 'Map' },
-    ]);
-  });
-
-  it('bounds the strip and keeps session and path separate in the scoped preview URL', () => {
-    const images = collectReplyImages(Array.from({ length: 32 }, (_, i) => `![](shot-${String(i)}.gif)`));
-    expect(images).toHaveLength(12);
+describe('transcript images', () => {
+  it('keeps the session and path separate in the scoped preview URL', () => {
     const api = new ApiClient('http://localhost:4000');
     const url = new URL(api.previewRawUrl('shots/file &raw=false.png', 'session/2'));
     expect(url.pathname).toBe('/api/preview/file');

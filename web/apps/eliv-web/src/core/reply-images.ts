@@ -1,7 +1,6 @@
-import { marked } from 'marked';
 import { pathBaseName } from './markdown-helpers';
 
-export interface ReplyImage {
+interface ReplyImage {
   readonly path: string;
   readonly label: string;
 }
@@ -29,27 +28,4 @@ export function replyImage(href: string, alt: string): ReplyImage | null {
   if (path.startsWith('//') || /\p{Cc}/u.test(path) || !IMAGE.test(path)) return null;
   if (path.replace(/^[a-z]:\//iu, '').includes(':')) return null;
   return { path, label: alt.trim().slice(0, 180) || pathBaseName(path) };
-}
-
-/** Apply the same GFM rules as the transcript, including reference images and fenced code. */
-export function collectReplyImages(blocks: readonly string[]): readonly ReplyImage[] {
-  const images = new Map<string, ReplyImage>();
-  for (const text of blocks) {
-    if (images.size >= 12) break;
-    void marked.walkTokens(
-      marked.lexer(text),
-      (token: { readonly type: string; readonly href?: unknown; readonly text?: unknown }) => {
-        if (
-          token.type !== 'image' ||
-          typeof token.href !== 'string' ||
-          typeof token.text !== 'string' ||
-          images.size >= 12
-        )
-          return;
-        const image = replyImage(token.href, token.text);
-        if (image !== null && !images.has(image.path)) images.set(image.path, image);
-      },
-    );
-  }
-  return [...images.values()];
 }
