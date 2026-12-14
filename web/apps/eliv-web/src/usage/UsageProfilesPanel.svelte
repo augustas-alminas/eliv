@@ -86,7 +86,12 @@
               <span class="eliv-usg-bar-fill" style:width={`${sharePercent(prof)}%`}></span>
             </div>
             <div class="eliv-usg-profile-meta">
-              <span>{secondary}</span>
+              <span>
+                {secondary}
+                {#if prof.totals.unpriced_tokens > 0 && prof.totals.cost_usd > 0}
+                  · {formatCompactTokens(prof.totals.unpriced_tokens)} unpriced
+                {/if}
+              </span>
               <span class="eliv-usg-ok">{formatCachePercent(prof.totals.cache_hit_rate)} cache</span>
             </div>
           </button>

@@ -496,6 +496,42 @@ mod tests {
     }
 
     #[test]
+    fn codex_standard_rates_match_each_model_and_keep_tiers_separate() {
+        let lookup = |id| resolve_model_pricing(id, &BTreeMap::new(), &BTreeMap::new());
+        for (model, input, cached, output) in [
+            ("gpt-6.3-astra", 8.0, 0.4, 40.0),
+            ("gpt-6.2-sol", 2.0, 0.1, 10.0),
+            ("gpt-6.2-astra", 8.0, 0.4, 40.0),
+            ("gpt-6-astra", 10.0, 1.0, 50.0),
+            ("gpt-6.1-sol", 2.0, 0.1, 10.0),
+            ("gpt-6.1-terra", 1.0, 0.05, 5.0),
+            ("gpt-6-sol", 2.0, 0.2, 10.0),
+            ("gpt-6-luna", 0.1, 0.01, 0.5),
+            ("gpt-5.6-sol", 5.0, 0.5, 30.0),
+            ("gpt-5.6-terra", 2.0, 0.2, 12.0),
+            ("gpt-5.6-luna", 0.2, 0.02, 1.2),
+            ("gpt-5.5", 5.0, 0.5, 30.0),
+            ("gpt-5.4-mini", 0.75, 0.075, 4.5),
+            ("gpt-5.4-nano", 0.2, 0.02, 1.25),
+        ] {
+            let resolved = lookup(model);
+            assert_eq!(resolved.catalog_id.as_deref(), Some(model));
+            let price = resolved.price.expect("standard price");
+            assert_eq!(
+                (price.input_per_mtok, price.cache_read_per_mtok, price.output_per_mtok),
+                (input, cached, output),
+                "{model}"
+            );
+        }
+        for name in ["openai/gpt-6.2-sol-high", "gpt-6-2-sol-2026-12-01"] {
+            assert_eq!(lookup(name).catalog_id.as_deref(), Some("gpt-6.2-sol"));
+        }
+        for name in ["gpt-6.4-astra", "gpt-6.2-sol-mini", "gpt-5.6", "gpt-5.5-pro"] {
+            assert_eq!(lookup(name).source, CostSource::Unpriced, "{name}");
+        }
+    }
+
+    #[test]
     fn matches_claude_gemini_openai_qwen_families_and_leaves_unknown_unpriced() {
         let prices = BTreeMap::new();
         let aliases = BTreeMap::new();
