@@ -13,6 +13,7 @@
   } from '$core';
   import { TerminalHeaderControl } from './header-control.svelte';
   import TerminalInstance from './TerminalInstance.svelte';
+  import ReplyImages from './ReplyImages.svelte';
   import './terminal-pane.css';
 
   let { visible, transcript }: { visible: boolean; transcript: Snippet } = $props();
@@ -199,4 +200,10 @@
       </div>
     {/if}
   </div>
+
+  {#if session !== undefined && activeTerminalId === session.id && session.harness !== 'shell'}
+    {#key session.id}
+      <ReplyImages {session} />
+    {/key}
+  {/if}
 </main>

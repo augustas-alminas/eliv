@@ -259,6 +259,8 @@ export {
   type SessionUiState,
 } from './session-state';
 export { codexImageLinkAt } from './codex-image-link';
+export { attachReplyImage } from './reply-image.svelte';
+export { collectReplyImages, replyImage, type ReplyImage } from './reply-images';
 export {
   findTerminalLinks,
   parseOsc8Link,

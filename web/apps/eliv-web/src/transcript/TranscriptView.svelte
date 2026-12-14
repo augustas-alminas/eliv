@@ -2,7 +2,7 @@
   import { tick } from 'svelte';
   import { Button, Empty, Icon, Time, useToaster } from 'veil-ui';
   import { CompactedMark, formatCachePercent, groupTurnBlocks, HarnessMark, parseOsc8Link, useWorkbench } from '$core';
-  import { renderMarkdown } from './markdown';
+  import TranscriptMarkdown from './TranscriptMarkdown.svelte';
   import {
     formatTokenCount,
     isNearBottom,
@@ -193,7 +193,7 @@
                   <div class="eliv-tr-body">
                     {#each segments as seg (seg.key)}
                       {#if seg.kind === 'text'}
-                        <div class="eliv-prose eliv-tr-md">{@html renderMarkdown(seg.text)}</div>
+                        <TranscriptMarkdown text={seg.text} sessionId={session.id} />
                       {:else if seg.kind === 'work'}
                         <TranscriptWorkGroup {seg} {ctrl} sessionId={session.id} />
                       {:else if seg.kind === 'compaction' && seg.summary !== null}
@@ -201,7 +201,7 @@
                           <summary class="eliv-tr-compaction-line">
                             <Icon name="chevron-right" /><CompactedMark />{seg.label}
                           </summary>
-                          <div class="eliv-prose eliv-tr-md">{@html renderMarkdown(seg.summary)}</div>
+                          <TranscriptMarkdown text={seg.summary} sessionId={session.id} />
                         </details>
                       {:else if seg.kind === 'compaction'}
                         <div class="eliv-tr-compaction eliv-tr-compaction-line"><CompactedMark />{seg.label}</div>

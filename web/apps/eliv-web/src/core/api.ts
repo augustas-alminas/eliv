@@ -350,6 +350,10 @@ export class ApiClient {
     return this.#json<AnchoredTranscript>(`/api/sessions/${encodeURIComponent(id)}/transcript${suffix}`);
   }
 
+  replyImages(id: string): Promise<readonly string[]> {
+    return this.#json<readonly string[]>(`/api/sessions/${encodeURIComponent(id)}/reply-images`);
+  }
+
   searchTranscripts(query: string, limit: number): Promise<SearchResponse> {
     return this.#json<SearchResponse>(
       `/api/search?${new URLSearchParams({ q: query, limit: String(limit) }).toString()}`,

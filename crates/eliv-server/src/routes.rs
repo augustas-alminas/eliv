@@ -139,6 +139,10 @@ pub fn router(state: Arc<AppState>, ui_dir: Option<PathBuf>) -> Router {
         .route("/api/sessions/{id}/changes", get(get_session_changes))
         .route("/api/sessions/{id}/diff", get(get_session_diff))
         .route("/api/sessions/{id}/transcript", get(get_session_transcript))
+        .route(
+            "/api/sessions/{id}/reply-images",
+            get(crate::reply_images::reply_images),
+        )
         .route("/api/sessions/{id}/usage", get(crate::usage::get_session_usage))
         .route("/api/search", get(search_transcripts))
         .route("/api/usage/summary", get(crate::usage::get_usage_summary))

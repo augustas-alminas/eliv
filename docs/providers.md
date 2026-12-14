@@ -198,6 +198,10 @@ Each non-shell provider implements `usage_config_dir()`, `discover_usage_files()
 
 ---
 
+### Reply images
+
+The web terminal reads image references from the active harness's saved assistant prose on idle. An independent read of the final 512 KiB uses the same provider parser as Transcript. User prompts and compactions stop the backward scan. Tool output and thinking blocks are excluded. The client parses candidate Markdown blocks with GFM and shows thumbnails below the terminal, leaving the PTY stream and CLI mouse handling intact. Shell sessions have no transcript and skip the request. File reads use the scoped preview API.
+
 ## 4. Windows ConPTY & Terminal Ergonomics (Critical Invariants)
 
 Windows' inbox `conhost.exe` ConPTY differs substantially from POSIX PTYs. Preserve these invariants when modifying `eliv-pty`, `pi.rs`, or `terminal-control.svelte.ts`:

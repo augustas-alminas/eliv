@@ -154,7 +154,7 @@ fn read_tail(harness: HarnessKind, session_id: &str, path: &Path, file_len: u64)
     }
 }
 
-fn read_lines_from(path: &Path, start: u64, max_bytes: u64) -> Option<Vec<String>> {
+pub(crate) fn read_lines_from(path: &Path, start: u64, max_bytes: u64) -> Option<Vec<String>> {
     let mut file = File::open(path).ok()?;
     file.seek(SeekFrom::Start(start)).ok()?;
     let mut bytes = Vec::new();
