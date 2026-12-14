@@ -54,6 +54,7 @@ pub const SCRUBBED_SESSION_ENV_VARS: &[&str] = &[
     // ELIV internal daemon/delegation markers (never leak into child harnesses or shells)
     "ELIV_DELEGATION_DEPTH",
     "ELIV_LAUNCH_PROMPT",
+    crate::codex::context::ENV_KEY,
     "ELIV_SHUTDOWN_TOKEN",
     // Strip inherited NO_COLOR so interactive TUIs (notably Claude Code) keep full color;
     // explicit `[profiles.<name>.env]` NO_COLOR overrides are still applied afterwards.
@@ -624,6 +625,7 @@ mod tests {
         env.insert("ELIV_SESSION_ID".to_string(), "sess-123".to_string());
         env.insert("ELIV_URL".to_string(), "http://127.0.0.1:7420".to_string());
         env.insert("ELIV_LAUNCH_PROMPT".to_string(), "1".to_string());
+        env.insert(crate::codex::context::ENV_KEY.into(), "[]".into());
         env.insert("ELIV_DELEGATED".to_string(), "1".to_string());
         env.insert("AGY_CLI_OSC7501".to_string(), "on".to_string());
 
@@ -634,6 +636,7 @@ mod tests {
             "ELIV_SESSION_ID",
             "ELIV_URL",
             "ELIV_LAUNCH_PROMPT",
+            crate::codex::context::ENV_KEY,
             "ELIV_DELEGATED",
             "AGY_CLI_OSC7501",
         ] {

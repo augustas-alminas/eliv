@@ -111,6 +111,9 @@ fn validate(state: &AppState, mut patch: ProjectPatch) -> Result<ProjectPatch, A
     if let Some(args) = patch.launch_args.take() {
         patch.launch_args = Some(clean_launch_args(args)?);
     }
+    if let Some(context) = &patch.codex_context {
+        eliv_providers::codex::context::validate(context).map_err(ApiError::bad_request)?;
+    }
     if let Some(env) = patch.env.take() {
         patch.env = Some(clean_project_env(env)?);
     }

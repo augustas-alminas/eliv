@@ -47,12 +47,22 @@ Fresh installs start with **0 profiles** and probe `PATH` for official CLIs (`cl
 
 ### Codex
 
-1. Install the [official Codex CLI](https://developers.openai.com/codex/cli/) and sign in through Codex. Check `codex --version`. ELIV targets the CLI features available in 0.177.3.
+1. Install the [official Codex CLI](https://developers.openai.com/codex/cli/) and sign in through Codex. Check `codex --version`. ELIV targets the CLI features available in 0.177.3. The optional context hook was checked with 0.177.4.
 2. Open **Settings → Profiles**, choose **Codex** and save. Leave the config directory blank to inherit `CODEX_HOME` (normally `~/.codex`), or choose a specific Codex home. On Windows ELIV resolves the standard npm install to its bundled `codex.exe`. If detection finds only a batch file, select the native executable.
 3. Choose the profile in a new session or draft. Set a model and reasoning effort if desired. To select a named Codex profile, add `--profile` and its name to the interactive arguments. Use the project's **Launch** settings for extra flags such as `--add-dir`.
 4. Answer sign-in, workspace trust, and approval prompts in the terminal. ELIV shows **Waiting** when Codex reports a blocked state. No hook installation is needed.
 
 ELIV links a session to its local rollout once Codex saves the thread. If the terminal closes before a thread is linked, use **Import** to select the saved session. The provider never chooses the most recent thread on your behalf. Codex can delegate to enabled profiles and inspect runs with the ELIV CLI. To receive tasks, enable **Allow delegation** on that profile (off by default). We recommend a dedicated API-key profile. Review the ELIV commands in Codex when prompted or via `/hooks`. Delegated children use those hooks to deliver messages and report replies.
+
+#### Extra Codex context
+
+Leave **Settings → Projects → Launch → Codex → Extra context** empty for the usual project behavior. Use **Add folder** for trusted shared instructions or skills. You can pick a folder, paste an absolute path or select an existing `--add-dir` suggestion. Adding a context source never grants write access. Configure file access separately if the session needs it.
+
+1. Choose **Instructions** for a Markdown file such as `AGENTS.md`, **Skills** for a directory such as `.agents/skills`, or both. Enter paths relative to the selected folder and save. Repeat for up to eight folders.
+2. Review the [SessionStart command](https://learn.chatgpt.com/docs/hooks) in Codex with `/hooks`. After approval, start a fresh session. The command can load different files in different projects. Select only folders whose contents you trust as developer instructions.
+3. Codex receives the guide text and a list of skill names, descriptions and paths. Each skill lives in a direct child folder containing `SKILL.md` with `name` and `description` in its frontmatter. Codex can read those files on demand. The list does not register entries in `/skills`.
+
+The hook reads the selected files on startup, resume, clear, fork and compaction. Keep the combined context within 24 KiB and 64 skills. Remove a row to stop adding it on future launches. Earlier messages may retain previous context. Delegated children, other harnesses and companion terminals do not receive these settings.
 
 > **Note:** Running multiple consumer accounts on the same machine for **Claude**, **Codex**, or **Antigravity** is **not recommended**. Use extra profiles for API-key setups, model/flag presets, or alternate binaries instead.
 

@@ -91,6 +91,17 @@ pub fn run_hook_sync(harness: &str, event: Option<&str>) -> i32 {
         return run_claude_wait_inbox();
     }
 
+    // Session context stays local to the interactive process. Never forward these
+    // paths or hook data through the delegated message channel.
+    if harness == "codex" && event == Some("SessionStart") {
+        let input =
+            serde_json::from_reader(std::io::stdin().take(1024 * 1024)).unwrap_or(Value::Null);
+        let config = std::env::var(eliv_providers::codex::context::ENV_KEY).unwrap_or_default();
+        let output = eliv_providers::codex::context::session_start(&config, &input);
+        println!("{output}");
+        return 0;
+    }
+
     let output = post_hook_and_read_output(harness, event);
     match output {
         Some(json_text) => println!("{json_text}"),

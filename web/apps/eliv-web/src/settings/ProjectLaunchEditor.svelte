@@ -11,6 +11,7 @@
     type LaunchHarness,
   } from '$core';
   import ArgListEditor from './ArgListEditor.svelte';
+  import CodexContextEditor from './CodexContextEditor.svelte';
   import EnvVarsEditor from './EnvVarsEditor.svelte';
   import type { ProjectSettingsControl } from './projects-control.svelte';
 
@@ -116,6 +117,18 @@
       />
     {/key}
   </div>
+
+  {#if activeHarness === 'codex' && view !== null}
+    {#key view.project.id}
+      <CodexContextEditor
+        sources={view.codex_context ?? []}
+        args={activeArgs}
+        disabled={ctrl.saving !== null}
+        onPickFolder={pickFolder}
+        onsave={(next) => ctrl.save(store, 'codex_context', { codex_context: next }, toaster)}
+      />
+    {/key}
+  {/if}
 
   <div class="eliv-launch-section">
     <div class="eliv-launch-subhead">

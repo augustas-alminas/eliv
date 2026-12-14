@@ -149,6 +149,7 @@ export {
   type ExpiringSession,
   type HarnessCacheRules,
 } from './cache-warnings.svelte';
+export { contextSuggestions, contextError } from './codex-context';
 export {
   appendArgsLine,
   appendFolderToken,

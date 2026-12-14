@@ -23,6 +23,7 @@ const TRANSCRIPT_CACHE_CAPACITY: usize = 24;
 #[derive(Debug, Default, Clone)]
 pub(crate) struct ProjectLaunch {
     pub args: ProjectLaunchArgs,
+    pub codex_context: Vec<eliv_core::CodexContextSource>,
     pub env: BTreeMap<String, String>,
 }
 
@@ -30,8 +31,29 @@ impl ProjectLaunch {
     pub fn from_project(project: &ProjectRecord) -> Self {
         Self {
             args: project.launch_args.clone(),
+            codex_context: project.codex_context.clone(),
             env: project.env.clone(),
         }
+    }
+
+    /// Apply only to this copy of an interactive launch. Side terminals, actions and
+    /// delegated children retain their existing environment and hook configuration.
+    pub fn prepare_context(
+        &mut self,
+        profile: &ProfileConfig,
+        exe: Option<&std::path::Path>,
+    ) -> Result<(), String> {
+        if profile.harness != HarnessKind::Codex || self.codex_context.is_empty() {
+            return Ok(());
+        }
+        let exe = exe.ok_or("Codex extra context requires the ELIV executable")?;
+        eliv_providers::codex::context::configure(
+            &self.codex_context,
+            &profile.interactive_args,
+            self.args.entry(HarnessKind::Codex).or_default(),
+            &mut self.env,
+            exe,
+        )
     }
 
     pub fn args_for(&self, harness: HarnessKind) -> &[String] {
@@ -575,6 +597,7 @@ impl AppState {
             base_branches: project.base_branches.clone(),
             actions: project.actions.clone(),
             launch_args: project.launch_args.clone(),
+            codex_context: project.codex_context.clone(),
             env: project.env.clone(),
             project,
         }
@@ -1642,6 +1665,33 @@ mod tests {
     }
 
     #[test]
+    fn codex_context_is_scoped_to_the_configured_interactive_launch() {
+        use eliv_providers::codex::context::ENV_KEY;
+        let mut launch = ProjectLaunch::default();
+        let codex = ProfileConfig::starter_for(HarnessKind::Codex);
+        launch.prepare_context(&codex, None).unwrap();
+        assert!(launch.args.is_empty() && launch.env.is_empty());
+
+        launch.codex_context.push(eliv_core::CodexContextSource {
+            root: std::env::temp_dir().join("Guide & Skills").to_string_lossy().into_owned(),
+            guide: Some("GUIDE.md".into()),
+            skills: None,
+        });
+        launch.prepare_context(&ProfileConfig::starter_for(HarnessKind::Pi), None).unwrap();
+        assert!(launch.args.is_empty() && launch.env.is_empty());
+        let original = launch.clone();
+        let exe = std::env::temp_dir().join("With spaces").join("eliv");
+        launch.prepare_context(&codex, Some(&exe)).unwrap();
+        let args = launch.args_for(HarnessKind::Codex);
+        assert_eq!(args.len(), 2);
+        assert_eq!(args[0], "-c");
+        assert!(args[1].contains("hooks.SessionStart") && args[1].contains("hook codex SessionStart"));
+        assert!(!args[1].contains("Guide & Skills"));
+        assert!(launch.env[ENV_KEY].contains("GUIDE.md"));
+        assert!(original.args.is_empty() && original.env.is_empty());
+    }
+
+    #[test]
     fn shim_check_refuses_unsafe_project_args_only_for_batch_files() {
         let dir = std::env::temp_dir().join(format!("eliv-shim-test-{}", ulid::Ulid::new()));
         std::fs::create_dir_all(&dir).expect("mkdir");
@@ -1656,7 +1706,7 @@ mod tests {
                 HarnessKind::Pi,
                 vec!["--skill".to_string(), r"C:\R&D\skills".to_string()],
             )]),
-            env: BTreeMap::new(),
+            ..ProjectLaunch::default()
         };
         profile.binary = shim.to_string_lossy().into_owned();
         let err = unsafe_launch.check_shim(&profile, "Pi").expect_err("refused");
@@ -1670,7 +1720,7 @@ mod tests {
                 HarnessKind::Pi,
                 vec!["--skill".to_string(), r"C:\shared\docs\skills".to_string()],
             )]),
-            env: BTreeMap::new(),
+            ..ProjectLaunch::default()
         };
         assert!(safe_launch.check_shim(&profile, "Pi").is_ok());
         profile.harness = HarnessKind::Claude;

@@ -199,7 +199,15 @@ pub struct ProjectActionRunResult {
     pub output: String,
 }
 
-/// Extra CLI arguments a project attaches per harness (`claude`, `agy`, `pi`).
+/// Optional trusted context for interactive Codex sessions. Both selections are relative to root.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CodexContextSource {
+    pub root: String,
+    pub guide: Option<String>,
+    pub skills: Option<String>,
+}
+
+/// Extra CLI arguments a project attaches per harness (`claude`, `codex`, `agy`, `pi`).
 pub type ProjectLaunchArgs = BTreeMap<HarnessKind, Vec<String>>;
 
 /// Extra arguments a project sets for `harness`; shells take none.
@@ -231,6 +239,9 @@ pub struct ProjectRecord {
     /// Extra launch arguments per harness; omitted from broadcast records and served by `ProjectSettingsView`.
     #[serde(default, skip_serializing)]
     pub launch_args: ProjectLaunchArgs,
+    /// Local paths belong only in the settings view.
+    #[serde(default, skip_serializing)]
+    pub codex_context: Vec<CodexContextSource>,
     /// Project environment variables; omitted from broadcast records and served by `ProjectSettingsView`.
     #[serde(default, skip_serializing)]
     pub env: BTreeMap<String, String>,
@@ -247,6 +258,7 @@ pub struct ProjectPatch {
     pub base_branches: Option<Vec<String>>,
     pub actions: Option<Vec<ProjectAction>>,
     pub launch_args: Option<ProjectLaunchArgs>,
+    pub codex_context: Option<Vec<CodexContextSource>>,
     pub env: Option<BTreeMap<String, String>>,
 }
 
@@ -270,8 +282,9 @@ pub struct ProjectSettingsView {
     pub base_branches: Vec<String>,
     /// The runnable actions for this project.
     pub actions: Vec<ProjectAction>,
-    /// Extra CLI arguments per harness (`claude`, `agy`, `pi`).
+    /// Extra CLI arguments per harness (`claude`, `codex`, `agy`, `pi`).
     pub launch_args: ProjectLaunchArgs,
+    pub codex_context: Vec<CodexContextSource>,
     /// Project environment variables applied over profile env.
     pub env: BTreeMap<String, String>,
 }

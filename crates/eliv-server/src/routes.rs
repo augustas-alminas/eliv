@@ -933,9 +933,12 @@ async fn create_session(
         },
     };
 
-    let launch = state.project_launch_of(&project);
+    let mut launch = state.project_launch_of(&project);
     launch
         .check_shim(&profile, &label)
+        .map_err(ApiError::bad_request)?;
+    launch
+        .prepare_context(&profile, state.eliv_exe.as_deref())
         .map_err(ApiError::bad_request)?;
     let ctx = SessionContext {
         session_id: &session_id,
@@ -1206,7 +1209,7 @@ async fn import_session(
     }
 
     let label = profile.label.clone().unwrap_or_else(|| req.profile.clone());
-    let launch = state.project_launch_of(&project);
+    let mut launch = state.project_launch_of(&project);
     if req.resume {
         ensure_provider_ready_for_project(&state, &project, &req.profile, &profile)?;
         launch
@@ -1221,7 +1224,7 @@ async fn import_session(
         .map_err(|e| ApiError::internal(e.to_string()))?
     {
         // The session resumes with its own project's settings, which may not be the one asked for.
-        let launch = if existing.project_id == project.id {
+        let mut launch = if existing.project_id == project.id {
             launch
         } else {
             state.project_launch(&existing.project_id)
@@ -1241,6 +1244,11 @@ async fn import_session(
             existing = reopened;
         }
         if req.resume && !state.pty.is_alive(&existing.id) {
+            if existing.kind != SessionKind::Delegated {
+                launch
+                    .prepare_context(&profile, state.eliv_exe.as_deref())
+                    .map_err(ApiError::bad_request)?;
+            }
             let attachment_dir = crate::attachments::resume_folder(&state, &existing.id, &profile.binary);
             let ctx = SessionContext {
                 session_id: &existing.id,
@@ -1306,6 +1314,11 @@ async fn import_session(
         SessionStatus::Idle
     };
 
+    if req.resume {
+        launch
+            .prepare_context(&profile, state.eliv_exe.as_deref())
+            .map_err(ApiError::bad_request)?;
+    }
     let session_id = ulid::Ulid::new().to_string();
     let record = state
         .db
@@ -1745,6 +1758,11 @@ async fn resume_session(
         .check_shim(&profile, label)
         .map_err(ApiError::bad_request)?;
 
+    if session.kind != SessionKind::Delegated {
+        launch
+            .prepare_context(&profile, state.eliv_exe.as_deref())
+            .map_err(ApiError::bad_request)?;
+    }
     let attachment_dir = crate::attachments::resume_folder(&state, &session.id, &profile.binary);
     let ctx = SessionContext {
         session_id: &session.id,

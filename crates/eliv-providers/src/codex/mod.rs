@@ -1,6 +1,7 @@
 //! The official Codex TUI emits OSC 7501 itself. Its terminal title can identify
 //! the active thread without installing hooks or selecting a session by recency.
 mod children;
+pub mod context;
 mod delegation;
 mod history;
 mod models;
@@ -226,7 +227,7 @@ impl HarnessProvider for CodexProvider {
             path: None,
             git_tracked: false,
             detail:
-                "Native terminal status. Delegated children use per-launch hooks reviewed in Codex."
+                "Native terminal status. Review optional project context and delegation hooks in Codex."
                     .into(),
         }
     }

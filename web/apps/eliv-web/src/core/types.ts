@@ -42,6 +42,12 @@ export interface ProjectRecord {
   readonly actions: readonly ProjectAction[];
 }
 
+export interface CodexContextSource {
+  readonly root: string;
+  readonly guide: string | null;
+  readonly skills: string | null;
+}
+
 export interface ProjectSettingsView {
   readonly project: ProjectRecord;
   /** In effect: the stored choice, else detected. */
@@ -50,6 +56,7 @@ export interface ProjectSettingsView {
   readonly base_branches: readonly string[];
   readonly actions: readonly ProjectAction[];
   readonly launch_args: ProjectLaunchArgs;
+  readonly codex_context: readonly CodexContextSource[];
   readonly env: Readonly<Record<string, string>>;
 }
 
