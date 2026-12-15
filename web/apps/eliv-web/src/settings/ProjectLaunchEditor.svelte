@@ -118,7 +118,7 @@
     {/key}
   </div>
 
-  {#if activeHarness === 'codex' && view !== null}
+  {#if activeHarness === 'codex' && view !== null && view.codex_context.length > 0}
     {#key view.project.id}
       <CodexContextEditor
         sources={view.codex_context ?? []}

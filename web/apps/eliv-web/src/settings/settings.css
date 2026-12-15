@@ -24,6 +24,7 @@
 }
 
 .eliv-set-wrap {
+  grid-template-columns: minmax(0, 1fr);
   width: 100%;
   max-width: 1080px;
   margin: 0 auto;

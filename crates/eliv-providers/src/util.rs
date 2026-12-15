@@ -55,6 +55,8 @@ pub const SCRUBBED_SESSION_ENV_VARS: &[&str] = &[
     "ELIV_DELEGATION_DEPTH",
     "ELIV_LAUNCH_PROMPT",
     crate::codex::context::ENV_KEY,
+    crate::context::ENV_KEY,
+    crate::claude::DIRECTORIES_KEY,
     "ELIV_SHUTDOWN_TOKEN",
     // Strip inherited NO_COLOR so interactive TUIs (notably Claude Code) keep full color;
     // explicit `[profiles.<name>.env]` NO_COLOR overrides are still applied afterwards.

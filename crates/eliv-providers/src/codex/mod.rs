@@ -202,6 +202,60 @@ fn spec(
 }
 
 impl HarnessProvider for CodexProvider {
+    fn plan_context(
+        &self,
+        request: &crate::context::Request<'_>,
+    ) -> std::result::Result<crate::context::Plan, String> {
+        let mut plan = crate::context::Plan::default();
+        let dirs = request.access(
+            &mut plan,
+            false,
+            "Uses --add-dir under this profile’s sandbox policy.",
+        );
+        plan.add_dirs(dirs);
+        let mut sources = request.sources();
+        for old in request.legacy {
+            if let Some(current) = sources.iter_mut().find(|s| {
+                crate::context::discovery::path_key(&s.root)
+                    == crate::context::discovery::path_key(&old.root)
+            }) {
+                for (selected, previous) in [
+                    (&mut current.guide, &old.guide),
+                    (&mut current.skills, &old.skills),
+                ] {
+                    if let Some(path) = previous {
+                        if selected.as_ref().is_some_and(|p| p != path) {
+                            return Err(format!(
+                                "Resolve conflicting Codex and shared context for {}.",
+                                old.root
+                            ));
+                        }
+                        *selected = Some(path.clone());
+                    }
+                }
+            } else {
+                sources.push(old.clone());
+            }
+        }
+        if !sources.is_empty() {
+            context::configure(
+                &sources,
+                request.args,
+                &mut plan.args,
+                &mut plan.env,
+                request
+                    .exe
+                    .ok_or("Codex context requires the ELIV executable")?,
+            )?;
+            plan.hook_reports(
+                request,
+                eliv_core::ContextReadiness::NeedsAction,
+                "Requires a trusted SessionStart hook. Check /hooks if context is missing.",
+            );
+        }
+        Ok(plan)
+    }
+
     fn kind(&self) -> HarnessKind {
         HarnessKind::Codex
     }

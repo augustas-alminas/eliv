@@ -81,6 +81,7 @@ export class WorkbenchStore {
   settledOpen = $state(false);
   collapsedProjects = $state<ReadonlySet<string>>(new Set());
   addProjectOpen = $state(false);
+  folderRequest = $state.raw<t.FolderRequest | null>(null);
   importProjectId = $state<string | null>(null);
   cascadeConfirm = $state<{ readonly kind: 'settle' | 'delete'; readonly sessionId: string } | null>(null);
 
@@ -203,7 +204,8 @@ export class WorkbenchStore {
   toggleProject(projectId: string): void {
     this.collapsedProjects = helpers.toggleInSet(this.collapsedProjects, projectId);
   }
-  openAddProject(): void {
+  openAddProject(request: t.FolderRequest | null = null): void {
+    this.folderRequest = request;
     this.addProjectOpen = true;
   }
   openImportSessions(projectId: string | null): void {

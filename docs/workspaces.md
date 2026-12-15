@@ -156,13 +156,14 @@ merges or comments on a PR.
 | `base_branches` | `[]` | Extra base refs for Branch mode; the nearest existing one wins (an open PR's base wins outright) |
 | `actions` | `[]` | Custom runnable commands shown in Activity and the Command Palette |
 | `launch_args` | `{}` | Per-harness extra CLI arguments (`claude`, `codex`, `agy`, `pi`) appended after profile flags on launch, resume, and delegation ([`providers.md`](providers.md) §1.2) |
-| `codex_context` | `[]` | Optional trusted guides and skill directories for interactive Codex launches and resumes ([setup](usage.md#extra-codex-context)) |
+| `project_context` | Empty folder list | Additional workspace access, guide files and skills across interactive CLIs ([setup](usage.md#additional-folders)) |
+| `codex_context` | `[]` | Legacy Codex-only selections, preserved separately |
 | `env` | `{}` | Project environment variables overlaid on profile `env` (also passed to side terminals and project actions) |
 
 The wrapper rules need no project-specific names: "default branch = shared, branch checkout = own" and "the folder
 holding a worktree names its task" hold for any wrapper laid out this way.
 
-**Where they live.** Projects and all of their settings (`name`, `default_profile`, `layout`, `base_branches`, `actions`, `launch_args`, `codex_context`, `env`) live in SQLite and are edited live in **Settings → Projects** (or added/removed via `eliv projects`).
+**Where they live.** Projects and all of their settings (`name`, `default_profile`, `layout`, `base_branches`, `actions`, `launch_args`, `project_context`, `codex_context`, `env`) live in SQLite and are edited live in **Settings → Projects** (or added/removed via `eliv projects`).
 
 ## 7. The Projects Screen
 

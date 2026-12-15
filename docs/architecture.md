@@ -98,6 +98,7 @@ CREATE TABLE projects (
     base_branches   TEXT,           -- JSON array of extra base refs chosen in the UI
     actions         TEXT,           -- JSON array of user-configured runnable ProjectActions
     launch_args     TEXT,           -- JSON object of per-harness extra CLI args (claude | codex | agy | pi)
+    project_context TEXT,           -- shared folder selections, NULL when empty
     codex_context   TEXT,           -- ordered JSON array of selected context folders, NULL when empty
     env             TEXT            -- JSON object of project environment variables
 );

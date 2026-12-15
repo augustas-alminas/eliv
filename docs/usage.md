@@ -54,15 +54,28 @@ Fresh installs start with **0 profiles** and probe `PATH` for official CLIs (`cl
 
 ELIV links a session to its local rollout once Codex saves the thread. If the terminal closes before a thread is linked, use **Import** to select the saved session. The provider never chooses the most recent thread on your behalf. Codex can delegate to enabled profiles and inspect runs with the ELIV CLI. To receive tasks, enable **Allow delegation** on that profile (off by default). We recommend a dedicated API-key profile. Review the ELIV commands in Codex when prompted or via `/hooks`. Delegated children use those hooks to deliver messages and report replies.
 
-#### Extra Codex context
+#### Additional folders
 
-Leave **Settings → Projects → Launch → Codex → Extra context** empty for the usual project behavior. Use **Add folder** for trusted shared instructions or skills. You can pick a folder, paste an absolute path or select an existing `--add-dir` suggestion. Adding a context source never grants write access. Configure file access separately if the session needs it.
+Under **Settings → Projects**, open a project and select **Add folder** below **Base branches**. Use the folder browser, **Browse…** or **Add current folder**. The project root and attached folders show **Added**. Each new folder starts with all three choices off. Projects with no additional folders keep their current behavior.
 
-1. Choose **Instructions** for a Markdown file such as `AGENTS.md`, **Skills** for a directory such as `.agents/skills`, or both. Enter paths relative to the selected folder and save. Repeat for up to eight folders.
-2. Review the [SessionStart command](https://learn.chatgpt.com/docs/hooks) in Codex with `/hooks`. After approval, start a fresh session. The command can load different files in different projects. Select only folders whose contents you trust as developer instructions.
-3. Codex receives the guide text and a list of skill names, descriptions and paths. Each skill lives in a direct child folder containing `SKILL.md` with `name` and `description` in its frontmatter. Codex can read those files on demand. The list does not register entries in `/skills`.
+| Choice | Effect on interactive sessions |
+| --- | --- |
+| Access | Requests workspace access under the profile’s permission policy. This can allow edits. Turning it off leaves existing settings and CLI permissions in place. |
+| Instructions | Supplies a trusted Markdown guide, such as `AGENTS.md`. Treat its contents as instructions to the model. |
+| Skills | Makes the selected skills available for on-demand use. Each direct child directory should contain a `SKILL.md` with a name and description in its frontmatter. |
 
-The hook reads the selected files on startup, resume, clear, fork and compaction. Keep the combined context within 24 KiB and 64 skills. Remove a row to stop adding it on future launches. Earlier messages may retain previous context. Delegated children, other harnesses and companion terminals do not receive these settings.
+Select the info button next to a folder to see detected sources, choose between multiple matches, enter another relative path, or review each profile’s limits. Changes save automatically. Add up to eight folders. Removing one leaves its files intact. Restart or resume a session for changes to take effect. Earlier conversations can retain old instructions.
+
+**From launch** offers paths found in existing project arguments or Codex-only context. It copies only the path. Edit raw flags in **Launch** separately. A raw `--add-dir` can still request access or trigger native instruction and skill discovery even when a shared checkbox is off. Existing Codex-only entries remain scoped to Codex.
+
+| CLI | How ELIV applies these choices |
+| --- | --- |
+| Claude | Adds access to the session’s permission settings. ELIV’s SessionStart hook supplies guides and a list of skills. |
+| Codex | Adds access with `--add-dir`. Only guides and skill lists need the [SessionStart hook](https://learn.chatgpt.com/docs/hooks). Codex controls trust. Review the command in `/hooks` before relying on it, then start a fresh session. The skill list does not populate `/skills`. |
+| Antigravity | Adds access with `--add-dir`. The CLI can discover folder instructions itself. Extra context needs the project’s hooks enabled and applies to new conversations. Resuming an existing conversation does not fire SessionStart. |
+| Pi | Uses the profile’s existing file permissions. Appends guides with `--append-system-prompt` and includes native skills with `--skill`. |
+
+Hooks supply up to 24 KiB of combined context and 64 skill listings. Each listing includes its file path. Reading the skill still depends on the CLI’s permissions. ELIV does not send the shared settings to shell sessions, companion terminals, actions or delegated children.
 
 > **Note:** Running multiple consumer accounts on the same machine for **Claude**, **Codex**, or **Antigravity** is **not recommended**. Use extra profiles for API-key setups, model/flag presets, or alternate binaries instead.
 

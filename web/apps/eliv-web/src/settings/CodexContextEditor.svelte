@@ -57,7 +57,7 @@
 
 <div class="eliv-launch-section">
   <div class="eliv-launch-subhead">
-    <h3 class="eliv-launch-subtitle">Extra context</h3>
+    <h3 class="eliv-launch-subtitle">Codex-only context</h3>
     {#if editing === null}
       <Button variant="secondary" size="sm" icon="plus" disabled={disabled || sources.length >= 8} onclick={() => edit(sources.length)}>Add folder</Button>
     {/if}

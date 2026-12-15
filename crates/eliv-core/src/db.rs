@@ -264,6 +264,7 @@ CREATE INDEX IF NOT EXISTS idx_draft_attachments_draft
 ALTER TABLE sessions ADD COLUMN attachments_id TEXT;
 "#;
 
+const MIGRATION_V6: &str = "ALTER TABLE projects ADD COLUMN project_context TEXT;";
 const MIGRATION_V5: &str = "ALTER TABLE projects ADD COLUMN codex_context TEXT;";
 
 /// One `session_titles` row: how the current title was produced and the backing file/DB cursor last checked.
@@ -302,7 +303,7 @@ pub struct SessionRepoRecord {
 }
 
 const PROJECT_COLUMNS: &str =
-    "id, name, root_path, default_profile, archived, created_at, updated_at, layout, base_branches, actions, launch_args, env, codex_context";
+    "id, name, root_path, default_profile, archived, created_at, updated_at, layout, base_branches, actions, launch_args, env, codex_context, project_context";
 
 pub struct NewSession<'a> {
     pub id: &'a str,
@@ -384,6 +385,13 @@ impl Db {
             conn.execute_batch(MIGRATION_V5)?;
             conn.execute(
                 "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (5, ?1)",
+                params![now_ms()],
+            )?;
+        }
+        if current_version < 6 {
+            conn.execute_batch(MIGRATION_V6)?;
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (6, ?1)",
                 params![now_ms()],
             )?;
         }
@@ -525,6 +533,11 @@ impl Db {
             .then(|| serde_json::to_string(&launch_args))
             .transpose()
             .map_err(|e| CoreError::InvalidInput(e.to_string()))?;
+        let shared = patch.project_context.as_ref().unwrap_or(&current.project_context);
+        let shared_json = (!shared.folders.is_empty())
+            .then(|| serde_json::to_string(shared))
+            .transpose()
+            .map_err(|e| CoreError::InvalidInput(e.to_string()))?;
         let context = patch.codex_context.as_ref().unwrap_or(&current.codex_context);
         let context_json = (!context.is_empty())
             .then(|| serde_json::to_string(context))
@@ -538,8 +551,8 @@ impl Db {
         conn.execute(
             "UPDATE projects
              SET name = ?1, default_profile = ?2, layout = ?3, base_branches = ?4, actions = ?5,
-                 launch_args = ?6, env = ?7, codex_context = ?8, updated_at = ?9
-             WHERE id = ?10",
+                 launch_args = ?6, env = ?7, codex_context = ?8, project_context = ?9, updated_at = ?10
+             WHERE id = ?11",
             params![
                 name,
                 default_profile,
@@ -549,6 +562,7 @@ impl Db {
                 launch_args_json,
                 env_json,
                 context_json,
+                shared_json,
                 now_ms(),
                 id
             ],
@@ -1763,6 +1777,10 @@ fn map_project(row: &Row<'_>) -> rusqlite::Result<ProjectRecord> {
             .get::<_, Option<String>>(10)?
             .and_then(|json| serde_json::from_str(&json).ok())
             .unwrap_or_default(),
+        project_context: row
+            .get::<_, Option<String>>(13)?
+            .and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default(),
         codex_context: row
             .get::<_, Option<String>>(12)?
             .and_then(|json| serde_json::from_str(&json).ok())
@@ -2242,6 +2260,14 @@ mod tests {
 
         let project = db.upsert_project("p1", "Demo", "/tmp/demo", None).expect("project");
         assert!(project.codex_context.is_empty());
+        assert!(project.project_context.folders.is_empty());
+        let shared = crate::ProjectContextSpec {
+            folders: vec![crate::ProjectFolder {
+                root: "/work/reference".into(),
+                skills: Some("skills".into()),
+                ..Default::default()
+            }],
+        };
         let sources = vec![crate::CodexContextSource {
             root: "/work/shared".into(),
             guide: Some("guide.md".into()),
@@ -2262,6 +2288,7 @@ mod tests {
                 &ProjectPatch {
                     launch_args: Some(args.clone()),
                     codex_context: Some(sources.clone()),
+                    project_context: Some(shared.clone()),
                     env: Some(env.clone()),
                     ..ProjectPatch::default()
                 },
@@ -2273,12 +2300,14 @@ mod tests {
         let serialized = serde_json::to_value(&updated).expect("serialize");
         assert!(serialized.get("launch_args").is_none());
         assert!(serialized.get("codex_context").is_none());
+        assert!(serialized.get("project_context").is_none());
         assert!(serialized.get("env").is_none());
 
         let reopened = Db::open(&path).expect("reopen migrated database");
         let fetched = reopened.get_project("p1").expect("get").expect("exists");
         assert_eq!(fetched.launch_args, args);
         assert_eq!(fetched.codex_context, sources);
+        assert_eq!(fetched.project_context, shared);
         assert_eq!(fetched.env, env);
 
         let cleared = reopened
@@ -2287,6 +2316,7 @@ mod tests {
                 &ProjectPatch {
                     launch_args: Some(crate::types::ProjectLaunchArgs::new()),
                     codex_context: Some(vec![]),
+                    project_context: Some(Default::default()),
                     env: Some(std::collections::BTreeMap::new()),
                     ..ProjectPatch::default()
                 },
@@ -2295,6 +2325,7 @@ mod tests {
             .expect("exists");
         assert!(cleared.launch_args.is_empty());
         assert!(cleared.codex_context.is_empty());
+        assert!(cleared.project_context.folders.is_empty());
         assert!(cleared.env.is_empty());
 
         let _ = std::fs::remove_dir_all(&dir);

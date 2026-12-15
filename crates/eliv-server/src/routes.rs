@@ -570,7 +570,7 @@ struct PickFolderResponse {
 async fn pick_folder() -> Result<Json<PickFolderResponse>, ApiError> {
     let picked = tokio::task::spawn_blocking(|| {
         rfd::FileDialog::new()
-            .set_title("Select project directory")
+            .set_title("Select folder")
             .pick_folder()
     })
     .await
@@ -938,7 +938,7 @@ async fn create_session(
         .check_shim(&profile, &label)
         .map_err(ApiError::bad_request)?;
     launch
-        .prepare_context(&profile, state.eliv_exe.as_deref())
+        .prepare_context(&profile, state.eliv_exe.as_deref()).await
         .map_err(ApiError::bad_request)?;
     let ctx = SessionContext {
         session_id: &session_id,
@@ -1246,7 +1246,7 @@ async fn import_session(
         if req.resume && !state.pty.is_alive(&existing.id) {
             if existing.kind != SessionKind::Delegated {
                 launch
-                    .prepare_context(&profile, state.eliv_exe.as_deref())
+                    .prepare_context(&profile, state.eliv_exe.as_deref()).await
                     .map_err(ApiError::bad_request)?;
             }
             let attachment_dir = crate::attachments::resume_folder(&state, &existing.id, &profile.binary);
@@ -1316,7 +1316,7 @@ async fn import_session(
 
     if req.resume {
         launch
-            .prepare_context(&profile, state.eliv_exe.as_deref())
+            .prepare_context(&profile, state.eliv_exe.as_deref()).await
             .map_err(ApiError::bad_request)?;
     }
     let session_id = ulid::Ulid::new().to_string();
@@ -1760,7 +1760,7 @@ async fn resume_session(
 
     if session.kind != SessionKind::Delegated {
         launch
-            .prepare_context(&profile, state.eliv_exe.as_deref())
+            .prepare_context(&profile, state.eliv_exe.as_deref()).await
             .map_err(ApiError::bad_request)?;
     }
     let attachment_dir = crate::attachments::resume_folder(&state, &session.id, &profile.binary);

@@ -1,3 +1,5 @@
+import type { ProjectFolder, FolderInfo, ContextReport } from './folder-types';
+export type * from './folder-types';
 import type { DraftRecord, DraftServerEvent } from './draft-types';
 import type {
   ModelCatalog,
@@ -49,6 +51,9 @@ export interface CodexContextSource {
 }
 
 export interface ProjectSettingsView {
+  readonly project_context: { readonly folders: readonly ProjectFolder[] };
+  readonly folder_info: readonly FolderInfo[];
+  readonly context_reports: Readonly<Record<string, readonly ContextReport[]>>;
   readonly project: ProjectRecord;
   /** In effect: the stored choice, else detected. */
   readonly layout: WorkspaceLayout;

@@ -39,7 +39,12 @@ pub(crate) async fn get_project_settings(
     Path(id): Path<String>,
 ) -> Result<Json<ProjectSettingsView>, ApiError> {
     let project = load(&state, &id)?;
-    Ok(Json(state.project_settings(project)))
+    Ok(Json(
+        state
+            .project_settings(project)
+            .await
+            .map_err(ApiError::internal)?,
+    ))
 }
 
 /// Applies a settings change; base refs must look like plain git refs, since they reach git
@@ -50,7 +55,20 @@ pub(crate) async fn update_project(
     Json(patch): Json<ProjectPatch>,
 ) -> Result<Json<ProjectSettingsView>, ApiError> {
     let before = load(&state, &id)?;
-    let patch = validate(&state, patch)?;
+    let mut patch = validate(&state, patch)?;
+    if let Some(mut spec) = patch.project_context.take() {
+        let root = before.root_path.clone();
+        let previous = before.project_context.clone();
+        patch.project_context = Some(
+            tokio::task::spawn_blocking(move || {
+                eliv_providers::context::discovery::normalize(&mut spec, &root, &previous)?;
+                Ok::<_, String>(spec)
+            })
+            .await
+            .map_err(|e| ApiError::internal(e.to_string()))?
+            .map_err(ApiError::bad_request)?,
+        );
+    }
     let after = state
         .db
         .update_project(&id, &patch)
@@ -73,7 +91,12 @@ pub(crate) async fn update_project(
         crate::pulls::spawn_open_pr_refresh(&state, crate::pulls::PrRefresh::Forced);
         state.broadcast(ServerEvent::SessionsRefresh);
     }
-    Ok(Json(state.project_settings(after)))
+    Ok(Json(
+        state
+            .project_settings(after)
+            .await
+            .map_err(ApiError::internal)?,
+    ))
 }
 
 fn validate(state: &AppState, mut patch: ProjectPatch) -> Result<ProjectPatch, ApiError> {

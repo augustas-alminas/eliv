@@ -328,6 +328,72 @@ impl PiProvider {
 }
 
 impl HarnessProvider for PiProvider {
+    fn plan_context(
+        &self,
+        request: &crate::context::Request<'_>,
+    ) -> std::result::Result<crate::context::Plan, String> {
+        let mut plan = crate::context::Plan::default();
+        use crate::context::discovery::skill_files;
+        for f in request.folders {
+            if f.access == eliv_core::FolderAccess::Workspace {
+                plan.report(
+                    f,
+                    eliv_core::ContextFeature::Access,
+                    eliv_core::ContextReadiness::Unavailable,
+                    eliv_core::ContextDelivery::None,
+                    "Pi uses its existing filesystem permissions.",
+                );
+            }
+            let root = std::path::Path::new(&f.root);
+            if let Some(guide) = &f.instructions {
+                let file = eliv_core::config::normalize_path(&root.join(guide));
+                if !request.has_path("--append-system-prompt", &file, false) {
+                    plan.args.extend(["--append-system-prompt".into(), file]);
+                }
+                plan.report(
+                    f,
+                    eliv_core::ContextFeature::Instructions,
+                    eliv_core::ContextReadiness::Ready,
+                    eliv_core::ContextDelivery::Native,
+                    "Appends the selected guide to the system prompt.",
+                );
+            }
+            if let Some(dir) = &f.skills {
+                let path = root
+                    .join(dir)
+                    .canonicalize()
+                    .map_err(|_| "Skills folder unavailable")?;
+                let files = skill_files(&path);
+                if files.is_empty() {
+                    plan.report(
+                        f,
+                        eliv_core::ContextFeature::Skills,
+                        eliv_core::ContextReadiness::Unavailable,
+                        eliv_core::ContextDelivery::Native,
+                        "No usable skills found.",
+                    );
+                    continue;
+                }
+                if !request.has_path("--skill", &path.to_string_lossy(), false) {
+                    for (file, _) in files {
+                        let value = eliv_core::config::normalize_path(&file);
+                        if !request.has_path("--skill", &value, false) {
+                            plan.args.extend(["--skill".into(), value]);
+                        }
+                    }
+                }
+                plan.report(
+                    f,
+                    eliv_core::ContextFeature::Skills,
+                    eliv_core::ContextReadiness::Ready,
+                    eliv_core::ContextDelivery::Native,
+                    "Loads individual skills with --skill.",
+                );
+            }
+        }
+        Ok(plan)
+    }
+
     fn kind(&self) -> HarnessKind {
         HarnessKind::Pi
     }

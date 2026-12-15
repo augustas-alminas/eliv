@@ -24,6 +24,7 @@ const TRANSCRIPT_CACHE_CAPACITY: usize = 24;
 pub(crate) struct ProjectLaunch {
     pub args: ProjectLaunchArgs,
     pub codex_context: Vec<eliv_core::CodexContextSource>,
+    pub project_context: eliv_core::ProjectContextSpec,
     pub env: BTreeMap<String, String>,
 }
 
@@ -32,28 +33,70 @@ impl ProjectLaunch {
         Self {
             args: project.launch_args.clone(),
             codex_context: project.codex_context.clone(),
+            project_context: project.project_context.clone(),
             env: project.env.clone(),
         }
     }
 
     /// Apply only to this copy of an interactive launch. Side terminals, actions and
     /// delegated children retain their existing environment and hook configuration.
-    pub fn prepare_context(
+    pub async fn prepare_context(
         &mut self,
         profile: &ProfileConfig,
-        exe: Option<&std::path::Path>,
+        exe: Option<&Path>,
     ) -> Result<(), String> {
-        if profile.harness != HarnessKind::Codex || self.codex_context.is_empty() {
+        if !self.has_context(profile) || profile.harness == HarnessKind::Shell {
             return Ok(());
         }
-        let exe = exe.ok_or("Codex extra context requires the ELIV executable")?;
-        eliv_providers::codex::context::configure(
-            &self.codex_context,
-            &profile.interactive_args,
-            self.args.entry(HarnessKind::Codex).or_default(),
-            &mut self.env,
-            exe,
-        )
+        let launch = self.clone();
+        let profile = profile.clone();
+        let exe = exe.map(Path::to_owned);
+        let (prepared, _) = tokio::task::spawn_blocking(move || {
+            eliv_providers::context::discovery::validate_launch(&launch.project_context)?;
+            launch.apply_plan(&profile, exe.as_deref())
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        *self = prepared;
+        Ok(())
+    }
+
+    fn has_context(&self, profile: &ProfileConfig) -> bool {
+        self.project_context.folders.iter().any(|f| f.active())
+            || (profile.harness == HarnessKind::Codex && !self.codex_context.is_empty())
+    }
+
+    fn apply_plan(
+        mut self,
+        profile: &ProfileConfig,
+        exe: Option<&Path>,
+    ) -> Result<(Self, Vec<eliv_core::ContextReport>), String> {
+        let kind = profile.harness;
+        let args: Vec<_> = profile
+            .interactive_args
+            .iter()
+            .chain(self.args_for(kind))
+            .cloned()
+            .collect();
+        let plan =
+            eliv_providers::provider_for(kind).plan_context(&eliv_providers::context::Request {
+                folders: &self.project_context.folders,
+                args: &args,
+                env: &[&self.env, &profile.env],
+                legacy: &self.codex_context,
+                exe,
+            })?;
+        if !plan.args.is_empty() {
+            if args.iter().any(|a| a == "--") {
+                return Err(
+                    "Remove the -- separator before adding project folder arguments.".into(),
+                );
+            }
+            self.args.entry(kind).or_default().extend(plan.args);
+            self.check_shim(profile, "This profile")?;
+        }
+        self.env.extend(plan.env);
+        Ok((self, plan.reports))
     }
 
     pub fn args_for(&self, harness: HarnessKind) -> &[String] {
@@ -589,18 +632,54 @@ impl AppState {
     }
 
     /// A project's settings as the Projects screen shows them.
-    pub fn project_settings(&self, project: ProjectRecord) -> ProjectSettingsView {
+    pub async fn project_settings(
+        &self,
+        project: ProjectRecord,
+    ) -> Result<ProjectSettingsView, String> {
         let layout = self.project_layout(&project.id);
-        ProjectSettingsView {
-            layout: layout.effective.as_str().to_string(),
-            layout_detected: layout.detected.as_str().to_string(),
-            base_branches: project.base_branches.clone(),
-            actions: project.actions.clone(),
-            launch_args: project.launch_args.clone(),
-            codex_context: project.codex_context.clone(),
-            env: project.env.clone(),
-            project,
-        }
+        let profiles = self.profiles_map();
+        let exe = self.eliv_exe.clone();
+        tokio::task::spawn_blocking(move || {
+            let folder_info = eliv_providers::context::discovery::inspect(&project.project_context);
+            let mut context_reports = BTreeMap::new();
+            let checked =
+                eliv_providers::context::discovery::validate_launch(&project.project_context);
+            if !folder_info.is_empty() {
+                for (name, profile) in profiles {
+                    if profile.harness == HarnessKind::Shell {
+                        continue;
+                    }
+                    let reports = match checked.clone().and_then(|()| {
+                        ProjectLaunch::from_project(&project).apply_plan(&profile, exe.as_deref())
+                    }) {
+                        Ok((_, reports)) => reports,
+                        Err(detail) => vec![eliv_core::ContextReport {
+                            root: String::new(),
+                            feature: eliv_core::ContextFeature::Launch,
+                            readiness: eliv_core::ContextReadiness::Conflict,
+                            delivery: eliv_core::ContextDelivery::None,
+                            detail,
+                        }],
+                    };
+                    context_reports.insert(name, reports);
+                }
+            }
+            ProjectSettingsView {
+                folder_info,
+                context_reports,
+                layout: layout.effective.as_str().to_string(),
+                layout_detected: layout.detected.as_str().to_string(),
+                base_branches: project.base_branches.clone(),
+                actions: project.actions.clone(),
+                launch_args: project.launch_args.clone(),
+                codex_context: project.codex_context.clone(),
+                project_context: project.project_context.clone(),
+                env: project.env.clone(),
+                project,
+            }
+        })
+        .await
+        .map_err(|e| e.to_string())
     }
 
     pub(crate) fn project_launch_of(&self, project: &ProjectRecord) -> ProjectLaunch {
@@ -1664,28 +1743,36 @@ mod tests {
         assert!(st.is_idle_empty());
     }
 
-    #[test]
-    fn codex_context_is_scoped_to_the_configured_interactive_launch() {
+    #[tokio::test]
+    async fn codex_context_is_scoped_to_the_configured_interactive_launch() {
         use eliv_providers::codex::context::ENV_KEY;
         let mut launch = ProjectLaunch::default();
         let codex = ProfileConfig::starter_for(HarnessKind::Codex);
-        launch.prepare_context(&codex, None).unwrap();
+        launch.prepare_context(&codex, None).await.unwrap();
         assert!(launch.args.is_empty() && launch.env.is_empty());
 
         launch.codex_context.push(eliv_core::CodexContextSource {
-            root: std::env::temp_dir().join("Guide & Skills").to_string_lossy().into_owned(),
+            root: std::env::temp_dir()
+                .join("Guide & Skills")
+                .to_string_lossy()
+                .into_owned(),
             guide: Some("GUIDE.md".into()),
             skills: None,
         });
-        launch.prepare_context(&ProfileConfig::starter_for(HarnessKind::Pi), None).unwrap();
+        launch
+            .prepare_context(&ProfileConfig::starter_for(HarnessKind::Pi), None)
+            .await
+            .unwrap();
         assert!(launch.args.is_empty() && launch.env.is_empty());
         let original = launch.clone();
         let exe = std::env::temp_dir().join("With spaces").join("eliv");
-        launch.prepare_context(&codex, Some(&exe)).unwrap();
+        launch.prepare_context(&codex, Some(&exe)).await.unwrap();
         let args = launch.args_for(HarnessKind::Codex);
         assert_eq!(args.len(), 2);
         assert_eq!(args[0], "-c");
-        assert!(args[1].contains("hooks.SessionStart") && args[1].contains("hook codex SessionStart"));
+        assert!(
+            args[1].contains("hooks.SessionStart") && args[1].contains("hook codex SessionStart")
+        );
         assert!(!args[1].contains("Guide & Skills"));
         assert!(launch.env[ENV_KEY].contains("GUIDE.md"));
         assert!(original.args.is_empty() && original.env.is_empty());
