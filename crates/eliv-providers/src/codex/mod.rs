@@ -1,6 +1,7 @@
 //! The official Codex TUI emits OSC 7501 itself. Its terminal title can identify
 //! the active thread without installing hooks or selecting a session by recency.
 mod children;
+pub mod context;
 mod delegation;
 mod history;
 mod models;
@@ -201,6 +202,63 @@ fn spec(
 }
 
 impl HarnessProvider for CodexProvider {
+    fn plan_context(
+        &self,
+        request: &crate::context::Request<'_>,
+    ) -> std::result::Result<crate::context::Plan, String> {
+        let mut plan = crate::context::Plan::default();
+        let dirs = request.access(
+            &mut plan,
+            false,
+            "Uses --add-dir under this profile’s sandbox policy.",
+        );
+        plan.add_dirs(dirs);
+        let mut sources = request.sources();
+        for old in request.legacy {
+            if let Some(current) = sources.iter_mut().find(|s| {
+                crate::context::discovery::path_key(&s.root)
+                    == crate::context::discovery::path_key(&old.root)
+            }) {
+                for (selected, previous) in [
+                    (&mut current.guide, &old.guide),
+                    (&mut current.skills, &old.skills),
+                ] {
+                    if let Some(path) = previous {
+                        if selected.as_ref().is_some_and(|p| p != path) {
+                            return Err(format!(
+                                "Resolve conflicting Codex and shared context for {}.",
+                                old.root
+                            ));
+                        }
+                        *selected = Some(path.clone());
+                    }
+                }
+            } else {
+                sources.push(old.clone());
+            }
+        }
+        if !sources.is_empty() {
+            context::configure(
+                &sources,
+                request.args,
+                &mut plan.args,
+                &mut plan.env,
+                request
+                    .exe
+                    .ok_or("Codex context requires the ELIV executable")?,
+            )?;
+            plan.hook_reports(
+                request,
+                eliv_core::ContextReadiness::NeedsAction,
+                &format!(
+                    "Requires a trusted SessionStart hook. Review “{}” in /hooks.",
+                    context::HOOK_TITLE
+                ),
+            );
+        }
+        Ok(plan)
+    }
+
     fn kind(&self) -> HarnessKind {
         HarnessKind::Codex
     }
@@ -226,7 +284,7 @@ impl HarnessProvider for CodexProvider {
             path: None,
             git_tracked: false,
             detail:
-                "Native terminal status. Delegated children use per-launch hooks reviewed in Codex."
+                "Native terminal status. Review optional project context and delegation hooks in Codex."
                     .into(),
         }
     }

@@ -9,6 +9,7 @@
     useWorkbench,
     type ProfilePublic,
   } from '$core';
+  import AdditionalFolders from './AdditionalFolders.svelte';
   import BaseBranchesEditor from './BaseBranchesEditor.svelte';
   import ProjectActionsEditor from './ProjectActionsEditor.svelte';
   import ProjectLaunchEditor from './ProjectLaunchEditor.svelte';
@@ -142,6 +143,7 @@
             <BaseBranchesEditor {ctrl} />
           {/snippet}
         </Row>
+        <AdditionalFolders {ctrl} />
       </Rows>
     </div>
   </section>

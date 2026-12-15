@@ -3,12 +3,12 @@ use eliv_core::SessionStatus;
 use serde_json::Value;
 use std::path::Path;
 
-pub(super) fn append_hooks(args: &mut Vec<String>, exe: &Path) {
+pub(super) fn hook_program(exe: &Path) -> String {
     // Only a fixed command goes through the hook shell. The payload and
     // follow-ups travel over stdin/stdout. Codex owns the hook review UI.
     let raw = exe.to_string_lossy();
     let path = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
-    let command = if cfg!(windows) {
+    if cfg!(windows) {
         if path
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || r":\/._-".contains(c))
@@ -19,7 +19,11 @@ pub(super) fn append_hooks(args: &mut Vec<String>, exe: &Path) {
         }
     } else {
         format!("'{}'", path.replace('\'', "'\\''"))
-    };
+    }
+}
+
+pub(super) fn append_hooks(args: &mut Vec<String>, exe: &Path) {
+    let command = hook_program(exe);
     args.extend(["--enable".into(), "hooks".into()]);
     for event in ["UserPromptSubmit", "PostToolUse", "Stop", "Interrupt"] {
         let cmd = Value::String(format!("{command} hook codex {event}"));

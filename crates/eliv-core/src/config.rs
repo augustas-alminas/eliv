@@ -394,6 +394,9 @@ pub fn normalize_path(path: &Path) -> String {
     let text = resolved.to_string_lossy().into_owned();
     #[cfg(windows)]
     {
+        if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
+            return format!(r"\\{unc}");
+        }
         if let Some(stripped) = text.strip_prefix(r"\\?\") {
             return stripped.to_string();
         }

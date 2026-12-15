@@ -149,6 +149,8 @@ export {
   type ExpiringSession,
   type HarnessCacheRules,
 } from './cache-warnings.svelte';
+export { folderKey, folderParent, folderSuggestions } from './folders';
+export { contextSuggestions, contextError } from './codex-context';
 export {
   appendArgsLine,
   appendFolderToken,
@@ -259,6 +261,7 @@ export {
   type SessionUiState,
 } from './session-state';
 export { codexImageLinkAt } from './codex-image-link';
+export { replyImage } from './reply-images';
 export {
   findTerminalLinks,
   parseOsc8Link,

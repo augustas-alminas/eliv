@@ -236,6 +236,47 @@ fn shim_unsafe_characters_are_the_ones_cmd_reads_as_syntax() {
 }
 
 #[test]
+fn claude_merges_shared_access_with_attachments_in_one_session_file() {
+    let dir = data_dir();
+    let shared = dir.join("docs").to_string_lossy().into_owned();
+    let dirs = serde_json::to_string(&[&shared]).unwrap();
+    let env = BTreeMap::from([(crate::claude::DIRECTORIES_KEY.to_owned(), dirs)]);
+    let mut ctx = ctx(&dir, &[], &env);
+    let provider = provider_for(HarnessKind::Claude);
+    let profile = profile(HarnessKind::Claude);
+    let exe = dir.join("eliv");
+    ctx.eliv_exe = Some(&exe);
+    let read = |id: &str| {
+        let path = ClaudeProvider::attachment_settings_path(&dir, id);
+        serde_json::from_slice::<serde_json::Value>(&std::fs::read(path).unwrap()).unwrap()
+    };
+    let spec = provider.build_interactive_spec(&profile, &ctx, None);
+    assert_eq!(spec.args.iter().filter(|a| *a == "--settings").count(), 1);
+    assert_eq!(
+        read("s1")["permissions"]["additionalDirectories"],
+        serde_json::json!([shared])
+    );
+    let attachment = dir.join("attachments/d1");
+    ctx.attachment_dir = Some(&attachment);
+    let resumed = provider.build_resume_spec(
+        &profile,
+        &session(HarnessKind::Claude, Some("id"), None),
+        &ctx,
+    );
+    assert_eq!(
+        resumed.args.iter().filter(|a| *a == "--settings").count(),
+        1
+    );
+    let settings = read("d1");
+    assert!(settings["hooks"]["SessionStart"].is_array());
+    assert_eq!(
+        settings["permissions"]["additionalDirectories"],
+        serde_json::json!([shared, attachment])
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn an_attachment_folder_goes_in_claude_settings_and_after_agy_project_args() {
     let dir = data_dir();
     let attachments = dir.join("attachments").join("d1");

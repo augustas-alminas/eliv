@@ -1,6 +1,7 @@
 pub mod agy;
 pub mod claude;
 pub mod codex;
+pub mod context;
 pub mod git_exclude;
 pub mod import_util;
 pub mod pi;
@@ -200,6 +201,15 @@ pub struct NormalizedHookEvent {
 pub trait HarnessProvider: Send + Sync {
     fn kind(&self) -> HarnessKind;
     fn capabilities(&self) -> ProviderCapabilities;
+
+    /// Translate a shared project selection into interactive launch inputs and a public report.
+    /// A shell and other providers without support receive nothing.
+    fn plan_context(
+        &self,
+        _request: &context::Request<'_>,
+    ) -> std::result::Result<context::Plan, String> {
+        Ok(context::Plan::default())
+    }
 
     fn hook_mode(&self) -> HookMode {
         self.capabilities().hook_mode

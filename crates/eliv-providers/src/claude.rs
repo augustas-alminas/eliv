@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+pub(crate) const DIRECTORIES_KEY: &str = "ELIV_CLAUDE_DIRECTORIES";
 pub struct ClaudeProvider;
 
 impl ClaudeProvider {
@@ -40,27 +41,34 @@ impl ClaudeProvider {
     }
 
     /// The settings file of a session that reads the attachment folder `attachments_id`
-    /// (`prepare_attachment_settings`); the daemon deletes it with the folder.
+    /// (`prepare_session_settings`); the daemon deletes it with the folder.
     pub fn attachment_settings_path(data_dir: &Path, attachments_id: &str) -> PathBuf {
         Self::attachment_settings_dir(data_dir).join(format!("{attachments_id}.json"))
     }
 
-    /// Writes the one settings file a session with attachments starts with: ELIV's hooks (fresh when the `eliv` binary
-    /// is known, else the shared file's), plus the attachment folder in `permissions.additionalDirectories`.
+    /// Combine attachments and shared access with ELIV's hooks in a single settings file (fresh when the binary
+    /// is known, else the shared file's).
     /// Interactive Claude reads a folder listed there without asking, where `--add-dir` stops at a trust dialog for
     /// every folder it has not seen; and a second `--settings` would replace ELIV's hooks instead of adding to them.
-    fn prepare_attachment_settings(
-        data_dir: &Path,
-        eliv_exe: Option<&Path>,
-        folder: &Path,
-    ) -> Result<Option<PathBuf>> {
-        let Some(id) = folder
-            .file_name()
-            .and_then(|name| name.to_str())
-            .filter(|id| eliv_core::attachments::is_plain_id(id))
-        else {
+    fn prepare_session_settings(ctx: &SessionContext<'_>) -> Result<Option<PathBuf>> {
+        let data_dir = ctx.data_dir;
+        let eliv_exe = ctx.eliv_exe;
+        let mut folders: Vec<String> = ctx
+            .project_env
+            .get(DIRECTORIES_KEY)
+            .and_then(|text| serde_json::from_str(text).ok())
+            .unwrap_or_default();
+        let mut id = ctx.session_id;
+        if let Some(folder) = ctx.attachment_dir {
+            let Some(name) = folder.file_name().and_then(|s| s.to_str()) else {
+                return Ok(None);
+            };
+            id = name;
+            folders.push(folder.to_string_lossy().into_owned());
+        }
+        if folders.is_empty() || !eliv_core::attachments::is_plain_id(id) {
             return Ok(None);
-        };
+        }
         let mut payload = match eliv_exe {
             Some(exe) => Self::build_hooks_payload(&quote_exe(exe), false),
             None => std::fs::read_to_string(Self::hooks_file_path(data_dir))
@@ -72,23 +80,24 @@ impl ClaudeProvider {
         if let Some(settings) = payload.as_object_mut() {
             settings.insert(
                 "permissions".to_string(),
-                json!({ "additionalDirectories": [folder.to_string_lossy()] }),
+                json!({ "additionalDirectories": folders }),
             );
         }
         let path = Self::attachment_settings_path(data_dir, id);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(&path, serde_json::to_string_pretty(&payload).unwrap_or_default())?;
+        std::fs::write(
+            &path,
+            serde_json::to_string_pretty(&payload).unwrap_or_default(),
+        )?;
         Ok(Some(path))
     }
 
     /// The `--settings` file a launch or resume passes: the attachment settings when the session reads a folder, else
     /// ELIV's shared hooks, written fresh when the `eliv` binary is known, else (where `fallback` allows) an earlier copy.
     fn settings_for(&self, ctx: &SessionContext<'_>, fallback: bool) -> Option<PathBuf> {
-        if let Some(folder) = ctx.attachment_dir
-            && let Ok(Some(path)) = Self::prepare_attachment_settings(ctx.data_dir, ctx.eliv_exe, folder)
-        {
+        if let Ok(Some(path)) = Self::prepare_session_settings(ctx) {
             return Some(path);
         }
         if let Some(exe) = ctx.eliv_exe
@@ -168,6 +177,71 @@ impl ClaudeProvider {
 }
 
 impl HarnessProvider for ClaudeProvider {
+    fn plan_context(
+        &self,
+        request: &crate::context::Request<'_>,
+    ) -> std::result::Result<crate::context::Plan, String> {
+        let mut plan = crate::context::Plan::default();
+        let dirs = request.access(
+            &mut plan,
+            true,
+            "Adds this directory to the session’s permissions.",
+        );
+        if !dirs.is_empty() {
+            plan.env.insert(
+                DIRECTORIES_KEY.into(),
+                serde_json::to_string(&dirs).map_err(|e| e.to_string())?,
+            );
+        }
+        // Hand-written --add-dir also activates native discovery. Do not
+        // send the same guide or skills a second time through SessionStart.
+        let load_guides = request
+            .env_value("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD")
+            .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+        let mut selected = request.folders.to_vec();
+        for f in &mut selected {
+            if !request.has_path("--add-dir", &f.root, true) {
+                continue;
+            }
+            if load_guides
+                && matches!(
+                    f.instructions.as_deref(),
+                    Some("CLAUDE.md" | ".claude/CLAUDE.md")
+                )
+            {
+                f.instructions = None;
+                plan.report(
+                    f,
+                    eliv_core::ContextFeature::Instructions,
+                    eliv_core::ContextReadiness::Ready,
+                    eliv_core::ContextDelivery::Native,
+                    "Claude discovers this guide through the existing --add-dir settings.",
+                );
+            }
+            if f.skills.as_deref() == Some(".claude/skills") {
+                f.skills = None;
+                plan.report(
+                    f,
+                    eliv_core::ContextFeature::Skills,
+                    eliv_core::ContextReadiness::Ready,
+                    eliv_core::ContextDelivery::Native,
+                    "Claude discovers these skills through the existing --add-dir flag.",
+                );
+            }
+        }
+        let remaining = crate::context::Request {
+            folders: &selected,
+            ..*request
+        };
+        plan.hook(&remaining.sources())?;
+        plan.hook_reports(
+            &remaining,
+            eliv_core::ContextReadiness::Ready,
+            "Uses ELIV’s session settings when hooks are enabled.",
+        );
+        Ok(plan)
+    }
+
     fn kind(&self) -> HarnessKind {
         HarnessKind::Claude
     }

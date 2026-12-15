@@ -8,11 +8,12 @@
   const form = new AddProjectForm();
 
   $effect(() => {
-    if (store.addProjectOpen) void form.load(store);
+    if (store.addProjectOpen) void form.load(store, store.folderRequest?.start);
+    else store.folderRequest = null;
   });
 </script>
 
-<Dialog bind:open={store.addProjectOpen} title="Add project">
+<Dialog bind:open={store.addProjectOpen} title={store.folderRequest === null ? 'Add project' : 'Add folder'}>
   <div class="eliv-picker">
     <div class="eliv-picker-top">
       <div class="eliv-picker-roots">
@@ -20,7 +21,7 @@
           <Button variant="ghost" size="sm" onclick={() => void form.load(store, root.path)}>{root.label}</Button>
         {/each}
       </div>
-      <Button variant="secondary" size="sm" icon="folder" busy={form.picking} onclick={() => void form.pickNative(store)}
+      <Button variant="secondary" size="sm" icon="folder" busy={form.picking} disabled={form.addingPath !== null} onclick={() => void form.pickNative(store)}
         >Browse…</Button
       >
     </div>
@@ -62,6 +63,7 @@
               <Button
                 variant="secondary"
                 size="sm"
+                disabled={form.addingPath !== null || form.picking}
                 busy={form.addingPath === entry.path}
                 onclick={() => void form.registerPath(store, entry.path, entry.name)}>Add</Button
               >
@@ -80,7 +82,7 @@
     <Button variant="secondary" onclick={() => (store.addProjectOpen = false)}>Cancel</Button>
     <Button
       variant="primary"
-      disabled={form.currentPath === ''}
+      disabled={form.loading || form.currentPath === '' || form.included(store.folderRequest, form.currentPath) || form.addingPath !== null}
       busy={form.addingPath === form.currentPath}
       onclick={() => void form.registerPath(store, form.currentPath)}>Add current folder</Button
     >

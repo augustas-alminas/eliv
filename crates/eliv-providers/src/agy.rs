@@ -70,6 +70,26 @@ impl AgyProvider {
 }
 
 impl HarnessProvider for AgyProvider {
+    fn plan_context(
+        &self,
+        request: &crate::context::Request<'_>,
+    ) -> std::result::Result<crate::context::Plan, String> {
+        let mut plan = crate::context::Plan::default();
+        let dirs = request.access(
+            &mut plan,
+            false,
+            "Uses --add-dir. Antigravity may read the folder’s own instructions.",
+        );
+        plan.add_dirs(dirs);
+        plan.hook(&request.sources())?;
+        plan.hook_reports(
+            request,
+            eliv_core::ContextReadiness::NeedsAction,
+            "Requires project hooks. SessionStart runs for new conversations only.",
+        );
+        Ok(plan)
+    }
+
     fn kind(&self) -> HarnessKind {
         HarnessKind::Agy
     }

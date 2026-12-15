@@ -91,25 +91,79 @@ pub fn run_hook_sync(harness: &str, event: Option<&str>) -> i32 {
         return run_claude_wait_inbox();
     }
 
-    let output = post_hook_and_read_output(harness, event);
-    match output {
-        Some(json_text) => println!("{json_text}"),
-        None => println!("{{}}"),
+    // Session context stays local to the interactive process. Never forward these
+    // paths or hook data through the delegated message channel.
+    if harness == "codex" && event == Some("SessionStart") {
+        let input =
+            serde_json::from_reader(std::io::stdin().take(1024 * 1024)).unwrap_or(Value::Null);
+        let config = std::env::var(eliv_providers::codex::context::ENV_KEY).unwrap_or_default();
+        let output = eliv_providers::codex::context::session_start(&config, &input);
+        println!("{output}");
+        return 0;
     }
+
+    let mut stdin_buf = String::new();
+    let _ = std::io::stdin().read_to_string(&mut stdin_buf);
+    let payload: Value = serde_json::from_str(stdin_buf.trim()).unwrap_or_else(|_| json!({}));
+    let mut output =
+        post_hook_and_read_output(harness, event, &payload).unwrap_or_else(|| json!({}));
+    if event == Some("SessionStart")
+        && matches!(harness, "claude" | "agy")
+        && let Ok(config) = std::env::var(eliv_providers::context::ENV_KEY)
+    {
+        inject_context(harness, &payload, &config, &mut output);
+    }
+    println!("{output}");
     0
 }
 
-fn post_hook_and_read_output(harness: &str, event: Option<&str>) -> Option<String> {
+// The daemon sees the original event only. Render local context after lifecycle reporting.
+fn inject_context(harness: &str, payload: &Value, config: &str, output: &mut Value) {
+    if !payload["agent_id"].is_null()
+        || !payload["agentId"].is_null()
+        || (!payload["rootConversationId"].is_null()
+            && payload["rootConversationId"] != payload["conversationId"])
+    {
+        return;
+    }
+    let extra = eliv_providers::context::sources::session_start(
+        config,
+        &json!({"hook_event_name":"SessionStart"}),
+    );
+    let Some(text) = extra
+        .pointer("/hookSpecificOutput/additionalContext")
+        .and_then(Value::as_str)
+    else {
+        if harness == "claude" && !extra["systemMessage"].is_null() {
+            output["systemMessage"] = extra["systemMessage"].clone();
+        }
+        return;
+    };
+    if harness == "agy" {
+        let steps = &mut output["injectSteps"];
+        if steps.is_null() {
+            *steps = json!([]);
+        }
+        if let Some(steps) = steps.as_array_mut() {
+            steps.push(json!({"systemMessage":{"systemMessage":text}}));
+        }
+    } else {
+        let hook = &mut output["hookSpecificOutput"];
+        hook["hookEventName"] = json!("SessionStart");
+        let before = hook["additionalContext"].as_str().unwrap_or_default();
+        hook["additionalContext"] = json!(format!("{before}{text}"));
+        if !extra["systemMessage"].is_null() {
+            output["systemMessage"] = extra["systemMessage"].clone();
+        }
+    }
+}
+
+fn post_hook_and_read_output(harness: &str, event: Option<&str>, payload: &Value) -> Option<Value> {
     let eliv_url = std::env::var("ELIV_URL").ok()?;
     let session_id = std::env::var("ELIV_SESSION_ID").ok()?;
     if eliv_url.trim().is_empty() || session_id.trim().is_empty() {
         return None;
     }
-
-    let mut stdin_buf = String::new();
-    let _ = std::io::stdin().read_to_string(&mut stdin_buf);
-    let payload: Value =
-        serde_json::from_str(stdin_buf.trim()).unwrap_or_else(|_| json!({}));
 
     let body = json!({
         "session_id": session_id,
@@ -136,7 +190,7 @@ fn post_hook_and_read_output(harness: &str, event: Option<&str>) -> Option<Strin
     // Validate JSON before echoing to the harness so malformed output never breaks a hook.
     let parsed: Value = serde_json::from_str(trimmed).ok()?;
     if parsed.is_object() {
-        Some(parsed.to_string())
+        Some(parsed)
     } else {
         None
     }
@@ -709,6 +763,39 @@ fn decode_chunked_body(mut input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_context_keeps_lifecycle_output_and_skips_child_agents() {
+        let root = std::env::temp_dir().join(format!("hook-test-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("AGENTS.md"), "local rules").unwrap();
+        let config = json!([{"root":root,"guide":"AGENTS.md","skills":null}]).to_string();
+        for (kind, pointer) in [
+            ("claude", "/hookSpecificOutput/additionalContext"),
+            ("agy", "/injectSteps/0/systemMessage/systemMessage"),
+        ] {
+            let mut output = json!({"keep":true});
+            inject_context(kind, &json!({"agent_id":"child"}), &config, &mut output);
+            inject_context(
+                kind,
+                &json!({"conversationId":"a","rootConversationId":"b"}),
+                &config,
+                &mut output,
+            );
+            assert_eq!(output, json!({"keep":true}));
+            inject_context(kind, &json!({}), &config, &mut output);
+            assert_eq!(output["keep"], true);
+            assert!(
+                output
+                    .pointer(pointer)
+                    .unwrap()
+                    .as_str()
+                    .unwrap()
+                    .contains("local rules")
+            );
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
 
     #[test]
     fn parses_human_and_numeric_durations() {

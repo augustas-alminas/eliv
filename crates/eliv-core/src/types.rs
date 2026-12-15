@@ -199,7 +199,101 @@ pub struct ProjectActionRunResult {
     pub output: String,
 }
 
-/// Extra CLI arguments a project attaches per harness (`claude`, `agy`, `pi`).
+/// Compatibility with Codex-only project settings.
+pub type CodexContextSource = ContextSource;
+
+/// Explicitly selected guide and skill paths, relative to one folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextSource {
+    pub root: String,
+    pub guide: Option<String>,
+    pub skills: Option<String>,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FolderAccess {
+    #[default]
+    Inherit,
+    Workspace,
+}
+
+/// User intent. Keep provider flags, file contents and discovery results out of SQLite.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectFolder {
+    pub root: String,
+    #[serde(default)]
+    pub access: FolderAccess,
+    pub instructions: Option<String>,
+    pub skills: Option<String>,
+}
+
+impl ProjectFolder {
+    pub fn active(&self) -> bool {
+        self.access == FolderAccess::Workspace
+            || self.instructions.is_some()
+            || self.skills.is_some()
+    }
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectContextSpec {
+    pub folders: Vec<ProjectFolder>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SkillDirectory {
+    pub path: String,
+    pub count: usize,
+}
+
+#[derive(Debug, Default, Clone, Serialize)]
+pub struct FolderInfo {
+    pub root: String,
+    pub guides: Vec<String>,
+    pub skills: Vec<SkillDirectory>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContextFeature {
+    Access,
+    Instructions,
+    Skills,
+    Launch,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContextReadiness {
+    Ready,
+    NeedsAction,
+    Unavailable,
+    Conflict,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContextDelivery {
+    Native,
+    ProviderSupplied,
+    IndexOnly,
+    None,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ContextReport {
+    pub root: String,
+    pub feature: ContextFeature,
+    pub readiness: ContextReadiness,
+    pub delivery: ContextDelivery,
+    pub detail: String,
+}
+
+/// Extra CLI arguments a project attaches per harness (`claude`, `codex`, `agy`, `pi`).
 pub type ProjectLaunchArgs = BTreeMap<HarnessKind, Vec<String>>;
 
 /// Extra arguments a project sets for `harness`; shells take none.
@@ -231,6 +325,11 @@ pub struct ProjectRecord {
     /// Extra launch arguments per harness; omitted from broadcast records and served by `ProjectSettingsView`.
     #[serde(default, skip_serializing)]
     pub launch_args: ProjectLaunchArgs,
+    #[serde(default, skip_serializing)]
+    pub project_context: ProjectContextSpec,
+    /// Local paths belong only in the settings view.
+    #[serde(default, skip_serializing)]
+    pub codex_context: Vec<CodexContextSource>,
     /// Project environment variables; omitted from broadcast records and served by `ProjectSettingsView`.
     #[serde(default, skip_serializing)]
     pub env: BTreeMap<String, String>,
@@ -247,6 +346,8 @@ pub struct ProjectPatch {
     pub base_branches: Option<Vec<String>>,
     pub actions: Option<Vec<ProjectAction>>,
     pub launch_args: Option<ProjectLaunchArgs>,
+    pub project_context: Option<ProjectContextSpec>,
+    pub codex_context: Option<Vec<CodexContextSource>>,
     pub env: Option<BTreeMap<String, String>>,
 }
 
@@ -270,8 +371,12 @@ pub struct ProjectSettingsView {
     pub base_branches: Vec<String>,
     /// The runnable actions for this project.
     pub actions: Vec<ProjectAction>,
-    /// Extra CLI arguments per harness (`claude`, `agy`, `pi`).
+    /// Extra CLI arguments per harness (`claude`, `codex`, `agy`, `pi`).
     pub launch_args: ProjectLaunchArgs,
+    pub codex_context: Vec<CodexContextSource>,
+    pub project_context: ProjectContextSpec,
+    pub folder_info: Vec<FolderInfo>,
+    pub context_reports: BTreeMap<String, Vec<ContextReport>>,
     /// Project environment variables applied over profile env.
     pub env: BTreeMap<String, String>,
 }

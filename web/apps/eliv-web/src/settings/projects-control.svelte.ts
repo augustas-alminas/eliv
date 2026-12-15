@@ -69,15 +69,17 @@ export class ProjectSettingsControl {
     }
   }
 
-  async save(store: WorkbenchStore, key: string, patch: ProjectPatchInput, toaster: Toaster): Promise<void> {
+  async save(store: WorkbenchStore, key: string, patch: ProjectPatchInput, toaster: Toaster): Promise<boolean> {
     const project = this.settings?.project;
-    if (project === undefined) return;
+    if (project === undefined) return false;
     this.saving = key;
     try {
       this.#apply(await store.api.updateProject(project.id, patch));
+      return true;
     } catch (err) {
       toaster.show(message(err, 'Could not save'));
       this.nameDraft = project.name;
+      return false;
     } finally {
       this.saving = null;
     }

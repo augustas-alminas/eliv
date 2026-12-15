@@ -1,9 +1,11 @@
 /** Request bodies and queries for `ApiClient` (`api.ts`). */
 import type {
   CacheWarningRule,
+  CodexContextSource,
   FileSource,
   HarnessKind,
   ProjectAction,
+  ProjectFolder,
   ProjectLaunchArgs,
   WorkspaceLayout,
 } from './types';
@@ -138,6 +140,8 @@ export interface ProjectPatchInput {
   readonly base_branches?: readonly string[];
   readonly actions?: readonly ProjectAction[];
   readonly launch_args?: ProjectLaunchArgs;
+  readonly project_context?: { readonly folders: readonly ProjectFolder[] };
+  readonly codex_context?: readonly CodexContextSource[];
   readonly env?: Readonly<Record<string, string>>;
 }
 

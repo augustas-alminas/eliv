@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Icon } from 'veil-ui';
   import { useWorkbench, type RenderSegment, type ToolWorkStep } from '$core';
-  import { renderMarkdown } from './markdown';
+  import TranscriptMarkdown from './TranscriptMarkdown.svelte';
   import { formatArgs, type TranscriptControl } from './transcript-control.svelte';
 
   type WorkSegment = Extract<RenderSegment, { readonly kind: 'work' }>;
@@ -134,7 +134,7 @@
         {#each seg.steps as step (step.key)}
           {#if step.kind === 'note'}
             <div class="eliv-tr-work-row">
-              <div class="eliv-prose eliv-tr-work-note">{@html renderMarkdown(step.text)}</div>
+              <TranscriptMarkdown text={step.text} {sessionId} note />
             </div>
           {:else}
             {@const stepOpen = ctrl.expandedKeys.has(step.key)}

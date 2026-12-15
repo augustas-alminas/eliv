@@ -47,12 +47,35 @@ Fresh installs start with **0 profiles** and probe `PATH` for official CLIs (`cl
 
 ### Codex
 
-1. Install the [official Codex CLI](https://developers.openai.com/codex/cli/) and sign in through Codex. Check `codex --version`. ELIV targets the CLI features available in 0.177.3.
+1. Install the [official Codex CLI](https://developers.openai.com/codex/cli/) and sign in through Codex. Check `codex --version`. ELIV targets the CLI features available in 0.177.3. The optional context hook was checked with 0.177.4.
 2. Open **Settings → Profiles**, choose **Codex** and save. Leave the config directory blank to inherit `CODEX_HOME` (normally `~/.codex`), or choose a specific Codex home. On Windows ELIV resolves the standard npm install to its bundled `codex.exe`. If detection finds only a batch file, select the native executable.
 3. Choose the profile in a new session or draft. Set a model and reasoning effort if desired. To select a named Codex profile, add `--profile` and its name to the interactive arguments. Use the project's **Launch** settings for extra flags such as `--add-dir`.
 4. Answer sign-in, workspace trust, and approval prompts in the terminal. ELIV shows **Waiting** when Codex reports a blocked state. No hook installation is needed.
 
 ELIV links a session to its local rollout once Codex saves the thread. If the terminal closes before a thread is linked, use **Import** to select the saved session. The provider never chooses the most recent thread on your behalf. Codex can delegate to enabled profiles and inspect runs with the ELIV CLI. To receive tasks, enable **Allow delegation** on that profile (off by default). We recommend a dedicated API-key profile. Review the ELIV commands in Codex when prompted or via `/hooks`. Delegated children use those hooks to deliver messages and report replies.
+
+#### Additional folders
+
+Under **Settings → Projects**, open a project and select **Add folder** below **Base branches**. Use the folder browser, **Browse…** or **Add current folder**. The project root and attached folders show **Added**. Each new folder starts with all three choices off. Projects with no additional folders keep their current behavior.
+
+| Choice | Effect on interactive sessions |
+| --- | --- |
+| Access | Requests workspace access under the profile’s permission policy. This can allow edits. Turning it off leaves existing settings and CLI permissions in place. |
+| Instructions | Supplies a trusted Markdown guide, such as `AGENTS.md`. Treat its contents as instructions to the model. |
+| Skills | Makes the selected skills available for on-demand use. Each direct child directory should contain a `SKILL.md` with a name and description in its frontmatter. |
+
+Select the info button next to a folder to see detected sources, choose between multiple matches, enter another relative path, or review each profile’s limits. Changes save automatically. Add up to eight folders. Removing one leaves its files intact. Restart or resume a session for changes to take effect. Earlier conversations can retain old instructions.
+
+**From launch** offers paths found in existing project arguments or Codex-only context. It copies only the path. Edit raw flags in **Launch** separately. A raw `--add-dir` can still request access or trigger native instruction and skill discovery even when a shared checkbox is off. Existing Codex-only entries remain scoped to Codex.
+
+| CLI | How ELIV applies these choices |
+| --- | --- |
+| Claude | Adds access to the session’s permission settings. ELIV’s SessionStart hook supplies guides and a list of skills. |
+| Codex | Adds access with `--add-dir`. Only guides and skill lists need the [SessionStart hook](https://learn.chatgpt.com/docs/hooks). Codex controls trust. Review **ELIV · Load project context** under **SessionStart** in `/hooks`, then start a fresh session. Codex may ask for another review if you approved an earlier unnamed version. The skill list does not populate `/skills`. |
+| Antigravity | Adds access with `--add-dir`. The CLI can discover folder instructions itself. Extra context needs the project’s hooks enabled and applies to new conversations. Resuming an existing conversation does not fire SessionStart. |
+| Pi | Uses the profile’s existing file permissions. Appends guides with `--append-system-prompt` and includes native skills with `--skill`. |
+
+Hooks supply up to 24 KiB of combined context and 64 skill listings. Each listing includes its file path. Reading the skill still depends on the CLI’s permissions. ELIV does not send the shared settings to shell sessions, companion terminals, actions or delegated children.
 
 > **Note:** Running multiple consumer accounts on the same machine for **Claude**, **Codex**, or **Antigravity** is **not recommended**. Use extra profiles for API-key setups, model/flag presets, or alternate binaries instead.
 
@@ -152,6 +175,8 @@ Inside a terminal, xterm.js turns a plain `Ctrl+letter` into a control character
   - Plain left-click opens file paths (`path:line[:col]`, OSC 8 hyperlinks) in Panel (and URLs in a new tab) when the CLI is not capturing mouse events and no text is selected.
   - **`Ctrl/Cmd + Click`** always activates links, including inside mouse-tracking TUIs.
 - **Terminal file drop (desktop app):** Dragging one or more files or images onto a live session terminal or companion side terminal shows a drop indicator (`Paste path to file`) and pastes the formatted local path(s) via bracketed paste (so harnesses like Claude Code attach dropped images automatically and shells receive properly quoted paths).
+- **Images in Transcript** — Switch to Transcript to see local Markdown images inline. Use `![Layout](screenshots/layout.png)` or `![Layout](<screenshots/new layout.png>)` for a path containing spaces. Click an image to open it in Panel for zoom and pan.
+- **Image access** — Relative paths resolve from the session's working directory or project. Files outside preview scope require an explicit click or `eliv open`. Missing, unsupported or oversized files may have only a label. Remote Markdown images are links. ELIV stores no copy of the image, so keep the original file available.
 - **Transcript & Markdown links:** Clicking local file paths in Transcript View or a Markdown preview opens them in Panel (relative paths resolve against the current file or session `cwd`).
 - **Panel tabs:** single-click opens a file in a transient preview tab that the next file replaces; double-click or interacting with it pins it; middle-click closes a tab.
 - **Per-session layout:** whether Panel is open, its wide mode and width, the file tree's root, open tabs and the active tab, file and line, and `Terminal` vs `Transcript` mode are remembered independently per session.
