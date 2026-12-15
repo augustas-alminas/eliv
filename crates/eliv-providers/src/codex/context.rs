@@ -6,6 +6,9 @@ use std::path::Path;
 pub use crate::context::sources::{session_start, validate};
 
 pub const ENV_KEY: &str = "ELIV_CODEX_CONTEXT";
+// Codex displays statusMessage in /hooks and includes it in the trust hash.
+// Keep this label stable across projects and sessions.
+pub(super) const HOOK_TITLE: &str = "ELIV · Load project context";
 
 fn conflicts(args: &[&str]) -> bool {
     let mut it = args.iter().copied();
@@ -64,7 +67,7 @@ pub fn configure(
     ));
     // Bound the serialized context ourselves. Keep hook trust and feature settings native.
     let hook = format!(
-        r#"hooks.SessionStart=[{{matcher="^(startup|resume|clear|compact|fork)$",hooks=[{{type="command",command={command},timeout=5,additionalContextLimit=0}}]}}]"#
+        r#"hooks.SessionStart=[{{matcher="^(startup|resume|clear|compact|fork)$",hooks=[{{type="command",command={command},statusMessage="{HOOK_TITLE}",timeout=5,additionalContextLimit=0}}]}}]"#
     );
     args.extend(["-c".into(), hook]);
     env.insert(

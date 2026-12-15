@@ -250,7 +250,10 @@ impl HarnessProvider for CodexProvider {
             plan.hook_reports(
                 request,
                 eliv_core::ContextReadiness::NeedsAction,
-                "Requires a trusted SessionStart hook. Check /hooks if context is missing.",
+                &format!(
+                    "Requires a trusted SessionStart hook. Review “{}” in /hooks.",
+                    context::HOOK_TITLE
+                ),
             );
         }
         Ok(plan)

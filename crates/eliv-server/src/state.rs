@@ -1773,6 +1773,7 @@ mod tests {
         assert!(
             args[1].contains("hooks.SessionStart") && args[1].contains("hook codex SessionStart")
         );
+        assert!(args[1].contains(r#"statusMessage="ELIV · Load project context""#));
         assert!(!args[1].contains("Guide & Skills"));
         assert!(launch.env[ENV_KEY].contains("GUIDE.md"));
         assert!(original.args.is_empty() && original.env.is_empty());
