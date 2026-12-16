@@ -329,6 +329,7 @@ export {
   prChecksTone,
   primaryPullRequest,
   railQuickActionsFor,
+  sessionErrorDetail,
   sessionStatusBadge,
   sessionWorkLabel,
   sessionWorkLine,

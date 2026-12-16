@@ -163,7 +163,9 @@
           </span>
           <span class="eliv-ss-heading">Details</span>
           {#if !infoOpen}
-            <span class="eliv-ss-summary-pill">{session.profile_name}</span>
+            <span class="eliv-ss-summary-pill" data-error={session.status === 'error' ? '' : undefined}>
+              {session.status === 'error' ? 'Error' : session.profile_name}
+            </span>
           {/if}
         </button>
         {#if infoOpen}

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Icon, Spinner } from 'veil-ui';
-  import { sessionStatusBadge } from './status';
+  import { sessionErrorDetail, sessionStatusBadge } from './status';
   import type { SessionView } from './types';
   import './session-status-badge.css';
 
@@ -15,10 +15,11 @@
 
   const model = $derived(sessionStatusBadge(session));
   const visible = $derived(!(hideReady && model.kind === 'ready'));
+  const title = $derived(model.kind === 'fail' ? (sessionErrorDetail(session) ?? undefined) : undefined);
 </script>
 
 {#if visible}
-  <span class="eliv-sstate" data-kind={model.kind} data-tone={model.tone}>
+  <span class="eliv-sstate" data-kind={model.kind} data-tone={model.tone} {title}>
     {#if model.kind === 'spinner'}
       <Spinner size="sm" tone={model.tone === 'info' ? 'info' : 'neutral'} />
     {:else if model.kind === 'warn'}

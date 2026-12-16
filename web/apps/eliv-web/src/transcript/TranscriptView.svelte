@@ -1,7 +1,15 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { Button, Empty, Icon, Time, useToaster } from 'veil-ui';
-  import { CompactedMark, formatCachePercent, groupTurnBlocks, HarnessMark, parseOsc8Link, useWorkbench } from '$core';
+  import { Button, CopyButton, Empty, Icon, Time, useToaster } from 'veil-ui';
+  import {
+    CompactedMark,
+    formatCachePercent,
+    groupTurnBlocks,
+    HarnessMark,
+    parseOsc8Link,
+    sessionErrorDetail,
+    useWorkbench,
+  } from '$core';
   import TranscriptMarkdown from './TranscriptMarkdown.svelte';
   import {
     formatTokenCount,
@@ -29,6 +37,15 @@
       profile.hook_mode === 'project_local' &&
       !store.isProfileReadyForProject(session.project_id, profile),
   );
+  const errorDetail = $derived(
+    session !== undefined && session.status === 'error' ? sessionErrorDetail(session) : null,
+  );
+  const hasTurns = $derived(ctrl.doc !== null && ctrl.doc.items.length > 0);
+  const dockStateLabel = $derived.by(() => {
+    if (session === undefined) return '';
+    if (session.settled_at !== null) return 'Settled';
+    return session.status === 'error' ? 'Error' : 'Stopped';
+  });
   let scrollHost = $state<HTMLElement>();
 
   $effect(() => {
@@ -109,9 +126,12 @@
             <div class="eliv-tr-notice">{ctrl.error}</div>
           {:else if ctrl.doc === null || ctrl.doc.items.length === 0}
             <div class="eliv-tr-empty">
-              {#if session.status === 'error' && session.error_message !== null && session.error_message !== ''}
+              {#if errorDetail !== null}
                 <Empty icon="alert" title="Session exited with an error">
-                  {session.error_message}
+                  <span class="eliv-tr-empty-error">{errorDetail}</span>
+                  {#snippet actions()}
+                    <CopyButton text={errorDetail} label="Copy error" />
+                  {/snippet}
                 </Empty>
               {:else}
                 <Empty icon="book" title="No transcript recorded">
@@ -248,23 +268,37 @@
       {/key}
     </div>
 
-    {#if !session.pty_alive}
+    {#if !session.pty_alive || (errorDetail !== null && hasTurns)}
       <div class="eliv-tr-dock-wrap">
-        <div class="eliv-tr-dock">
-          <div class="eliv-tr-dock-info">
-            <HarnessMark harness={session.harness} size="sm" badge={store.profileBadges.get(session.profile_name)} />
-            <span class="eliv-tr-dock-profile">{profile?.label ?? session.profile_name}</span>
-            <span class="eliv-tr-dock-sep" aria-hidden="true">·</span>
-            <span class="eliv-tr-dock-state">{session.settled_at !== null ? 'Settled' : 'Stopped'}</span>
+        {#if errorDetail !== null && hasTurns}
+          <div class="eliv-tr-error-banner" role="alert">
+            <span class="eliv-tr-error-ico" aria-hidden="true"><Icon name="circle-x" /></span>
+            <div class="eliv-tr-error-copy">
+              <span class="eliv-tr-error-title">Session error</span>
+              <p class="eliv-tr-error-msg">{errorDetail}</p>
+            </div>
+            <CopyButton text={errorDetail} label="Copy error" />
           </div>
-          <Button
-            variant="primary"
-            size="sm"
-            icon="play"
-            busy={isResuming}
-            onclick={() => void ctrl.resume(store, session.id, toaster)}>Resume</Button
-          >
-        </div>
+        {/if}
+        {#if !session.pty_alive}
+          <div class="eliv-tr-dock">
+            <div class="eliv-tr-dock-info">
+              <HarnessMark harness={session.harness} size="sm" badge={store.profileBadges.get(session.profile_name)} />
+              <span class="eliv-tr-dock-profile">{profile?.label ?? session.profile_name}</span>
+              <span class="eliv-tr-dock-sep" aria-hidden="true">·</span>
+              <span class="eliv-tr-dock-state" data-error={session.status === 'error' ? '' : undefined}
+                >{dockStateLabel}</span
+              >
+            </div>
+            <Button
+              variant="primary"
+              size="sm"
+              icon="play"
+              busy={isResuming}
+              onclick={() => void ctrl.resume(store, session.id, toaster)}>Resume</Button
+            >
+          </div>
+        {/if}
       </div>
     {/if}
   </div>

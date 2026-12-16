@@ -444,6 +444,10 @@
   color: var(--vl-ink-3);
 }
 
+.eliv-ss-summary-pill[data-error] {
+  color: var(--vl-fail-ink);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .eliv-ss-file-act,
   .eliv-ss-chev {
@@ -746,4 +750,35 @@
   background: var(--vl-info-bg);
   color: var(--vl-info-ink);
   font: var(--vl-type-meta);
+}
+
+.eliv-ss-err {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--vl-space-1);
+  padding: var(--vl-space-2);
+  border: var(--vl-line-width) solid var(--vl-fail-edge);
+  border-radius: var(--vl-radius-sm);
+  background: var(--vl-fail-bg);
+}
+
+.eliv-ss-err-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vl-space-2);
+}
+
+.eliv-ss-err-label {
+  font: var(--vl-type-label-sm);
+  color: var(--vl-fail-ink);
+}
+
+.eliv-ss-err-msg {
+  margin: 0;
+  font: var(--vl-type-mono-sm);
+  color: var(--vl-fail-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
