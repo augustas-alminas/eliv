@@ -8,6 +8,7 @@
     HarnessMark,
     pathBaseName,
     projectRelativePath,
+    sessionErrorDetail,
     useWorkbench,
     type SessionUsageSummary,
     type SessionView,
@@ -58,6 +59,7 @@
   const transcriptName = $derived(
     session.transcript_path === null ? null : pathBaseName(session.transcript_path),
   );
+  const errorDetail = $derived(sessionErrorDetail(session));
   const spawnedVersion = $derived(session.spawned_version ?? null);
   const diskVersion = $derived(store.profiles.find((p) => p.name === session.profile_name)?.version ?? null);
   const hasNewerBinary = $derived(
@@ -133,11 +135,14 @@
     <span class="eliv-ss-dd-text"><Time value={session.last_activity_at} mode="relative" /></span>
   </dd>
 
-  {#if session.error_message !== null && session.error_message !== ''}
-    <dt class="eliv-ss-dt">Error</dt>
-    <dd class="eliv-ss-dd">
-      <span class="eliv-ss-dd-text" title={session.error_message}>{session.error_message}</span>
-    </dd>
+  {#if errorDetail !== null}
+    <div class="eliv-ss-err" role="alert">
+      <div class="eliv-ss-err-head">
+        <span class="eliv-ss-err-label">Error</span>
+        <CopyButton text={errorDetail} label="Copy error" />
+      </div>
+      <p class="eliv-ss-err-msg">{errorDetail}</p>
+    </div>
   {/if}
 
   {#if session.native_session_id !== null}

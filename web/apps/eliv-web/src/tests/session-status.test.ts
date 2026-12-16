@@ -4,6 +4,7 @@ import {
   isRunningSession,
   isStoppedIdleSession,
   railQuickActionsFor,
+  sessionErrorDetail,
   sessionStatusBadge,
   type DelegationSummary,
   type SessionView,
@@ -234,5 +235,36 @@ describe('railQuickActionsFor', () => {
     expect(railQuickActionsFor(stoppedChild, openParent)).toEqual({ resume: true, settle: null });
     expect(railQuickActionsFor(settledChild, openParent)).toEqual({ resume: false, settle: 'reopen' });
     expect(railQuickActionsFor(settledChild, settledParent)).toEqual({ resume: false, settle: null });
+  });
+});
+
+describe('sessionErrorDetail', () => {
+  it('returns trimmed error_message, falls back to exit code on error status, and hides idle sessions', () => {
+    expect(
+      sessionErrorDetail(
+        makeSession({
+          status: 'error',
+          pty_alive: false,
+          exit_code: 1,
+          error_message: '  Cannot confirm --add-dir  ',
+        }),
+      ),
+    ).toBe('Cannot confirm --add-dir');
+
+    expect(
+      sessionErrorDetail(makeSession({ status: 'error', pty_alive: false, exit_code: 2, error_message: '' })),
+    ).toBe('Process exited with code 2');
+
+    expect(
+      sessionErrorDetail(makeSession({ status: 'error', pty_alive: false, exit_code: null, error_message: null })),
+    ).toBe('Session exited with an error');
+
+    expect(
+      sessionErrorDetail(makeSession({ status: 'settled', pty_alive: false, error_message: 'Earlier failure' })),
+    ).toBe('Earlier failure');
+
+    expect(
+      sessionErrorDetail(makeSession({ status: 'idle', pty_alive: false, exit_code: 0, error_message: null })),
+    ).toBeNull();
   });
 });

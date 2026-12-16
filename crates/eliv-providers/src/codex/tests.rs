@@ -346,5 +346,177 @@ fn needs_writable_sandbox_only_triggers_for_add_dir_without_explicit_sandbox() {
     assert!(!needs_writable_sandbox(&["--dangerously-bypass-approvals-and-sandbox", "--add-dir", "../shared"]));
     assert!(!needs_writable_sandbox(&["--approve-for-me", "--add-dir", "../shared"]));
     assert!(!needs_writable_sandbox(&["-c", "sandbox_mode=\"danger-full-access\"", "--add-dir", "../shared"]));
+    assert!(!needs_writable_sandbox(&["-csandbox_mode=\"danger-full-access\"", "--add-dir", "../shared"]));
     assert!(!needs_writable_sandbox(&["--", "--add-dir", "literal-prompt"]));
+}
+
+fn parse_writable_roots_arg(args: &[String]) -> Option<Vec<String>> {
+    let val = args
+        .windows(2)
+        .find_map(|w| (w[0] == "-c" && w[1].starts_with("sandbox_workspace_write.writable_roots=")).then_some(&w[1]))?;
+    let rhs = val.strip_prefix("sandbox_workspace_write.writable_roots=")?;
+    let doc: toml::Value = toml::from_str(&format!("v = {rhs}")).ok()?;
+    Some(
+        doc.get("v")?
+            .as_array()?
+            .iter()
+            .map(|v| v.as_str().unwrap().to_owned())
+            .collect(),
+    )
+}
+
+#[test]
+fn resume_rewrites_add_dir_to_writable_roots_and_merges_existing_config() {
+    use eliv_core::types::{SessionKind, SessionStatus, TitleSource};
+    use std::collections::BTreeMap;
+
+    let dir = std::env::temp_dir().join(format!("eliv-codex-resume-{}", Uuid::new_v4()));
+    let codex_home = dir.join("codex-home");
+    fs::create_dir_all(&codex_home).unwrap();
+    fs::write(
+        codex_home.join("config.toml"),
+        r#"[sandbox_workspace_write]
+writable_roots = ['C:\existing\root', 'C:\shared\docs']
+
+[profiles.work.sandbox_workspace_write]
+writable_roots = ['C:\profile\root']
+"#,
+    )
+    .unwrap();
+    fs::write(
+        codex_home.join("layered.config.toml"),
+        "[sandbox_workspace_write]\nwritable_roots = ['C:\\v2\\layer']\n",
+    )
+    .unwrap();
+
+    let mut profile = ProfileConfig::starter_for(HarnessKind::Codex);
+    profile.env.insert("CODEX_HOME".into(), codex_home.to_string_lossy().into_owned());
+    let project_env = BTreeMap::new();
+    let shared_docs = r"C:\shared\docs";
+    let quoted_path = r#"C:\My "Team"\notes & docs"#;
+    let project_args = vec![
+        "--add-dir".into(),
+        shared_docs.into(),
+        format!("--add-dir={quoted_path}"),
+        "-c".into(),
+        r#"hooks.SessionStart=[{hooks=[{type="command",command="eliv hook codex SessionStart"}]}]"#.into(),
+    ];
+    let ctx = SessionContext {
+        session_id: "s1",
+        project_id: "p1",
+        profile_name: "codex",
+        cwd: &dir,
+        eliv_url: "http://127.0.0.1:7420",
+        data_dir: &dir,
+        eliv_exe: None,
+        project_args: &project_args,
+        project_env: &project_env,
+        attachment_dir: None,
+    };
+    let record = SessionRecord {
+        id: "s1".into(),
+        project_id: "p1".into(),
+        profile_name: "codex".into(),
+        harness: HarnessKind::Codex,
+        kind: SessionKind::Interactive,
+        parent_session_id: None,
+        title: "t".into(),
+        title_source: TitleSource::Auto,
+        status: SessionStatus::Idle,
+        cwd: dir.to_string_lossy().into_owned(),
+        git_branch: None,
+        git_dirty_files: None,
+        git_insertions: None,
+        git_deletions: None,
+        native_session_id: Some(ID.into()),
+        transcript_path: None,
+        exit_code: None,
+        error_message: None,
+        created_at: 0,
+        updated_at: 0,
+        last_activity_at: 0,
+        settled_at: None,
+    };
+
+    // Fresh interactive launch keeps --add-dir intact.
+    let fresh = CodexProvider.build_interactive_spec(&profile, &ctx, None);
+    assert!(fresh.args.iter().any(|a| a == "--add-dir"));
+    assert!(parse_writable_roots_arg(&fresh.args).is_none());
+
+    // Interactive resume drops --add-dir, keeps -s workspace-write + SessionStart hook, and merges config.toml roots.
+    let resumed = CodexProvider.build_resume_spec(&profile, &record, &ctx);
+    assert_eq!(resumed.args[0], "resume");
+    assert!(!resumed.args.iter().any(|a| a == "--add-dir" || a.starts_with("--add-dir=")));
+    assert!(resumed.args.windows(2).any(|w| w == ["-s", "workspace-write"]));
+    assert!(resumed.args.iter().any(|a| a.starts_with("hooks.SessionStart=")));
+    assert_eq!(
+        parse_writable_roots_arg(&resumed.args).unwrap(),
+        vec![r"C:\existing\root", shared_docs, quoted_path]
+    );
+    assert_eq!(&resumed.args[resumed.args.len() - 2..], ["--", ID]);
+
+    // Named config profile reads [profiles.<name>.sandbox_workspace_write].
+    profile.interactive_args = vec!["--profile".into(), "work".into()];
+    let with_prof = CodexProvider.build_resume_spec(&profile, &record, &ctx);
+    assert_eq!(
+        parse_writable_roots_arg(&with_prof.args).unwrap(),
+        vec![r"C:\profile\root", shared_docs, quoted_path]
+    );
+
+    // Codex v2 layered <name>.config.toml overrides base config.toml.
+    profile.interactive_args = vec!["-p".into(), "layered".into()];
+    let with_layer = CodexProvider.build_resume_spec(&profile, &record, &ctx);
+    assert_eq!(
+        parse_writable_roots_arg(&with_layer.args).unwrap(),
+        vec![r"C:\v2\layer", shared_docs, quoted_path]
+    );
+
+    // Explicit -c sandbox_workspace_write.writable_roots override merges with --add-dir and replaces config.toml.
+    profile.interactive_args = vec![
+        "-c".into(),
+        r#"sandbox_workspace_write.writable_roots=["C:\\cli\\override"]"#.into(),
+    ];
+    let with_cli = CodexProvider.build_resume_spec(&profile, &record, &ctx);
+    assert_eq!(
+        with_cli
+            .args
+            .iter()
+            .filter(|a| a.starts_with("sandbox_workspace_write.writable_roots="))
+            .count(),
+        1
+    );
+    assert_eq!(
+        parse_writable_roots_arg(&with_cli.args).unwrap(),
+        vec![r"C:\cli\override", shared_docs, quoted_path]
+    );
+
+    // Delegated resume also rewrites --add-dir.
+    profile.delegate_args = vec!["--add-dir".into(), r"C:\delegate\dir".into()];
+    let del_ctx = SessionContext {
+        project_args: &[],
+        ..ctx
+    };
+    let del_resumed = CodexProvider.build_delegate_resume_spec(&profile, &record, &del_ctx, Some("next"), 1);
+    assert!(!del_resumed.args.iter().any(|a| a == "--add-dir"));
+    assert_eq!(
+        parse_writable_roots_arg(&del_resumed.args).unwrap(),
+        vec![r"C:\existing\root", r"C:\shared\docs", r"C:\delegate\dir"]
+    );
+
+    // Without --add-dir, resume leaves args untouched and does not inject writable_roots.
+    profile.interactive_args.clear();
+    let plain = CodexProvider.build_resume_spec(&profile, &record, &del_ctx);
+    assert!(parse_writable_roots_arg(&plain.args).is_none());
+
+    // --add-dir after -- is untouched.
+    let literal_args = vec!["--".into(), "--add-dir".into(), shared_docs.into()];
+    let literal_ctx = SessionContext {
+        project_args: &literal_args,
+        ..ctx
+    };
+    let literal = CodexProvider.build_resume_spec(&profile, &record, &literal_ctx);
+    assert!(parse_writable_roots_arg(&literal.args).is_none());
+    assert!(literal.args.windows(3).any(|w| w == ["--", "--add-dir", shared_docs]));
+
+    fs::remove_dir_all(dir).unwrap();
 }

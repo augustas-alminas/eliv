@@ -58,6 +58,16 @@ export function sessionStatusBadge(session: SessionView): SessionStatusBadgeMode
   return { kind: 'muted', tone: info.tone, label: info.label };
 }
 
+/** Human-readable error detail for an errored session, falling back to its exit code when no output was captured. */
+export function sessionErrorDetail(session: SessionView): string | null {
+  const msg = session.error_message?.trim() ?? '';
+  if (msg !== '') return msg;
+  if (session.status !== 'error') return null;
+  return session.exit_code === null
+    ? 'Session exited with an error'
+    : `Process exited with code ${String(session.exit_code)}`;
+}
+
 const CHILD_COUNT_ORDER = ['waiting', 'running', 'queued', 'replied', 'failed', 'cancelled'] as const;
 type ChildBucket = (typeof CHILD_COUNT_ORDER)[number];
 

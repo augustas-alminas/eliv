@@ -6,6 +6,7 @@
     HarnessMark,
     primaryPullRequest,
     projectRelativePath,
+    sessionErrorDetail,
     SessionStatusBadge,
     sessionWorkLine,
     useWorkbench,
@@ -42,6 +43,7 @@
   const activeSubagents = $derived(session.active_subagents ?? 0);
   const previewChildren = $derived(childrenRuns.slice(0, 5));
   const extraChildren = $derived(Math.max(0, childrenRuns.length - previewChildren.length));
+  const errorDetail = $derived(sessionErrorDetail(session));
 </script>
 
 <div class="eliv-shov">
@@ -156,7 +158,7 @@
     </div>
   {/if}
 
-  {#if session.error_message !== null && session.error_message !== ''}
-    <div class="eliv-shov-error">{session.error_message}</div>
+  {#if errorDetail !== null}
+    <div class="eliv-shov-error">{errorDetail}</div>
   {/if}
 </div>

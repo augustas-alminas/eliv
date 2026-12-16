@@ -19,6 +19,7 @@
     projectsByRecentActivity,
     projectSessionCounts,
     sessionCountLabel,
+    sessionErrorDetail,
     sessionStatusPresentation,
     sessionWorkLabel,
     useWorkbench,
@@ -93,7 +94,7 @@
 
       {#if store.waitingSessions.length > 0}
         {@const hasWaiting = store.waitingSessions.some((s) => s.status === 'waiting')}
-        <section class="eliv-ov-alert" aria-label="Needs attention">
+        <section class="eliv-ov-alert" data-tone={hasWaiting ? 'warn' : 'fail'} aria-label="Needs attention">
           <header class="eliv-ov-alert-head">
             <span class="eliv-ov-alert-title">
               <Status tone={hasWaiting ? 'warn' : 'fail'} live={hasWaiting}>Needs attention</Status>
@@ -102,12 +103,18 @@
           </header>
           <div class="eliv-ov-alert-list">
             {#each store.waitingSessions as session (session.id)}
+              {@const err = session.status === 'error' ? sessionErrorDetail(session) : null}
               <div class="eliv-ov-alert-row">
                 <div class="eliv-ov-alert-copy">
-                  <span class="eliv-ov-alert-name">{session.title}</span>
-                  <span class="eliv-ov-muted">
-                    {store.projectById.get(session.project_id)?.name ?? session.project_id}
-                  </span>
+                  <div class="eliv-ov-alert-line">
+                    <span class="eliv-ov-alert-name">{session.title}</span>
+                    <span class="eliv-ov-muted">
+                      {store.projectById.get(session.project_id)?.name ?? session.project_id}
+                    </span>
+                  </div>
+                  {#if err !== null}
+                    <span class="eliv-ov-alert-error" title={err}>{err}</span>
+                  {/if}
                 </div>
                 <div class="eliv-ov-acts">
                   <Tag face="mono">{session.profile_name}</Tag>
@@ -184,7 +191,8 @@
                     <span class="eliv-ov-proj" title={proj}>{proj}</span>
                   {:else if column.key === 'status'}
                     {@const info = sessionStatusPresentation(row.status, row.pty_alive)}
-                    <Status tone={info.tone} live={info.live}>{info.label}</Status>
+                    {@const errTip = row.status === 'error' ? (sessionErrorDetail(row) ?? undefined) : undefined}
+                    <span title={errTip}><Status tone={info.tone} live={info.live}>{info.label}</Status></span>
                   {:else if column.key === 'branch'}
                     {@const workLabel = sessionWorkLabel(row)}
                     {@const pr = primaryPullRequest(row)}

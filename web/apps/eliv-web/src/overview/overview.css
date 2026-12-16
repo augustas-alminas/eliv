@@ -149,6 +149,12 @@
   overflow: hidden;
 }
 
+.eliv-ov-alert[data-tone='fail'] {
+  box-shadow:
+    inset var(--vl-rule-width) 0 0 var(--vl-fail-dot),
+    var(--vl-shadow-raise);
+}
+
 .eliv-ov-alert-head {
   display: flex;
   align-items: center;
@@ -179,6 +185,12 @@
 }
 
 .eliv-ov-alert-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.eliv-ov-alert-line {
   display: flex;
   align-items: baseline;
   gap: var(--vl-space-2);
@@ -188,6 +200,14 @@
 .eliv-ov-alert-name {
   font: var(--vl-type-label-sm);
   color: var(--vl-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eliv-ov-alert-error {
+  font: var(--vl-type-mono-sm);
+  color: var(--vl-fail-ink);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
