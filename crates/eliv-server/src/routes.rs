@@ -1272,6 +1272,13 @@ async fn import_session(
                     req.rows.unwrap_or(36),
                 )
                 .map_err(|e| ApiError::internal(format!("Failed to resume session: {e}")))?;
+            if let Some(resumed) = state
+                .db
+                .mark_session_resumed(&existing.id)
+                .map_err(|e| ApiError::internal(e.to_string()))?
+            {
+                existing = resumed;
+            }
         }
         let view = state.session_view(existing);
         state.broadcast(ServerEvent::SessionUpsert {
@@ -1798,7 +1805,7 @@ async fn resume_session(
 
     let updated = state
         .db
-        .set_session_settled(&id, false)
+        .mark_session_resumed(&id)
         .map_err(|e| ApiError::internal(e.to_string()))?
         .ok_or_else(|| ApiError::not_found(format!("Session {id} not found")))?;
 

@@ -71,7 +71,7 @@ Select the info button next to a folder to see detected sources, choose between 
 | CLI | How ELIV applies these choices |
 | --- | --- |
 | Claude | Adds access to the session’s permission settings. ELIV’s SessionStart hook supplies guides and a list of skills. |
-| Codex | Adds access with `--add-dir`. Only guides and skill lists need the [SessionStart hook](https://learn.chatgpt.com/docs/hooks). Codex controls trust. Review **ELIV · Load project context** under **SessionStart** in `/hooks`, then start a fresh session. Codex may ask for another review if you approved an earlier unnamed version. The skill list does not populate `/skills`. |
+| Codex | Adds access with `--add-dir` on fresh launches and `sandbox_workspace_write.writable_roots` on resume. Only guides and skill lists need the [SessionStart hook](https://learn.chatgpt.com/docs/hooks). Codex controls trust. Review **ELIV · Load project context** under **SessionStart** in `/hooks`, then start a fresh session. Codex may ask for another review if you approved an earlier unnamed version. The skill list does not populate `/skills`. |
 | Antigravity | Adds access with `--add-dir`. The CLI can discover folder instructions itself. Extra context needs the project’s hooks enabled and applies to new conversations. Resuming an existing conversation does not fire SessionStart. |
 | Pi | Uses the profile’s existing file permissions. Appends guides with `--append-system-prompt` and includes native skills with `--skill`. |
 

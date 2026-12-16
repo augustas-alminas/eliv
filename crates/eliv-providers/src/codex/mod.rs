@@ -9,6 +9,7 @@ pub use children::ChildIndex;
 pub use models::{cached_models, discover_models_for_homes};
 mod patches;
 pub use patches::{new_patch_paths, patch_paths};
+mod resume;
 #[cfg(test)]
 mod tests;
 mod transcript;
@@ -120,8 +121,9 @@ pub(super) fn needs_writable_sandbox(args: &[&str]) -> bool {
             {
                 has_sandbox = true;
             }
-        } else if let Some(val) = arg.strip_prefix("--config=")
-            && is_sandbox_mode_override(val)
+        } else if let Some(val) = arg.strip_prefix("--config=").or_else(|| {
+            (arg.starts_with("-c") && arg.len() > 2 && !arg.starts_with("--")).then(|| &arg[2..])
+        }) && is_sandbox_mode_override(val)
         {
             has_sandbox = true;
         }
@@ -130,8 +132,7 @@ pub(super) fn needs_writable_sandbox(args: &[&str]) -> bool {
 }
 
 fn is_sandbox_mode_override(raw: &str) -> bool {
-    raw.split_once('=')
-        .is_some_and(|(key, _)| key.trim() == "sandbox_mode")
+    resume::config_key_value(raw, "sandbox_mode").is_some()
 }
 
 fn spec(
@@ -174,8 +175,17 @@ fn spec(
     if needs_writable_sandbox(&user_args) {
         args.extend(["-s".into(), "workspace-write".into()]);
     }
-    args.extend_from_slice(profile_args);
-    args.extend_from_slice(ctx.project_args);
+    if resume.is_some() {
+        let codex_home = resume::codex_home_for(profile, ctx);
+        args.extend(resume::rewrite_add_dirs(
+            &user_args,
+            codex_home.as_deref(),
+            ctx.cwd,
+        ));
+    } else {
+        args.extend_from_slice(profile_args);
+        args.extend_from_slice(ctx.project_args);
+    }
     // Draft attachments are read-only paths embedded in the prompt; Codex reads them
     // directly without `--add-dir` (which requests writable roots and fails under read-only).
     args.extend(["-c".into(), "tui.terminal_title=['session-id']".into()]);

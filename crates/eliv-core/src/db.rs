@@ -937,6 +937,27 @@ impl Db {
         )
     }
 
+    /// Resets status, settlement, exit code, and error message when a stopped/errored
+    /// session spawns a fresh resumed PTY.
+    pub fn mark_session_resumed(&self, id: &str) -> Result<Option<SessionRecord>> {
+        let conn = self.lock();
+        let ts = now_ms();
+        let changed = conn.execute(
+            "UPDATE sessions
+             SET status = 'idle',
+                 settled_at = NULL,
+                 exit_code = NULL,
+                 error_message = NULL,
+                 updated_at = ?1
+             WHERE id = ?2",
+            params![ts, id],
+        )?;
+        if changed == 0 {
+            return Ok(None);
+        }
+        query_session_by_id(&conn, id)
+    }
+
     pub fn set_session_settled(&self, id: &str, settled: bool) -> Result<Option<SessionRecord>> {
         let conn = self.lock();
         let ts = now_ms();
@@ -2016,6 +2037,24 @@ mod tests {
         assert_eq!(unsettled.status, SessionStatus::Idle);
         assert!(unsettled.settled_at.is_none());
         assert_eq!(unsettled.last_activity_at, session.last_activity_at);
+
+        let errored = db
+            .update_session_status(&session.id, SessionStatus::Error, Some(1), Some("boom"), false)
+            .expect("error status")
+            .expect("exists");
+        assert_eq!(errored.status, SessionStatus::Error);
+        assert_eq!(errored.exit_code, Some(1));
+        assert_eq!(errored.error_message.as_deref(), Some("boom"));
+
+        let resumed = db
+            .mark_session_resumed(&session.id)
+            .expect("resume")
+            .expect("exists");
+        assert_eq!(resumed.status, SessionStatus::Idle);
+        assert!(resumed.settled_at.is_none());
+        assert!(resumed.exit_code.is_none());
+        assert!(resumed.error_message.is_none());
+        assert_eq!(resumed.native_session_id, session.native_session_id);
 
         let untouched = db
             .update_session_status(&session.id, SessionStatus::Idle, Some(0), None, false)
